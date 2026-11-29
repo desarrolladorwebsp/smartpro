@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { Prisma, SalePaymentRequest } from "@prisma/client";
 import { z } from "zod";
 
@@ -104,29 +104,55 @@ async function emailPaymentRequest(row: SalePaymentRequest, saleNumber: string, 
   return { request: summary(updated), emailError: null };
 }
 
-export async function createPaymentRequest(saleId: string, session: Session, input: { amount: string; key: string }) {
+type IssuePaymentRequestInput = { amount: string; key: string };
+
+async function issuePaymentRequest(
+  saleId: string, session: Session, input: IssuePaymentRequestInput, replacedId?: string, gateway?: Gateway,
+) {
   const db = database();
-  const { row, saleNumber } = await db.$transaction(async (tx) => {
+  if (replacedId) await reconcilePaymentRequest(saleId, session, replacedId, gateway);
+  const requestKey = replacedId
+    ? createHash("sha256").update(`renew:${replacedId}:${input.key}`).digest("hex").slice(0, 32)
+    : input.key;
+  const { row, previous, saleNumber } = await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM Sale WHERE id = ${saleId} FOR UPDATE`;
     const { collection, recipient } = await accessibleSale(tx, saleId, session);
-    const existing = await tx.salePaymentRequest.findUnique({ where: { requestKey: input.key } });
+    const old = replacedId ? await tx.salePaymentRequest.findFirst({ where: { id: replacedId, saleId } }) : null;
+    if (replacedId && !old) throw new PaymentRequestError("No se encontró la solicitud.", 404);
+    const existing = await tx.salePaymentRequest.findUnique({ where: { requestKey } });
     if (existing) {
       if (existing.saleId !== saleId || Number(existing.amount) !== parseAmount(input.amount, Number(existing.amount))) {
         throw new PaymentRequestError("La solicitud ya se usó con otros datos.", 409);
       }
-      return { row: existing, saleNumber: collection.saleNumber };
+      return { row: existing, previous: old, saleNumber: collection.saleNumber };
     }
+    if (old?.status === "PAID") return { row: old, previous: null, saleNumber: collection.saleNumber };
+    if (old) requirePendingWithoutAttempt(old);
     const amount = parseAmount(input.amount, collection.balanceDue);
-    if (await tx.salePaymentRequest.findFirst({ where: { saleId, status: "PENDING" }, select: { id: true } })) {
-      throw new PaymentRequestError("Ya hay un enlace pendiente. Cópialo o cancélalo antes de crear otro.", 409);
+    if (await tx.salePaymentRequest.findFirst({
+      where: { saleId, status: "PENDING", ...(old && { id: { not: old.id } }) },
+      select: { id: true },
+    })) {
+      throw new PaymentRequestError("Ya hay un enlace pendiente. Puedes copiarlo, renovarlo o cancelarlo desde el historial.", 409);
     }
+    const previous = old && await tx.salePaymentRequest.update({ where: { id: old.id }, data: { status: "CANCELLED" } });
     const row = await tx.salePaymentRequest.create({ data: {
-      id: randomBytes(32).toString("hex"), requestKey: input.key, saleId, amount, recipient, createdByEmail: session.email,
+      id: randomBytes(32).toString("hex"), requestKey, saleId, amount, recipient, createdByEmail: session.email,
     } });
-    return { row, saleNumber: collection.saleNumber };
+    return { row, previous, saleNumber: collection.saleNumber };
   });
-  if (row.status !== "PENDING" || row.emailAcceptedAt) return { request: summary(row), emailError: null };
-  return emailPaymentRequest(row, saleNumber, "initial");
+  const result = row.status !== "PENDING" || row.emailAcceptedAt
+    ? { request: summary(row), emailError: null }
+    : await emailPaymentRequest(row, saleNumber, "initial");
+  return { ...result, previous: previous ? summary(previous) : undefined };
+}
+
+export function createPaymentRequest(saleId: string, session: Session, input: IssuePaymentRequestInput) {
+  return issuePaymentRequest(saleId, session, input);
+}
+
+export function renewPaymentRequest(saleId: string, session: Session, input: IssuePaymentRequestInput & { id: string }, gateway?: Gateway) {
+  return issuePaymentRequest(saleId, session, input, input.id, gateway);
 }
 
 function parseAmount(raw: string, balance: number) {
@@ -139,20 +165,27 @@ function parseAmount(raw: string, balance: number) {
   }
 }
 
+function requirePendingWithoutAttempt(row: SalePaymentRequest) {
+  if (row.status !== "PENDING") throw new PaymentRequestError("La solicitud ya no está pendiente.", 409);
+  if (row.webpayToken) throw new PaymentRequestError("Hay un pago en curso. Espera la confirmación de Webpay.", 409);
+}
+
 export async function changePaymentRequest(
-  saleId: string, session: Session, input: { id: string; action: "cancel" | "resend"; key?: string },
+  saleId: string, session: Session, input: { id: string; action: "cancel" | "resend"; key?: string }, gateway?: Gateway,
 ) {
+  if (input.action === "cancel") await reconcilePaymentRequest(saleId, session, input.id, gateway);
   const { row, saleNumber, dispatchKey } = await database().$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM Sale WHERE id = ${saleId} FOR UPDATE`;
     const { collection, recipient } = await accessibleSale(tx, saleId, session);
     const row = await tx.salePaymentRequest.findFirst({ where: { id: input.id, saleId } });
     if (!row) throw new PaymentRequestError("No se encontró la solicitud.", 404);
-    if (row.status !== "PENDING") throw new PaymentRequestError("La solicitud ya no está pendiente.", 409);
     if (input.action === "cancel") {
-      if (row.webpayToken) throw new PaymentRequestError("Hay un pago en curso. Espera la confirmación de Webpay.", 409);
+      if (row.status === "PAID" || row.status === "CANCELLED") return { row, saleNumber: collection.saleNumber };
+      requirePendingWithoutAttempt(row);
       const updated = await tx.salePaymentRequest.update({ where: { id: row.id }, data: { status: "CANCELLED" } });
       return { row: updated, saleNumber: collection.saleNumber };
     }
+    if (row.status !== "PENDING") throw new PaymentRequestError("La solicitud ya no está pendiente.", 409);
     if (Number(row.amount) > collection.balanceDue && !row.webpayToken) {
       throw new PaymentRequestError("El saldo cambió. Cancela esta solicitud y crea una por el monto actualizado.", 409);
     }
@@ -241,12 +274,17 @@ async function readWebpayAttempt(row: SalePaymentRequest, gateway: Gateway, comm
   return settlePaymentRequest(row, toWebpayCommitSnapshot(token, response));
 }
 
-export async function refreshPaymentRequest(saleId: string, session: Session, id: string) {
+async function reconcilePaymentRequest(saleId: string, session: Session, id: string, gateway?: Gateway) {
   const db = database();
   await accessibleSale(db, saleId, session);
   const row = await db.salePaymentRequest.findFirst({ where: { id, saleId } });
   if (!row) throw new PaymentRequestError("No se encontró la solicitud.", 404);
-  if (row.status === "PENDING" && row.webpayToken) await readWebpayAttempt(row, getWebpayTransaction(), false);
+  if (row.status === "PENDING" && row.webpayToken) await readWebpayAttempt(row, gateway ?? getWebpayTransaction(), false);
+}
+
+export async function refreshPaymentRequest(saleId: string, session: Session, id: string) {
+  await reconcilePaymentRequest(saleId, session, id);
+  const db = database();
   const updated = await db.salePaymentRequest.findUniqueOrThrow({ where: { id } });
   return { request: summary(updated) };
 }

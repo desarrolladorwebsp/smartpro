@@ -1,12 +1,13 @@
 import { z } from "zod";
 
 import { requireAdminSession } from "@/lib/auth";
-import { changePaymentRequest, createPaymentRequest, listPaymentRequests, PaymentRequestError, refreshPaymentRequest, validPaymentRequestToken } from "@/lib/sales/payment-requests";
+import { changePaymentRequest, createPaymentRequest, listPaymentRequests, PaymentRequestError, refreshPaymentRequest, renewPaymentRequest, validPaymentRequestToken } from "@/lib/sales/payment-requests";
 
 type Context = { params: Promise<{ id: string }> };
 const token = z.string().refine(validPaymentRequestToken);
 const input = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create"), amount: z.string().max(30), key: z.string().uuid() }),
+  z.object({ action: z.literal("renew"), id: token, amount: z.string().max(30), key: z.string().uuid() }),
   z.object({ action: z.literal("cancel"), id: token }),
   z.object({ action: z.literal("resend"), id: token, key: z.string().uuid() }),
   z.object({ action: z.literal("refresh"), id: token }),
@@ -38,6 +39,7 @@ export function POST(request: Request, context: Context) {
     if (!parsed.success) throw new PaymentRequestError("Revisa los datos de la solicitud.");
     const data = parsed.data;
     if (data.action === "create") return createPaymentRequest(id, session, data);
+    if (data.action === "renew") return renewPaymentRequest(id, session, data);
     if (data.action === "refresh") return refreshPaymentRequest(id, session, data.id);
     return changePaymentRequest(id, session, data);
   });

@@ -11,7 +11,7 @@ const labels: Record<PaymentRequestSummary["status"], string> = {
 const dateFormat = new Intl.DateTimeFormat("es-CL", { dateStyle: "short", timeStyle: "short", timeZone: "America/Santiago" });
 const secondary = "min-h-10 rounded-xl border border-border px-3 text-sm font-semibold text-primary hover:border-primary/40 disabled:opacity-50";
 
-type Reply = { requests?: PaymentRequestSummary[]; request?: PaymentRequestSummary; recipient?: string | null; emailError?: string; error?: string };
+type Reply = { requests?: PaymentRequestSummary[]; request?: PaymentRequestSummary; previous?: PaymentRequestSummary; recipient?: string | null; emailError?: string; error?: string };
 
 export function SalePaymentRequests({ saleId, balance, suggestedAmount, open, onClose }: {
   saleId: string; balance: number; suggestedAmount: number; open: boolean; onClose: () => void;
@@ -23,10 +23,13 @@ export function SalePaymentRequests({ saleId, balance, suggestedAmount, open, on
   const [requests, setRequests] = useState<PaymentRequestSummary[]>([]);
   const [recipient, setRecipient] = useState<string | null>(null);
   const [amount, setAmount] = useState(String(suggestedAmount));
+  const [renewal, setRenewal] = useState<PaymentRequestSummary | null>(null);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const formOpen = open || renewal !== null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -45,9 +48,25 @@ export function SalePaymentRequests({ saleId, balance, suggestedAmount, open, on
 
   useEffect(() => {
     const element = dialog.current;
-    if (open && element && !element.open) element.showModal();
-    if (!open && element?.open) element.close();
-  }, [open]);
+    if (formOpen && element && !element.open) element.showModal();
+    if (!formOpen && element?.open) element.close();
+  }, [formOpen]);
+
+  function closeForm() {
+    setRenewal(null);
+    setAmount(String(suggestedAmount));
+    requestKey.current = null;
+    onClose();
+  }
+
+  function startRenewal(row: PaymentRequestSummary) {
+    setRenewal(row);
+    setConfirmCancelId(null);
+    setAmount(String(Math.min(row.amount, balance)));
+    requestKey.current = null;
+    setError("");
+    setMessage("");
+  }
 
   async function update(payload: Record<string, string>) {
     if (submitting.current) return;
@@ -60,16 +79,22 @@ export function SalePaymentRequests({ saleId, balance, suggestedAmount, open, on
       const data = await response.json() as Reply;
       const updated = data.request;
       if (!response.ok || !updated) throw new Error(data.error ?? "No se pudo guardar la solicitud.");
-      setRequests((current) => current.some((row) => row.id === updated.id)
-        ? current.map((row) => row.id === updated.id ? updated : row)
-        : [updated, ...current]);
-      if (payload.action === "create") {
-        requestKey.current = null;
-        onClose();
+      const previous = data.previous;
+      setRequests((current) => {
+        const history = current.map((row) => row.id === updated.id ? updated : row.id === previous?.id ? previous : row);
+        return history.some((row) => row.id === updated.id) ? history : [updated, ...history];
+      });
+      if (payload.action === "create" || payload.action === "renew") closeForm();
+      if (payload.action === "cancel") setConfirmCancelId(null);
+      if (updated.status === "PAID") {
+        setMessage("Webpay confirmó el abono. La venta se actualizó.");
+        window.location.reload();
+        return;
       }
       if (payload.action === "refresh") {
         setMessage(updated.status === "PROCESSING" ? "Webpay aún no confirma el pago." : `Estado del enlace: ${labels[updated.status]}.`);
-        if (updated.status === "PAID") window.location.reload();
+      } else if (payload.action === "renew") {
+        setMessage(`Enlace renovado. ${data.emailError ?? "Correo enviado al cliente."}`);
       } else {
         setMessage(payload.action === "cancel" ? "Enlace cancelado." : data.emailError ?? "Correo enviado al cliente.");
       }
@@ -95,7 +120,7 @@ export function SalePaymentRequests({ saleId, balance, suggestedAmount, open, on
   return <section id="solicitudes-abono" className="rounded-[24px] border border-border bg-white p-5 sm:p-6" aria-labelledby="sale-payment-requests-heading">
     <h2 id="sale-payment-requests-heading" className="text-lg font-bold">Solicitudes de abono</h2>
     <div role="status" className="text-sm text-muted">{message || (loading ? "Cargando solicitudes…" : requests.length === 0 && !error ? "Sin solicitudes de abono." : "")}</div>
-    {error && !open && <p role="alert" className="mt-2 text-sm text-rose-700">{error}</p>}
+    {error && !formOpen && <p role="alert" className="mt-2 text-sm text-rose-700">{error}</p>}
     {requests.length > 0 && <ul className="mt-3 divide-y divide-border overflow-hidden rounded-xl border border-border">
       {requests.map((row) => {
         const available = row.status === "PENDING" || row.status === "PROCESSING";
@@ -111,25 +136,35 @@ export function SalePaymentRequests({ saleId, balance, suggestedAmount, open, on
             <input aria-label="Enlace de abono" readOnly value={row.url} onFocus={(event) => event.currentTarget.select()} className="dashboard-field min-w-0 basis-full text-xs sm:flex-1" />
             <button type="button" onClick={() => void copy(row.url)} className={secondary}>Copiar enlace</button>
             {(row.recipient || recipient) && <button type="button" disabled={busy} onClick={() => void update({ action: "resend", id: row.id, key: crypto.randomUUID() })} className={secondary}>{row.emailAcceptedAt ? "Reenviar correo" : "Enviar correo"}</button>}
-            {row.status === "PENDING" && <button type="button" disabled={busy} onClick={() => void update({ action: "cancel", id: row.id })} className={secondary}>Cancelar enlace</button>}
+            {balance > 0 && <button type="button" disabled={busy} onClick={() => startRenewal(row)} className={secondary}>Renovar enlace</button>}
+            <button type="button" disabled={busy} onClick={() => { setConfirmCancelId(row.id); setError(""); setMessage(""); }} className={secondary}>Cancelar enlace</button>
             {row.status === "PROCESSING" && <button type="button" disabled={busy} onClick={() => void update({ action: "refresh", id: row.id })} className={secondary}>Consultar pago</button>}
+          </div>}
+          {available && confirmCancelId === row.id && <div className="rounded-xl bg-rose-50 p-3 text-rose-900">
+            <p>El cliente ya no podrá pagar con este enlace.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={() => { setConfirmCancelId(null); setError(""); }} className={secondary}>Volver</button>
+              <button type="button" disabled={busy} onClick={() => void update({ action: "cancel", id: row.id })} className="min-h-10 rounded-xl bg-rose-700 px-3 text-sm font-semibold text-white disabled:opacity-50">Confirmar cancelación</button>
+            </div>
           </div>}
         </li>;
       })}
     </ul>}
 
-    <dialog ref={dialog} aria-labelledby="sale-request-title" onCancel={(event) => { event.preventDefault(); if (!busy) onClose(); }}
+    <dialog ref={dialog} aria-labelledby="sale-request-title" onCancel={(event) => { event.preventDefault(); if (!busy) closeForm(); }}
       className="fixed inset-0 m-auto w-[calc(100%_-_1.5rem)] max-w-md rounded-[22px] border border-border bg-white p-5 text-foreground shadow-xl backdrop:bg-black/40">
-      <h2 id="sale-request-title" className="text-lg font-bold">Solicitar abono</h2>
-      {pending ? <div className="mt-3 space-y-3">
+      <h2 id="sale-request-title" className="text-lg font-bold">{renewal ? "Renovar enlace de abono" : "Solicitar abono"}</h2>
+      {pending && !renewal ? <div className="mt-3 space-y-3">
         <p className="text-sm text-muted">Ya hay una solicitud por {formatCurrency(pending.amount)}. Puedes gestionarla desde el historial.</p>
         <button type="button" onClick={() => { onClose(); document.getElementById("solicitudes-abono")?.scrollIntoView({ block: "nearest" }); }} className={secondary}>Ver historial</button>
       </div> : <form className="mt-3 space-y-4" onSubmit={(event) => {
         event.preventDefault();
         requestKey.current ??= crypto.randomUUID();
-        void update({ action: "create", amount, key: requestKey.current });
+        const payload = { amount, key: requestKey.current };
+        void update(renewal ? { ...payload, action: "renew", id: renewal.id } : { ...payload, action: "create" });
       }}>
         <p className="text-sm text-muted">Saldo pendiente {formatCurrency(balance)}</p>
+        {renewal && <p className="text-sm text-muted">El enlace anterior quedará cancelado al generar el nuevo.</p>}
         <label className="block text-sm font-semibold">Monto del abono en CLP
           <input className="dashboard-field mt-1" inputMode="numeric" required maxLength={30} value={amount} disabled={busy}
             onChange={(event) => { setAmount(event.currentTarget.value); requestKey.current = null; }} />
@@ -137,9 +172,9 @@ export function SalePaymentRequests({ saleId, balance, suggestedAmount, open, on
         <p className="break-words text-sm text-muted">{recipient ? `El enlace se enviará a ${recipient}.` : "El cliente no tiene correo registrado. Podrás copiar el enlace desde el historial."}</p>
         {error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
         <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" disabled={busy} onClick={onClose} className={secondary}>Cerrar</button>
+          <button type="button" disabled={busy} onClick={closeForm} className={secondary}>Cerrar</button>
           <button type="submit" disabled={busy || loading} className="min-h-10 rounded-xl bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50">
-            {busy ? "Generando…" : recipient ? "Generar y enviar" : "Generar enlace"}
+            {busy ? renewal ? "Renovando…" : "Generando…" : renewal ? recipient ? "Renovar y enviar" : "Renovar enlace" : recipient ? "Generar y enviar" : "Generar enlace"}
           </button>
         </div>
       </form>}
