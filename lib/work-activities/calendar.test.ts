@@ -44,3 +44,18 @@ test("separa bloques que se cruzan y cuenta los minutos ocupados una sola vez", 
   assert.equal(occupiedActivityMinutes(monday), 15);
   assert.deepEqual(placeActivityBlocks(monday).map(({ start, end, columns }) => [start, end, columns]), [[0, 15, 1]]);
 });
+
+test("recorta la cuadrícula a 07:00–20:00 y conserva las actividades para la vista de 24 horas", () => {
+  const day = "2026-12-06";
+  const early = { ...recording, id: "early", start: day + "T06:30", end: day + "T07:30" };
+  const late = { ...meeting, id: "late", start: day + "T19:45", end: day + "T21:00" };
+  const atClose = { ...recording, id: "at-close", start: day + "T20:00", end: day + "T21:00" };
+  const events = [recording, early, late, atClose];
+  const daytime = activityIntervals(events, day, 7 * 60, 20 * 60);
+  assert.deepEqual(daytime.map(({ event, start, end }) => [event.id, start, end]), [
+    ["early", 420, 450],
+    ["late", 1185, 1200],
+  ]);
+  assert.equal(occupiedActivityMinutes(daytime), 45);
+  assert.equal(activityIntervals(events, day).length, 4);
+});

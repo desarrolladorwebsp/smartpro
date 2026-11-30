@@ -67,11 +67,11 @@ export function activityConflicts(
   });
 }
 
-export function activityIntervals(events: ActivityEvent[], day: string) {
+export function activityIntervals(events: ActivityEvent[], day: string, startMinute = 0, endMinute = 1440) {
   const startOfDay = parseCalendarDate(day)!.getTime();
   return events.flatMap((event) => {
-    const start = Math.max(0, (parseActivityTime(event.start)!.getTime() - startOfDay) / minuteMs);
-    const end = Math.min(1440, (parseActivityTime(event.end)!.getTime() - startOfDay) / minuteMs);
+    const start = Math.max(startMinute, (parseActivityTime(event.start)!.getTime() - startOfDay) / minuteMs);
+    const end = Math.min(endMinute, (parseActivityTime(event.end)!.getTime() - startOfDay) / minuteMs);
     return end > start ? [{ event, start, end }] : [];
   }).sort((a, b) => a.start - b.start || b.end - a.end);
 }

@@ -16,7 +16,9 @@ const fullDate = new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numer
 const dayLabel = new Intl.DateTimeFormat("es-CL", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const monthDate = new Intl.DateTimeFormat("es-CL", { month: "long", year: "numeric", timeZone: "UTC" });
 const hourHeight = 56;
-const hours = Array.from({ length: 24 }, (_, index) => String(index).padStart(2, "0") + ":00");
+const agendaStartHour = 7;
+const agendaEndHour = 20;
+const hourLabel = (hour: number) => String(hour).padStart(2, "0") + ":00";
 const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-white px-3 text-sm font-semibold hover:border-primary/30 hover:bg-primary/5";
 const agendaChannel = "smartpro-work-activities";
 
@@ -36,21 +38,23 @@ function formatMinutes(minutes: number) {
 type Column = { key: string; day: string; label: string; executive?: string; occupied?: number; intervals: ReturnType<typeof activityIntervals> };
 type OpenEditor = { start: string; event?: ActivityEvent; executive?: string };
 
-function Timeline({ columns, view, selected, ready, names, clientNames, onCreate, onEdit, onDay }: {
+function Timeline({ columns, view, selected, ready, startHour, endHour, names, clientNames, onCreate, onEdit, onDay }: {
   columns: Column[]; view: "Día" | "Semana"; selected: string; names: Map<string, string>; clientNames: Map<string, string>;
-  ready: boolean;
+  ready: boolean; startHour: number; endHour: number;
   onCreate: (start: string, executive?: string) => void; onEdit: (event: ActivityEvent) => void; onDay: (date: string) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const scrolledPeriod = useRef("");
+  const hours = Array.from({ length: endHour - startHour }, (_, index) => hourLabel(startHour + index));
+  const availableMinutes = hours.length * 60;
   const firstStart = Math.min(...columns.map(({ intervals }) => intervals[0]?.start ?? Infinity));
   useEffect(() => {
-    const period = view + selected;
+    const period = `${view}-${selected}-${startHour}`;
     if (!ready || !scroller.current || scrolledPeriod.current === period) return;
-    const hour = Number.isFinite(firstStart) ? Math.max(0, Math.floor(firstStart / 60) - 1) : 8;
-    scroller.current.scrollTop = hour * hourHeight;
+    const scrollHour = startHour === 0 ? (Number.isFinite(firstStart) ? Math.max(0, Math.floor(firstStart / 60) - 1) : agendaStartHour) : 0;
+    scroller.current.scrollTop = scrollHour * hourHeight;
     scrolledPeriod.current = period;
-  }, [view, selected, ready, firstStart]);
+  }, [view, selected, ready, startHour, firstStart]);
 
   if (!columns.length) return <p className="p-5 text-sm text-muted">No hay ejecutivos activos.</p>;
   return <div ref={scroller} className="max-h-[66dvh] overflow-auto overscroll-contain" aria-label="Agenda por hora" tabIndex={0}>
@@ -60,10 +64,11 @@ function Timeline({ columns, view, selected, ready, names, clientNames, onCreate
           {view === "Semana" ? <button type="button" className="font-semibold capitalize hover:text-primary" onClick={() => onDay(column.day)}>{column.label}</button>
             : <p className="truncate font-semibold">{column.label}</p>}
           {column.executive && <p className="text-xs text-muted">{column.occupied === undefined ? "Disponibilidad pendiente" :
-            `${formatMinutes(column.occupied)} ocupadas · ${formatMinutes(1440 - column.occupied)} libres`}</p>}
+            `${formatMinutes(column.occupied)} ocupadas · ${formatMinutes(availableMinutes - column.occupied)} libres`}</p>}
         </div>)}
       <div className="sticky left-0 z-10 border-r border-border bg-white">
         {hours.map((hour) => <div key={hour} style={{ height: hourHeight }} className="border-b border-border/75 px-2 pt-1 text-xs tabular-nums text-muted">{hour}</div>)}
+        {endHour < 24 && <div className="px-2 py-1 text-xs tabular-nums text-muted">{hourLabel(endHour)}</div>}
       </div>
       {columns.map((column) => <div key={column.key} className="relative border-r border-border">
         {hours.map((hour) => <button key={hour} type="button" tabIndex={-1} style={{ height: hourHeight }}
@@ -73,7 +78,7 @@ function Timeline({ columns, view, selected, ready, names, clientNames, onCreate
         {placeActivityBlocks(column.intervals).map(({ event, start, end, column: position, columns: count }) => {
           const meeting = event.kind === "meeting";
           const style = {
-            top: start * hourHeight / 60,
+            top: (start / 60 - startHour) * hourHeight,
             height: (end - start) * hourHeight / 60,
             left: `calc(${100 * position / count}% + 2px)`,
             width: `calc(${100 / count}% - 4px)`,
@@ -103,6 +108,7 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
   const [view, setView] = useState<ActivityCalendarView>("Semana");
   const [selected, setSelected] = useState(today);
   const [showMeetings, setShowMeetings] = useState(false);
+  const [showFullDay, setShowFullDay] = useState(false);
   const [showTrash, setShowTrash] = useState(false);
   const trashButton = useRef<HTMLButtonElement>(null);
   const closeTrashButton = useRef<HTMLButtonElement>(null);
@@ -123,6 +129,10 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
   const ready = loadedPeriod && !loaded.error;
   const matching = (loadedPeriod ? loaded.events : []).filter((event) => showTrash || filter.length === 0 || event.assigneeIds.some((id) => filter.includes(id)));
   const visible = showMeetings ? matching : matching.filter(({ kind }) => kind === "activity");
+  const startHour = showFullDay ? 0 : agendaStartHour;
+  const endHour = showFullDay ? 24 : agendaEndHour;
+  const hasOutsideHours = !showFullDay && visible.some(({ start, end }) => start.slice(0, 10) !== end.slice(0, 10) ||
+    start.slice(11) < hourLabel(agendaStartHour) || end.slice(11) > hourLabel(agendaEndHour));
   const date = parseCalendarDate(selected)!;
   const period = view === "Mes" ? monthDate.format(date) : view === "Día" ? fullDate.format(date)
     : dayLabel.format(parseCalendarDate(days[0])!) + " – " + dayLabel.format(parseCalendarDate(days.at(-1)!)!);
@@ -199,10 +209,10 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
   }
 
   const columns = showTrash || view === "Mes" ? [] : view === "Día" ? filteredExecutives.map(({ id, name }) => {
-    const intervals = activityIntervals(matching.filter((event) => event.assigneeIds.includes(id)), selected);
+    const intervals = activityIntervals(matching.filter((event) => event.assigneeIds.includes(id)), selected, startHour * 60, endHour * 60);
     return { key: id, day: selected, label: name, executive: id, occupied: ready ? occupiedActivityMinutes(intervals) : undefined,
       intervals: showMeetings ? intervals : intervals.filter(({ event }) => event.kind === "activity") };
-  }) : days.map((day) => ({ key: day, day, label: dayLabel.format(parseCalendarDate(day)!), intervals: activityIntervals(visible, day) }));
+  }) : days.map((day) => ({ key: day, day, label: dayLabel.format(parseCalendarDate(day)!), intervals: activityIntervals(visible, day, startHour * 60, endHour * 60) }));
 
   return <div className="min-w-0 space-y-5">
     <DashboardPageHeader title="Actividades" eyebrow="Agenda del equipo"
@@ -229,7 +239,7 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
             </button>
             <details className="sm:relative">
               <summary className={button + " cursor-pointer list-none"}><SlidersHorizontal size={16} aria-hidden="true" /> Filtros
-                {(filter.length > 0 || showMeetings) && <span className="rounded-full bg-primary/10 px-2 text-xs text-primary">{filter.length + Number(showMeetings)}</span>}
+                {(filter.length > 0 || showMeetings || showFullDay) && <span className="rounded-full bg-primary/10 px-2 text-xs text-primary">{filter.length + Number(showMeetings) + Number(showFullDay)}</span>}
               </summary>
               <div className="absolute right-0 z-40 mt-2 w-64 max-w-full rounded-xl border border-border bg-white p-3 shadow-lg sm:max-w-[calc(100vw_-_3.5rem)]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -246,11 +256,16 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
                   className={`mt-2 flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-semibold ${showMeetings ? "border-amber-300 bg-amber-50 text-amber-950" : "border-border hover:bg-slate-50"}`}>
                   <Video size={15} aria-hidden="true" /> Ver reuniones
                 </button>
+                <label className="mt-2 flex min-h-10 items-center gap-2 px-3 text-sm font-semibold">
+                  <input type="checkbox" className="accent-primary" checked={showFullDay} onChange={(e) => setShowFullDay(e.target.checked)} /> Mostrar 24 horas
+                </label>
               </div>
             </details>
           </div>}
         </div>
-        {!showTrash && view === "Día" && <p className="text-xs text-muted">La disponibilidad incluye las reuniones del Calendario.</p>}
+        {!showTrash && view === "Día" && <p className="text-xs text-muted">{showFullDay ? "Disponibilidad de 24 horas." : "Disponibilidad de 07:00 a 20:00."} Incluye las reuniones del Calendario.</p>}
+        {!showTrash && view !== "Mes" && hasOutsideHours && <button type="button" className="text-sm font-semibold text-primary hover:underline"
+          onClick={() => setShowFullDay(true)}>Ver horario completo</button>}
         {(notice || !loadedPeriod) && <p role="status" className="text-sm text-muted">{!loadedPeriod ? "Cargando…" : notice}</p>}
         {loadedPeriod && loaded.error && <p role="alert" className="text-sm text-rose-700">{loaded.error} <button type="button" className="font-semibold underline" onClick={() => setRefresh((n) => n + 1)}>Reintentar</button></p>}
       </div>
@@ -297,7 +312,7 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
             </button>;
           })}
         </div>
-      </> : <Timeline columns={columns} view={view} selected={selected} ready={ready} names={names} clientNames={clientNames}
+      </> : <Timeline columns={columns} view={view} selected={selected} ready={ready} startHour={startHour} endHour={endHour} names={names} clientNames={clientNames}
         onCreate={(start, executive) => setEditing({ start, executive })} onEdit={(event) => setEditing({ start: event.start, event })} onDay={openDay} />}
     </section>
     {editing && <ActivityEditor event={editing.event} initialStart={editing.start} initialAssignees={editing.executive ? [editing.executive] : filter}
