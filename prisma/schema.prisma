@@ -48,6 +48,7 @@ model User {
   assignedClients    Client[]     @relation("ClientAssignedExecutive")
   sales              Sale[]       @relation("SaleExecutive")
   clientBoardPreference ClientBoardPreference?
+  workActivityAssignments WorkActivityAssignment[]
 
   @@index([email])
   @@index([role])
@@ -985,4 +986,37 @@ model CalendarZoomMeeting {
 
   @@unique([host, date, time])
   @@index([ownerEmail, date])
+}
+
+model WorkActivityType {
+  id String @id @default(cuid())
+  name String @unique @db.VarChar(80)
+  activities WorkActivity[]
+}
+
+model WorkActivity {
+  id String @id @default(cuid())
+  title String @db.VarChar(160)
+  startAt DateTime
+  endAt DateTime
+  clientKey String? @db.VarChar(191)
+  typeId String?
+  type WorkActivityType? @relation(fields: [typeId], references: [id], onDelete: SetNull)
+  assignments WorkActivityAssignment[]
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+
+  @@index([startAt, endAt])
+  @@index([typeId])
+  @@index([deletedAt, startAt])
+}
+
+model WorkActivityAssignment {
+  activityId String
+  userId String
+  activity WorkActivity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([activityId, userId])
+  @@index([userId])
 }

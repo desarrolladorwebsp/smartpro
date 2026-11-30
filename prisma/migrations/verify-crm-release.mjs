@@ -52,6 +52,8 @@ const steps = [
   ["20261127150000_crm_archived", "Business", "crmArchiveState", "ARCHIVED"],
   ["20261127150000_crm_archived", "Client", "crmArchiveState", "ARCHIVED"],
   ["20261128110000_sale_payment_requests", "SalePaymentRequest", "id"],
+  ["20261130120000_work_activities"],
+  ["20261130123000_work_activity_trash", "WorkActivity", "deletedAt"],
 ];
 
 const protectedTables = ["Business", "Client", "ClientNote", "Contact", "ClientContact", "ClientCrmHistory", "Quote", "QuoteItem", "Sale", "SalePayment", "SaleInternalComment"];
