@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CalendarClock, ChevronLeft, ChevronRight, SlidersHorizontal, Trash2, Video } from "lucide-react";
+import { CalendarClock, ChevronLeft, ChevronRight, SlidersHorizontal, Trash2, Video, X } from "lucide-react";
 
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import { ActivityEditor, activityEndpoint, eventTimeLabel, updateActivityArchive } from "@/components/admin/ActivityEditor";
@@ -104,6 +104,8 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
   const [selected, setSelected] = useState(today);
   const [showMeetings, setShowMeetings] = useState(false);
   const [showTrash, setShowTrash] = useState(false);
+  const trashButton = useRef<HTMLButtonElement>(null);
+  const closeTrashButton = useRef<HTMLButtonElement>(null);
   const [filter, setFilter] = useState<string[]>([]);
   const [types, setTypes] = useState(initialTypes);
   const [editing, setEditing] = useState<OpenEditor | null>(null);
@@ -124,6 +126,10 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
   const date = parseCalendarDate(selected)!;
   const period = view === "Mes" ? monthDate.format(date) : view === "Día" ? fullDate.format(date)
     : dayLabel.format(parseCalendarDate(days[0])!) + " – " + dayLabel.format(parseCalendarDate(days.at(-1)!)!);
+
+  useEffect(() => {
+    if (showTrash) closeTrashButton.current?.focus();
+  }, [showTrash]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
@@ -167,6 +173,13 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
     setSelected(day);
     setView("Día");
   }
+
+  function closeTrash() {
+    setShowTrash(false);
+    setRestoreError("");
+    requestAnimationFrame(() => trashButton.current?.focus());
+  }
+
   async function restoreActivity(event: ActivityEvent) {
     if (restoring) return;
     setRestoring(event.id);
@@ -196,15 +209,9 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
       leading={<CalendarClock size={22} />}
       action={{ label: "Nueva actividad", onClick: () => setEditing({ start: selected + "T09:00" }) }} />
     <section aria-label="Calendario de actividades" className="min-w-0 rounded-[24px] border border-border bg-white shadow-sm">
-      <div className="space-y-3 border-b border-border p-3 sm:p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-bold capitalize">{period}</h2>
-          <div role="group" aria-label="Vista de actividades" className="flex rounded-xl border border-border bg-slate-50 p-1">
-            {views.map((item) => <button type="button" key={item} aria-pressed={view === item} onClick={() => setView(item)}
-              className={`min-h-9 rounded-lg px-2.5 text-sm font-semibold sm:px-3 ${view === item ? "bg-white text-primary shadow-sm" : "text-muted hover:text-foreground"}`}>{item}</button>)}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="space-y-2 border-b border-border p-3 sm:p-4">
+        <div className="relative flex flex-wrap items-center gap-2 sm:gap-x-2.5">
+          <h2 className="min-w-0 basis-full text-lg font-bold capitalize sm:min-w-40 sm:flex-1 sm:basis-40">{period}</h2>
           <div className="flex max-w-full flex-wrap items-center gap-1.5">
             <button type="button" aria-label="Periodo anterior" className={button} onClick={() => setSelected(moveActivityCalendar(selected, view, -1))}><ChevronLeft size={17} /></button>
             <button type="button" aria-label="Periodo siguiente" className={button} onClick={() => setSelected(moveActivityCalendar(selected, view, 1))}><ChevronRight size={17} /></button>
@@ -212,15 +219,19 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
             <input type="date" aria-label="Ir a fecha" value={selected} onChange={(e) => { if (parseCalendarDate(e.target.value)) setSelected(e.target.value); }}
               className="min-h-10 min-w-0 rounded-xl border border-border bg-white px-2 text-sm" />
           </div>
-          <div className="relative flex flex-wrap items-center gap-2">
-            <button type="button" aria-pressed={showTrash} className={button} onClick={() => { setShowTrash(!showTrash); setRestoreError(""); }} disabled={restoring !== null}>
-              <Trash2 size={16} aria-hidden="true" /> {showTrash ? "Volver a la agenda" : "Papelera"}
+          <div role="group" aria-label="Vista de actividades" className="flex shrink-0 rounded-xl border border-border bg-slate-50 p-1">
+            {views.map((item) => <button type="button" key={item} aria-pressed={view === item} onClick={() => setView(item)}
+              className={`min-h-9 rounded-lg px-2.5 text-sm font-semibold sm:px-3 ${view === item ? "bg-white text-primary shadow-sm" : "text-muted hover:text-foreground"}`}>{item}</button>)}
+          </div>
+          {!showTrash && <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            <button ref={trashButton} type="button" className={button} onClick={() => setShowTrash(true)}>
+              <Trash2 size={16} aria-hidden="true" /> Papelera
             </button>
-            {!showTrash && <details className="sm:relative">
+            <details className="sm:relative">
               <summary className={button + " cursor-pointer list-none"}><SlidersHorizontal size={16} aria-hidden="true" /> Filtros
                 {(filter.length > 0 || showMeetings) && <span className="rounded-full bg-primary/10 px-2 text-xs text-primary">{filter.length + Number(showMeetings)}</span>}
               </summary>
-              <div className="absolute left-0 z-40 mt-2 w-64 max-w-[calc(100vw_-_3.5rem)] rounded-xl border border-border bg-white p-3 shadow-lg sm:left-auto sm:right-0">
+              <div className="absolute right-0 z-40 mt-2 w-64 max-w-full rounded-xl border border-border bg-white p-3 shadow-lg sm:max-w-[calc(100vw_-_3.5rem)]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm font-semibold">Ejecutivos</p>
                   {filter.length > 0 && <button className="text-xs font-semibold text-primary" type="button" onClick={() => setFilter([])}>Mostrar todos</button>}
@@ -236,15 +247,20 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
                   <Video size={15} aria-hidden="true" /> Ver reuniones
                 </button>
               </div>
-            </details>}
-          </div>
+            </details>
+          </div>}
         </div>
         {!showTrash && view === "Día" && <p className="text-xs text-muted">La disponibilidad incluye las reuniones del Calendario.</p>}
         {(notice || !loadedPeriod) && <p role="status" className="text-sm text-muted">{!loadedPeriod ? "Cargando…" : notice}</p>}
         {loadedPeriod && loaded.error && <p role="alert" className="text-sm text-rose-700">{loaded.error} <button type="button" className="font-semibold underline" onClick={() => setRefresh((n) => n + 1)}>Reintentar</button></p>}
       </div>
       {showTrash ? <div className="space-y-3 p-4">
-        <h3 className="font-bold">Papelera de actividades</h3>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="font-bold">Papelera de actividades</h3>
+          <button ref={closeTrashButton} type="button" aria-label="Cerrar papelera" title="Cerrar papelera"
+            className="inline-grid size-10 shrink-0 place-items-center rounded-xl border border-border text-muted hover:bg-slate-50 hover:text-foreground"
+            onClick={closeTrash} disabled={restoring !== null}><X size={18} aria-hidden="true" /></button>
+        </div>
         <p className="text-sm text-muted">Elige el periodo en el que estaba agendada la actividad para recuperarla.</p>
         {restoreError && <p role="alert" className="text-sm text-rose-700">{restoreError}</p>}
         {ready && matching.length === 0 && <p className="text-sm text-muted">Sin actividades eliminadas en este periodo.</p>}
