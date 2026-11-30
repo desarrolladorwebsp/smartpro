@@ -1,7 +1,8 @@
 import { calendarToday, parseCalendarDate } from "../calendar-slots";
+import { parseSaleClpInput } from "./amounts";
 import { roundClp } from "./balances";
 
-export type CollectionMode = "SINGLE" | "INSTALLMENTS";
+export type CollectionMode = "SINGLE" | "INSTALLMENTS" | "MANUAL";
 export type CollectionDue = {
   id: string;
   sequence: number;
@@ -15,6 +16,8 @@ export type SaleCollection = {
   saleId: string;
   saleNumber: string;
   clientName: string;
+  total: number;
+  canCorrectTotal: boolean;
   balanceDue: number;
   paidAmount: number;
   canSchedule: boolean;
@@ -38,6 +41,10 @@ export type CalendarCollectionDue = CollectionDue & {
 export type SaleCollectionSummary = { nextDue: CollectionDue | null };
 
 type ScheduledAmount = Pick<CollectionDue, "id" | "sequence" | "dueOn" | "amount">;
+
+// Sequence zero applies payments that existed when the manual schedule was saved.
+// The row surfaces only if a later payment correction reopens part of that balance.
+export const OPENING_PAYMENT_SEQUENCE = 0;
 
 export function collectionInstallmentAmounts(proposal: unknown, saleTotal: number): number[] {
   const payments = (proposal as { payments?: unknown } | null)?.payments;
@@ -67,6 +74,27 @@ export function allocateCollectionDues(dues: ScheduledAmount[], paidAmount: numb
     const status = remaining === 0 ? "PAID" : due.dueOn < today ? "OVERDUE" : due.dueOn === today ? "DUE" : "UPCOMING";
     return { ...due, remaining, status };
   });
+}
+
+export function buildManualCollectionSchedule(input: unknown, balance: number, paid: number): ScheduledAmount[] {
+  if (!Array.isArray(input) || input.length === 0 || input.length > 120) {
+    throw new Error("Ingresa entre 1 y 120 cuotas.");
+  }
+  const installments = input.map((entry) => {
+    const date = parseCalendarDate(entry?.dueOn);
+    const amount = parseSaleClpInput(entry?.amount);
+    if (!date || !Number.isSafeInteger(amount) || amount < 1 || amount > balance) {
+      throw new Error("Ingresa una fecha válida y un monto positivo para cada cuota.");
+    }
+    return { dueOn: date.toISOString().slice(0, 10), amount };
+  }).sort((a, b) => a.dueOn.localeCompare(b.dueOn));
+  if (installments.reduce((sum, installment) => sum + installment.amount, 0) !== balance) {
+    throw new Error("Las cuotas deben sumar exactamente el saldo pendiente.");
+  }
+  return [
+    { id: "opening-payment", sequence: OPENING_PAYMENT_SEQUENCE, dueOn: installments[0].dueOn, amount: paid },
+    ...installments.map((installment, index) => ({ ...installment, sequence: index + 1, id: `preview-${index + 1}` })),
+  ];
 }
 
 export function buildCollectionPreview(

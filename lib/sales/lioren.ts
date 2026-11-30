@@ -233,7 +233,10 @@ export async function issueLiorenInvoice(saleId: string, draftInput: unknown): P
   assertInvoiceMatchesSale(draft, sale);
   const serializedDraft = JSON.stringify(draft);
   const claimed = await prisma.sale.updateMany({
-    where: { id: sale.id, liorenInvoiceStatus: { in: ["NOT_ISSUED", "ERROR"] }, status: { not: "CANCELLED" } },
+    where: {
+      id: sale.id, liorenInvoiceStatus: { in: ["NOT_ISSUED", "ERROR"] }, status: { not: "CANCELLED" },
+      subtotal: sale.subtotal, tax: sale.tax, total: sale.total,
+    },
     data: {
       liorenInvoiceStatus: "ISSUING",
       liorenInvoiceType: draft.tipoDocumento,

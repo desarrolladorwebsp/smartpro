@@ -6,7 +6,8 @@ import type { FormEvent } from "react";
 
 import { calendarToday, parseCalendarDate } from "@/lib/calendar-slots";
 import { formatCurrency } from "@/lib/orders/service";
-import { buildCollectionPreview, type CollectionDue, type CollectionMode, type SaleCollection } from "@/lib/sales/collections";
+import { parseSaleClpInput } from "@/lib/sales/amounts";
+import { allocateCollectionDues, buildCollectionPreview, buildManualCollectionSchedule, OPENING_PAYMENT_SEQUENCE, type CollectionDue, type CollectionMode, type SaleCollection } from "@/lib/sales/collections";
 
 const dateFormatter = new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
@@ -28,7 +29,9 @@ export function SaleCollectionDues({ dues }: { dues: CollectionDue[] }) {
         <li key={due.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2.5 text-sm">
           <div className="min-w-0">
             <p className="font-semibold"><time dateTime={due.dueOn}>{formatCollectionDate(due.dueOn)}</time></p>
-            {dues.length > 1 && <p className="text-xs text-muted">Cuota {due.sequence} de {dues.length}</p>}
+            {due.sequence === OPENING_PAYMENT_SEQUENCE
+              ? <p className="text-xs text-muted">Saldo de abonos anteriores</p>
+              : dues.length > 1 && <p className="text-xs text-muted">Cuota {due.sequence}</p>}
           </div>
           <div className="text-right">
             <p className="font-semibold tabular-nums">{formatCurrency(due.status === "PAID" ? due.amount : due.remaining)}</p>
@@ -54,12 +57,30 @@ export async function fetchSaleCollection(saleId: string, signal?: AbortSignal) 
 }
 
 function initialMode(collection?: SaleCollection) {
-  return collection?.hasInstallments ? collection.mode ?? "INSTALLMENTS" : "SINGLE";
+  return collection?.mode ?? (collection?.hasInstallments ? "INSTALLMENTS" : "SINGLE");
 }
 
-function collectionPreview(collection: SaleCollection | null, firstDueOn: string, mode: CollectionMode) {
-  if (!collection?.canSchedule || !parseCalendarDate(firstDueOn)) return { dues: [], error: "" };
+type ManualInstallment = { key: number; dueOn: string; amount: string };
+
+function initialManualInstallments(collection?: SaleCollection): ManualInstallment[] {
+  const pending = collection?.installments.filter((due) => due.remaining > 0) ?? [];
+  return pending.length
+    ? pending.map((due, key) => ({ key, dueOn: due.dueOn, amount: String(due.remaining) }))
+    : [{ key: 0, dueOn: "", amount: "" }];
+}
+
+function collectionPreview(
+  collection: SaleCollection | null, firstDueOn: string, mode: CollectionMode,
+  installments: ManualInstallment[], manualBalance: number,
+) {
+  if (!collection?.canSchedule) return { dues: [], error: "" };
   try {
+    if (mode === "MANUAL") {
+      if (installments.some(({ dueOn, amount }) => !dueOn || !amount.trim())) return { dues: [], error: "" };
+      const schedule = buildManualCollectionSchedule(installments, manualBalance, collection.paidAmount);
+      return { dues: allocateCollectionDues(schedule, collection.paidAmount).filter((due) => due.sequence !== OPENING_PAYMENT_SEQUENCE), error: "" };
+    }
+    if (!parseCalendarDate(firstDueOn)) return { dues: [], error: "" };
     const amounts = mode === "INSTALLMENTS" ? collection.installmentAmounts : [collection.paidAmount + collection.balanceDue];
     return { dues: buildCollectionPreview(firstDueOn, amounts, collection.paidAmount, calendarToday()), error: "" };
   } catch (reason) {
@@ -79,6 +100,11 @@ export function SaleCollectionDialog({ saleId, initialCollection, onClose, onSav
   const [collection, setCollection] = useState<SaleCollection | null>(initialCollection ?? null);
   const [firstDueOn, setFirstDueOn] = useState(initialCollection?.firstDueOn ?? initialCollection?.suggestedDate ?? "");
   const [mode, setMode] = useState<CollectionMode>(() => initialMode(initialCollection));
+  const [installments, setInstallments] = useState(() => initialManualInstallments(initialCollection));
+  const nextKey = useRef(120);
+  const [correctTotal, setCorrectTotal] = useState(false);
+  const [newTotal, setNewTotal] = useState("");
+  const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -99,6 +125,7 @@ export function SaleCollectionDialog({ saleId, initialCollection, onClose, onSav
         setCollection(activeCollection);
         setFirstDueOn(activeCollection.firstDueOn ?? activeCollection.suggestedDate ?? "");
         setMode(initialMode(activeCollection));
+        setInstallments(initialManualInstallments(activeCollection));
       } catch (reason) {
         if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "No se pudo cargar el cobro.");
       }
@@ -107,7 +134,13 @@ export function SaleCollectionDialog({ saleId, initialCollection, onClose, onSav
     return () => controller.abort();
   }, [initialCollection, saleId]);
 
-  const preview = collectionPreview(collection, firstDueOn, mode);
+  const correctedBalance = parseSaleClpInput(newTotal) - (collection?.paidAmount ?? 0);
+  const manualBalance = correctTotal ? correctedBalance : collection?.balanceDue ?? 0;
+  const preview = collectionPreview(collection, firstDueOn, mode, installments, manualBalance);
+
+  function updateInstallment(key: number, changes: Partial<Pick<ManualInstallment, "amount" | "dueOn">>) {
+    setInstallments((current) => current.map((row) => row.key === key ? { ...row, ...changes } : row));
+  }
 
   function close() {
     if (!submitting.current) onClose();
@@ -123,7 +156,10 @@ export function SaleCollectionDialog({ saleId, initialCollection, onClose, onSav
       const response = await fetch(collectionEndpoint(saleId), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ firstDueOn, mode }),
+        body: JSON.stringify(mode === "MANUAL" ? {
+          mode, installments,
+          ...(correctTotal && { correction: { total: newTotal, previousTotal: collection?.total, reason } }),
+        } : { firstDueOn, mode }),
       });
       const data = await response.json() as CollectionReply;
       if (!response.ok || !data.collection) throw new Error(data.error ?? "No se pudo programar el cobro.");
@@ -159,17 +195,51 @@ export function SaleCollectionDialog({ saleId, initialCollection, onClose, onSav
                 <p className="text-xs text-muted">Saldo de la venta</p>
                 <p className="text-lg font-bold tabular-nums">{formatCurrency(collection.balanceDue)}</p>
               </div>
-              {collection.hasInstallments && <label className="block text-sm font-semibold">
-                Forma de cobro
-                <select value={mode} onChange={(event) => setMode(event.currentTarget.value as CollectionMode)} disabled={saving} className="dashboard-field mt-1.5">
-                  <option value="INSTALLMENTS">Usar las cuotas de la cotización</option>
-                  <option value="SINGLE">Cobrar todo el saldo en una fecha</option>
-                </select>
-              </label>}
               <label className="block text-sm font-semibold">
+                Forma de cobro
+                <select value={mode} onChange={(event) => {
+                  const nextMode = event.currentTarget.value as CollectionMode;
+                  setMode(nextMode);
+                  if (nextMode !== "MANUAL") setCorrectTotal(false);
+                }} disabled={saving} className="dashboard-field mt-1.5">
+                  {collection.hasInstallments && <option value="INSTALLMENTS">Usar las cuotas de la cotización</option>}
+                  <option value="SINGLE">Cobrar todo el saldo en una fecha</option>
+                  <option value="MANUAL">Definir fechas y montos por cuota</option>
+                </select>
+              </label>
+              {mode === "MANUAL" ? <div className="space-y-3">
+                {collection.canCorrectTotal && <label className="flex items-center gap-2 text-sm font-semibold">
+                  <input type="checkbox" checked={correctTotal} disabled={saving} onChange={(event) => setCorrectTotal(event.currentTarget.checked)} />
+                  Corregir el total de la venta
+                </label>}
+                {correctTotal && <div className="space-y-2 rounded-xl border border-border p-3">
+                  <label className="block text-sm font-semibold">Nuevo total con IVA
+                    <input className="dashboard-field mt-1" value={newTotal} onChange={(event) => setNewTotal(event.currentTarget.value)} inputMode="numeric" required maxLength={20} disabled={saving} />
+                  </label>
+                  <label className="block text-sm font-semibold">Motivo de la corrección
+                    <textarea className="dashboard-field mt-1" value={reason} onChange={(event) => setReason(event.currentTarget.value)} required maxLength={500} disabled={saving} />
+                  </label>
+                  {manualBalance > 0 && <p className="text-sm text-muted">Nuevo saldo {formatCurrency(manualBalance)}</p>}
+                </div>}
+                {installments.map(({ key, dueOn, amount }, index) => <div key={key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
+                  <label className="min-w-0 text-xs font-semibold">Fecha de cuota {index + 1}
+                    <input className="dashboard-field mt-1" type="date" required value={dueOn} disabled={saving} onChange={(event) => updateInstallment(key, { dueOn: event.currentTarget.value })} />
+                  </label>
+                  <label className="min-w-0 text-xs font-semibold">Monto de cuota {index + 1}
+                    <input className="dashboard-field mt-1" inputMode="numeric" required value={amount} disabled={saving} onChange={(event) => updateInstallment(key, { amount: event.currentTarget.value })} />
+                  </label>
+                  <button type="button" aria-label={`Quitar cuota ${index + 1}`} className="grid min-h-10 w-9 place-items-center rounded-lg text-muted hover:bg-slate-100 disabled:opacity-40"
+                    disabled={saving || installments.length === 1} onClick={() => setInstallments((current) => current.filter((row) => row.key !== key))}><X size={16} /></button>
+                </div>)}
+                <button type="button" className="min-h-10 text-sm font-semibold text-primary" disabled={saving || installments.length >= 120}
+                  onClick={() => {
+                    const key = nextKey.current++;
+                    setInstallments((current) => [...current, { key, dueOn: "", amount: "" }]);
+                  }}>Agregar cuota</button>
+              </div> : <label className="block text-sm font-semibold">
                 {mode === "INSTALLMENTS" ? "Fecha del primer vencimiento acordado" : "¿Cuándo paga el cliente?"}
                 <input type="date" value={firstDueOn} onChange={(event) => setFirstDueOn(event.currentTarget.value)} disabled={saving} className="dashboard-field mt-1.5" required />
-              </label>
+              </label>}
               {mode === "INSTALLMENTS" && <p className="text-xs text-muted">Las siguientes cuotas serán mensuales. Los abonos ya registrados se descuentan desde la primera cuota.</p>}
               {preview.dues.length > 0 && <div className="space-y-2"><h3 className="text-sm font-semibold">Vista previa</h3><SaleCollectionDues dues={preview.dues} /></div>}
             </>

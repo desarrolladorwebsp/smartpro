@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { allocateCollectionDues, buildCollectionPreview, collectionInstallmentAmounts } from "./collections";
+import { allocateCollectionDues, buildCollectionPreview, buildManualCollectionSchedule, collectionInstallmentAmounts } from "./collections";
 
 test("mantiene el día de pago acordado al pasar por un mes corto", () => {
   const plan = buildCollectionPreview("2028-01-31", [100, 120, 150, 180], 0, "2028-01-31");
@@ -36,4 +36,22 @@ test("recalcula saldos tras guardar o corregir abonos y el más antiguo se cubre
   const corrected = allocateCollectionDues(schedule, 40_000, now);
   assert.deepEqual(corrected.map(({ status, remaining }) => [status, remaining]), [["OVERDUE", 60_000], ["DUE", 150_000]]);
   assert.equal(allocateCollectionDues(schedule, 250_000, now).every(({ status }) => status === "PAID"), true);
+});
+
+test("las cuotas manuales conservan las fechas y aplican los abonos previos una sola vez", () => {
+  const input = [
+    { dueOn: "2027-01-05", amount: "48.744" },
+    { dueOn: "2026-12-05", amount: 50_000 },
+  ];
+  const dues = buildManualCollectionSchedule(input, 98_744, 50_000);
+  assert.deepEqual(allocateCollectionDues(dues, 50_000, "2026-11-30").map(({ sequence, dueOn, remaining }) => [sequence, dueOn, remaining]), [
+    [0, "2026-12-05", 0],
+    [1, "2026-12-05", 50_000],
+    [2, "2027-01-05", 48_744],
+  ]);
+  assert.deepEqual(allocateCollectionDues(dues, 75_000, "2026-12-05").map(({ remaining }) => remaining), [0, 25_000, 48_744]);
+  assert.deepEqual(allocateCollectionDues(dues, 40_000, "2026-12-05").map(({ remaining }) => remaining), [10_000, 50_000, 48_744]);
+  assert.throws(() => buildManualCollectionSchedule(input, 98_745, 50_000), /sumar exactamente/);
+  assert.throws(() => buildManualCollectionSchedule([{ dueOn: "2026-02-30", amount: 98_744 }], 98_744, 50_000), /fecha válida/);
+  assert.throws(() => buildManualCollectionSchedule([{ dueOn: "2026-12-05", amount: 98_743.9 }], 98_744, 50_000), /monto positivo/);
 });

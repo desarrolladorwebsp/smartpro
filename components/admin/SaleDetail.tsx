@@ -289,8 +289,12 @@ export function SaleDetail({ initialSale, collection, openPaymentOnLoad, openCol
         </div>
       </section>
 
-      {collectionOpen && <SaleCollectionDialog saleId={sale.id} initialCollection={openCollectionOnLoad ? collection ?? undefined : undefined} onClose={() => setCollectionOpen(false)} onSaved={() => {
+      {collectionOpen && <SaleCollectionDialog saleId={sale.id} initialCollection={openCollectionOnLoad ? collection ?? undefined : undefined} onClose={() => setCollectionOpen(false)} onSaved={(updated) => {
         setCollectionOpen(false);
+        if (updated.total !== sale.total) {
+          window.location.reload();
+          return;
+        }
         setSuccessMessage("Fechas de cobro guardadas.");
         router.refresh();
       }} />}

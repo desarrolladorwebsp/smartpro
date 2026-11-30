@@ -1,20 +1,25 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 import type { AdminSessionRole } from "../auth";
 import { calendarToday, parseCalendarDate } from "../calendar-slots";
 import { parseBusinessRecipient } from "../clients/business";
 import { commercialClientId, parseContactSnapshot } from "../clients/commercial-clients";
 import { prisma } from "../db";
+import { formatCurrency } from "../orders/service";
+import { parseSaleClpInput } from "./amounts";
 import { getBalanceDue, roundClp, sumPaidAmount } from "./balances";
 import {
   allocateCollectionDues,
   buildCollectionPreview,
+  buildManualCollectionSchedule,
   collectionInstallmentAmounts,
+  OPENING_PAYMENT_SEQUENCE,
   type CalendarCollectionDue,
   type CollectionMode,
   type SaleCollection,
   type SaleCollectionSummary,
 } from "./collections";
+import { calculateNetSaleAmounts } from "./types";
 
 type CollectionSession = { email: string; role: AdminSessionRole };
 
@@ -41,8 +46,12 @@ const collectionSelect = {
 } as const satisfies Prisma.SaleSelect;
 const scheduleSelect = {
   ...collectionSelect,
+  source: true,
+  orderId: true,
   quote: { select: { proposal: true } },
   liorenInvoiceStatus: true,
+  liorenInvoiceDocumentId: true,
+  liorenInvoiceFolio: true,
   liorenInvoiceDraft: true,
 } as const satisfies Prisma.SaleSelect;
 
@@ -107,7 +116,7 @@ function paidAmount(row: CollectionSaleRow) {
 function readDues(row: CollectionSaleRow, today: string, paid = paidAmount(row)) {
   return allocateCollectionDues(row.collectionDues.map((due) => ({
     ...due, dueOn: due.dueOn.toISOString().slice(0, 10), amount: Number(due.amount),
-  })), paid, today);
+  })), paid, today).filter((due) => due.sequence !== OPENING_PAYMENT_SEQUENCE || due.remaining > 0);
 }
 
 function invoiceDueOn(row: ScheduleSaleRow): string | null {
@@ -121,65 +130,113 @@ function invoiceDueOn(row: ScheduleSaleRow): string | null {
   }
 }
 
-function saleCollection(row: ScheduleSaleRow, today: string): SaleCollection {
+function canCorrectTotal(row: ScheduleSaleRow, session: CollectionSession) {
+  return session.role === "ADMIN" && row.source === "MANUAL" && !row.quote && !row.orderId &&
+    row.liorenInvoiceStatus === "NOT_ISSUED" && !row.liorenInvoiceDocumentId && !row.liorenInvoiceFolio;
+}
+
+function saleCollection(row: ScheduleSaleRow, today: string, session: CollectionSession): SaleCollection {
   const paid = paidAmount(row);
   const total = Number(row.total);
   const balanceDue = getBalanceDue(total, paid);
   const installmentAmounts = collectionInstallmentAmounts(row.quote?.proposal, total);
   const installments = readDues(row, today, paid);
+  const manual = row.collectionDues.some(({ sequence }) => sequence === OPENING_PAYMENT_SEQUENCE);
   return {
     saleId: row.id, saleNumber: row.number, clientName: getClientName(row), balanceDue, paidAmount: paid,
+    total, canCorrectTotal: canCorrectTotal(row, session),
     canSchedule: balanceDue > 0, hasInstallments: installmentAmounts.length > 0, installmentAmounts,
     suggestedDate: invoiceDueOn(row), firstDueOn: installments[0]?.dueOn ?? null,
-    mode: installments.length === 0 ? null : installments.length === 1 ? "SINGLE" : "INSTALLMENTS",
+    mode: manual ? "MANUAL" : installments.length === 0 ? null : installments.length === 1 ? "SINGLE" : "INSTALLMENTS",
     installments,
   };
 }
 
 export async function getSaleCollection(saleId: string, session: CollectionSession, client: Prisma.TransactionClient = db()): Promise<SaleCollection | null> {
   const row = await client.sale.findFirst({ where: { id: saleId, ...activeSaleFilter(session) }, select: scheduleSelect });
-  return row && canViewSale(row, session) ? saleCollection(row, calendarToday()) : null;
+  return row && canViewSale(row, session) ? saleCollection(row, calendarToday(), session) : null;
+}
+
+type CollectionInput = { firstDueOn?: unknown; mode?: unknown; installments?: unknown; correction?: unknown };
+
+async function correctSaleTotal(
+  tx: Prisma.TransactionClient, row: ScheduleSaleRow, current: SaleCollection, session: CollectionSession, input: unknown,
+) {
+  if (!current.canCorrectTotal) throw new CollectionRequestError("Esta venta no admite una corrección del total.", 409);
+  const correction = input as { total?: unknown; previousTotal?: unknown; reason?: unknown } | null;
+  const total = parseSaleClpInput(correction?.total);
+  const previous = parseSaleClpInput(correction?.previousTotal);
+  const reason = typeof correction?.reason === "string" ? correction.reason.trim() : "";
+  if (!Number.isSafeInteger(total) || total <= current.paidAmount || total > 9_999_999_999 || !reason || reason.length > 500) {
+    throw new CollectionRequestError("Ingresa un total mayor a lo abonado y un motivo de hasta 500 caracteres.", 400);
+  }
+  if (total === current.total) return row.total;
+  if (previous !== current.total) throw new CollectionRequestError("El total cambió. Vuelve a abrir el plan antes de corregirlo.", 409);
+  if (await tx.salePaymentRequest.findFirst({ where: { saleId: row.id, status: "PENDING" }, select: { id: true } })) {
+    throw new CollectionRequestError("Cancela el enlace de abono activo antes de corregir el total.", 409);
+  }
+  const amounts = calculateNetSaleAmounts(Math.round(total * 100 / 119));
+  if (amounts.total !== total) {
+    throw new CollectionRequestError("El total no cuadra con el IVA del 19% en pesos enteros. Revisa el importe.", 400);
+  }
+  const updated = await tx.sale.update({ where: { id: row.id }, data: amounts, select: { total: true } });
+  await tx.saleInternalComment.create({ data: {
+    saleId: row.id, authorEmail: session.email,
+    body: `Corrección del total con IVA de ${formatCurrency(current.total)} a ${formatCurrency(total)}. Abonos conservados: ${formatCurrency(current.paidAmount)}. Motivo: ${reason}`,
+  } });
+  return updated.total;
 }
 
 export async function saveSaleCollection(
   saleId: string,
   session: CollectionSession,
-  input: { firstDueOn?: unknown; mode?: unknown },
+  input: CollectionInput,
 ): Promise<SaleCollection> {
-  const firstDueOn = parseCalendarDate(input.firstDueOn);
-  if (!firstDueOn) throw new CollectionRequestError("Ingresa una fecha válida para el primer vencimiento.", 400);
-  if (input.mode !== "SINGLE" && input.mode !== "INSTALLMENTS") throw new CollectionRequestError("Selecciona cómo pagará el cliente.", 400);
+  if (input.mode !== "SINGLE" && input.mode !== "INSTALLMENTS" && input.mode !== "MANUAL") {
+    throw new CollectionRequestError("Selecciona cómo pagará el cliente.", 400);
+  }
   const mode: CollectionMode = input.mode;
+  const firstDueOn = parseCalendarDate(input.firstDueOn);
+  if (mode !== "MANUAL" && !firstDueOn) throw new CollectionRequestError("Ingresa una fecha válida para el primer vencimiento.", 400);
+  if (input.correction !== undefined && mode !== "MANUAL") throw new CollectionRequestError("Define las cuotas manuales para el total corregido.", 400);
   return db().$transaction(async (tx) => {
     // Serializes schedule changes for a sale and makes retries converge on one schedule.
     await tx.$queryRaw`SELECT id FROM \`Sale\` WHERE id = ${saleId} FOR UPDATE`;
     const row = await tx.sale.findFirst({ where: { id: saleId, ...activeSaleFilter(session) }, select: scheduleSelect });
     if (!row || !canViewSale(row, session)) throw new CollectionRequestError("La venta no está disponible para programar cobros.", 404);
     const today = calendarToday();
-    const current = saleCollection(row, today);
-    if (!current.canSchedule) throw new CollectionRequestError("La venta ya está pagada.", 409);
+    const current = saleCollection(row, today, session);
+    const total = input.correction === undefined ? row.total : await correctSaleTotal(tx, row, current, session, input.correction);
+    const balance = getBalanceDue(Number(total), current.paidAmount);
+    if (balance === 0) throw new CollectionRequestError("La venta ya está pagada.", 409);
     if (mode === "INSTALLMENTS" && !current.hasInstallments) {
       throw new CollectionRequestError("La venta no tiene cuotas que se puedan programar.", 400);
     }
 
-    const amounts = mode === "SINGLE" ? [roundClp(Number(row.total))] : current.installmentAmounts;
-    let next: SaleCollection["installments"];
+    let next: ReturnType<typeof buildManualCollectionSchedule>;
     try {
-      next = buildCollectionPreview(firstDueOn.toISOString().slice(0, 10), amounts, current.paidAmount, today)
+      const amounts = mode === "SINGLE" ? [roundClp(Number(total))] : current.installmentAmounts;
+      next = (mode === "MANUAL"
+        ? buildManualCollectionSchedule(input.installments, balance, current.paidAmount)
+        : buildCollectionPreview(firstDueOn!.toISOString().slice(0, 10), amounts, current.paidAmount, today))
         .map((due) => ({ ...due, id: `${row.id}-${due.sequence}` }));
     } catch (error) {
       throw new CollectionRequestError(error instanceof Error ? error.message : "Revisa las fechas y montos de cobro.", 400);
     }
-    if (next.length === current.installments.length && next.every(({ dueOn, amount }, index) => {
-      const due = current.installments[index];
-      return due.dueOn === dueOn && due.amount === amount;
-    })) return current;
-
-    await tx.saleCollectionDue.deleteMany({ where: { saleId } });
-    await tx.saleCollectionDue.createMany({ data: next.map((due) => ({
+    const collectionDues = next.map((due) => ({
       id: due.id, saleId, sequence: due.sequence, dueOn: new Date(`${due.dueOn}T00:00:00Z`), amount: due.amount,
-    })) });
-    return { ...current, firstDueOn: next[0].dueOn, mode, installments: next };
+    }));
+    if (collectionDues.length !== row.collectionDues.length || collectionDues.some((due, index) => {
+      const previous = row.collectionDues[index];
+      return previous.sequence !== due.sequence || Number(previous.amount) !== due.amount || previous.dueOn.getTime() !== due.dueOn.getTime();
+    })) {
+      await tx.saleCollectionDue.deleteMany({ where: { saleId } });
+      await tx.saleCollectionDue.createMany({ data: collectionDues });
+    }
+    return saleCollection({
+      ...row, total,
+      collectionDues: collectionDues.map((due) => ({ ...due, amount: new Prisma.Decimal(due.amount) })),
+    }, today, session);
   });
 }
 
