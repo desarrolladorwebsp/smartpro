@@ -54,6 +54,7 @@ const steps = [
   ["20261128110000_sale_payment_requests", "SalePaymentRequest", "id"],
   ["20261130120000_work_activities"],
   ["20261130123000_work_activity_trash", "WorkActivity", "deletedAt"],
+  ["20261201130000_use_authorizations", "UseAuthorizationSigner", "receiptSentAt"],
 ];
 
 const protectedTables = ["Business", "Client", "ClientNote", "Contact", "ClientContact", "ClientCrmHistory", "Quote", "QuoteItem", "Sale", "SalePayment", "SaleInternalComment"];

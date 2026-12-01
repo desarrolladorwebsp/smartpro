@@ -172,7 +172,10 @@ export function ClientQuickView({ client, onClose, onSchedule }: { client: Comme
                 <time dateTime={data.note.createdAt} className="text-xs text-muted">{documentDate.format(new Date(data.note.createdAt))}</time>
               </div> : <p className="mt-1 text-muted">{data ? "Sin notas registradas." : error ? "Nota no disponible." : "Cargando nota…"}</p>}
             </div>
-            <Link href={client.href} className="inline-block text-sm font-semibold text-primary hover:underline">Ver ficha completa</Link>
+            <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold text-primary">
+              <Link href={client.href} className="hover:underline">Ver ficha completa</Link>
+              <Link href={`${client.href}#autorizaciones`} className="hover:underline">Autorizaciones de uso</Link>
+            </div>
           </section>
 
           <section role="tabpanel" id={`${id}-panel-1`} aria-labelledby={`${id}-tab-1`} hidden={tab !== 1} tabIndex={0} className="space-y-4">

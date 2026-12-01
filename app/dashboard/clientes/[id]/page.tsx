@@ -1,5 +1,6 @@
 import { ClientCrmHistory } from "@/components/admin/ClientCrmHistory";
 import { ClientAttachments } from "@/components/admin/ClientAttachments";
+import { ClientAuthorizations } from "@/components/authorizations/ClientAuthorizations";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ArrowLeft } from "lucide-react";
@@ -30,7 +31,7 @@ export default function ClientDetailPage({ params }: { params: Promise<{ id: str
 }
 
 async function ClientDetailContent({ params }: { params: Promise<{ id: string }> }) {
-  await requireAdminSession();
+  const session = await requireAdminSession();
   const { id } = await params;
 
   let client: ClientRecord | null = null;
@@ -94,6 +95,7 @@ async function ClientDetailContent({ params }: { params: Promise<{ id: string }>
       <h2 id="archivos" className="font-semibold">Archivos</h2>
       <ClientAttachments key={client.id} clientKey={commercialClientId(client.id, client.businessId)} />
     </section>
+    <ClientAuthorizations clientKey={commercialClientId(client.id, client.businessId)} session={session} />
     <ClientCrmHistory accountId={client.businessId ?? null} clientId={client.id} />
     </div>
   );

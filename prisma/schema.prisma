@@ -1020,3 +1020,45 @@ model WorkActivityAssignment {
   @@id([activityId, userId])
   @@index([userId])
 }
+
+enum UseAuthorizationRole {
+  CLIENT
+  AGENCY
+}
+
+model UseAuthorization {
+  id             String   @id @default(cuid())
+  clientKey      String   @db.VarChar(191)
+  document       String   @db.Text
+  documentDigest String   @db.Char(64)
+  createdBy      String   @db.VarChar(191)
+  createdAt      DateTime @default(now())
+  canceledAt     DateTime?
+  signedAt       DateTime?
+  signedPdf      Bytes?   @db.MediumBlob
+  pdfDigest      String?  @db.Char(64)
+  signers        UseAuthorizationSigner[]
+
+  @@index([clientKey, createdAt])
+}
+
+model UseAuthorizationSigner {
+  id              String               @id @default(cuid())
+  authorizationId String
+  authorization   UseAuthorization     @relation(fields: [authorizationId], references: [id], onDelete: Cascade)
+  role            UseAuthorizationRole
+  name            String               @db.VarChar(191)
+  email           String               @db.VarChar(191)
+  inviteDigest    String?              @unique @db.Char(64)
+  invitedAt       DateTime?
+  inviteSentAt    DateTime?
+  challengeDigest String?              @db.Char(64)
+  challengeAt     DateTime?
+  challengeSends  Int                  @default(0)
+  attempts        Int                  @default(0)
+  revision        Int                  @default(0)
+  signedAt        DateTime?
+  receiptSentAt   DateTime?
+
+  @@unique([authorizationId, role])
+}

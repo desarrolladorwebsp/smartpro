@@ -1,5 +1,6 @@
 import { ClientCrmHistory } from "@/components/admin/ClientCrmHistory";
 import { ClientAttachments } from "@/components/admin/ClientAttachments";
+import { ClientAuthorizations } from "@/components/authorizations/ClientAuthorizations";
 import Link from "next/link";
 import { ContactButton, DeleteClientButton, EditClientButton } from "@/components/admin/ClientAccountForms";
 import { ClientCreationDate } from "@/components/admin/ClientCreationDate";
@@ -82,6 +83,7 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
         <h2 id="archivos" className="font-semibold">Archivos</h2>
         <ClientAttachments key={id} clientKey={commercialClientId("", id)} />
       </section>
+      <ClientAuthorizations clientKey={commercialClientId("", id)} session={session} />
       <div className="grid gap-5 lg:grid-cols-2">
         <section className={panel}>
           <div className="flex items-center justify-between gap-3">
