@@ -21,6 +21,39 @@ export const EMAIL_BRAND = {
   fonts: 'Arial, Helvetica, sans-serif',
 } as const;
 
+export type CorporateEmailSocialLink = {
+  icon: "instagram" | "facebook" | "linkedin" | "youtube" | "tiktok";
+  label: string;
+  href: string;
+};
+
+// Public profiles from smartpro.cl and smartstudio.cl. PNG icons adapted from
+// Font Awesome Free (CC BY 4.0), https://fontawesome.com/license/free.
+const agencySocialLinks: Record<string, readonly CorporateEmailSocialLink[] | undefined> = {
+  smartpro: [
+    { icon: "instagram", label: "Instagram", href: "https://www.instagram.com/smartpro.chile/" },
+    { icon: "facebook", label: "Facebook", href: "https://www.facebook.com/profile.php?id=61578074040951" },
+    { icon: "linkedin", label: "LinkedIn", href: "https://www.linkedin.com/company/smart-pro-chile/" },
+    { icon: "youtube", label: "YouTube", href: "https://www.youtube.com/@SmartPro-l3l" },
+  ],
+  smartstudio: [
+    { icon: "instagram", label: "Instagram", href: "https://www.instagram.com/smartstudiochile/" },
+    { icon: "facebook", label: "Facebook", href: "https://www.facebook.com/profile.php?id=61594212536045&locale=es_LA" },
+    { icon: "tiktok", label: "TikTok", href: "https://www.tiktok.com/@smartstudio.cl" },
+    { icon: "youtube", label: "YouTube", href: "https://www.youtube.com/@SmartStudioAgencia" },
+  ],
+};
+
+export function corporateEmailAgencyBrand(agency: { id: string; brandName: string; logoUrl: string }) {
+  const logo = agency.logoUrl.trim();
+  const defaultSmartProLogo = agency.id === "smartpro" && (!logo || logo === "/images/logo/logo-smartpro-full.png");
+  return {
+    brandName: agency.brandName,
+    brandLogoUrl: defaultSmartProLogo ? EMAIL_BRAND.logoPath : logo || (agency.id === "smartstudio" ? "/images/email/logo-smartstudio.png" : ""),
+    socialLinks: agencySocialLinks[agency.id],
+  };
+}
+
 export function normalizeAppUrl(appUrl = getAppUrl()): string {
   const base = appUrl.trim().replace(/\/$/, "");
 

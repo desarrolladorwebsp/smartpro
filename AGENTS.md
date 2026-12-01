@@ -8,6 +8,15 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+# Cuenta de Vercel
+
+- Todas las operaciones de SmartPro en Vercel se hacen desde la cuenta **Desarrollador Web SP**. Antes de desplegar, verifica la sesión, el proyecto existente, su repositorio y el dominio de destino.
+- Si esa cuenta no tiene acceso al proyecto, detén el despliegue y comunica el bloqueo. Para crear un equipo, unirse a otro, mover un proyecto, invitar o agregar miembros, o habilitar asientos, se requiere autorización expresa de Alfredo para esa acción. La autorización para publicar cubre el proyecto y la configuración existentes.
+
+# Correos de SmartPro
+
+Al crear o modificar un correo de SmartPro o SmartStudio, aplica el skill [smartpro-correos](skills/smartpro-correos/SKILL.md).
+
 # API pública (`/api/v1`)
 
 Las subpáginas por servicio consumen SmartPro a través de `/api/v1`. Antes de tocar nada bajo

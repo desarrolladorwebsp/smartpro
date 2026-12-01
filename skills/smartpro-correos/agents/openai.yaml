@@ -1,0 +1,7 @@
+interface:
+  display_name: "Correos corporativos SmartPro"
+  short_description: "Diseña y verifica correos de SmartPro y SmartStudio"
+  default_prompt: "Usa $smartpro-correos para preparar un correo corporativo de este proyecto."
+
+policy:
+  allow_implicit_invocation: true

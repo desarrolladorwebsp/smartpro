@@ -11,7 +11,7 @@ import {
   AGENCY_SIGNER_NAME, AUTHORIZATION_TEMPLATES,
   type AuthorizationDocument, type AuthorizationListItem,
 } from "./document";
-import { sendAuthorizationEmail } from "./email";
+import { buildAuthorizationEmail, sendAuthorizationEmail } from "./email";
 import { authorizationFileName, buildAuthorizationPdf } from "./pdf";
 
 type Session = NonNullable<Awaited<ReturnType<typeof getCurrentAdminSession>>>;
@@ -211,8 +211,7 @@ export async function inviteAuthorizationSigner(authorization: Authorization) {
 
   const sent = await sendAuthorizationEmail({
     to: signer.email,
-    subject: `Firma pendiente · ${document.agency.brandName}`,
-    text: `Hola, ${signer.name}.\n\nRevisa y firma la autorización de uso audiovisual del proyecto «${document.project}».\n\n${url}\n\nEl enlace vence en 7 días.`,
+    ...buildAuthorizationEmail(document, signer.name, { kind: "invitation", href: url.href }),
   });
   if (sent) await db().useAuthorizationSigner.updateMany({ where: { id: signer.id, inviteDigest: digest(token) }, data: { inviteSentAt: new Date() } });
   return sent;
@@ -272,8 +271,7 @@ export async function issueAuthorizationCode(token: unknown) {
   const document = readAuthorizationDocument(authorization);
   const sent = await sendAuthorizationEmail({
     to: signer.email,
-    subject: `Código de firma · ${document.agency.brandName}`,
-    text: `Tu código para firmar la autorización de uso audiovisual del proyecto «${document.project}» es ${code}.\n\nVence en 10 minutos. Consérvalo solo para ti.`,
+    ...buildAuthorizationEmail(document, signer.name, { kind: "code", code }),
   });
   if (!sent) throw new AuthorizationError("No pudimos enviar el código. Intenta nuevamente en un minuto.", 502);
 }
@@ -293,8 +291,7 @@ export async function sendAuthorizationReceipts(authorization: Authorization) {
     .map(async (signer) => {
       const sent = await sendAuthorizationEmail({
         to: signer.email,
-        subject: `Autorización firmada · ${document.agency.brandName}`,
-        text: `Hola, ${signer.name}.\n\nAdjuntamos la autorización firmada para el proyecto «${document.project}».\n\nFolio: ${authorization.id}`,
+        ...buildAuthorizationEmail(document, signer.name, { kind: "receipt", folio: authorization.id }),
         attachments: [attachment],
         idempotencyKey: `authorization-receipt-${authorization.id}-${signer.role}`,
       });

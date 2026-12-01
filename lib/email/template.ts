@@ -1,9 +1,10 @@
-import { EMAIL_BRAND, assertHttpUrl, getEmailLogoUrl, normalizeAppUrl } from "./brand";
+import { EMAIL_BRAND, assertHttpUrl, getEmailLogoUrl, normalizeAppUrl, type CorporateEmailSocialLink } from "./brand";
 import { escapeHtml, toPlainTextLines } from "./html";
 
 export type CorporateEmailHighlight = {
   label: string;
   value: string;
+  kind?: "code";
 };
 
 export type CorporateEmailCta = {
@@ -32,6 +33,7 @@ export type CorporateEmailContent = {
   signature?: string;
   brandName?: string;
   brandLogoUrl?: string;
+  socialLinks?: readonly CorporateEmailSocialLink[];
   appUrl: string;
 };
 
@@ -48,12 +50,15 @@ function paragraphHtml(text: string, extraStyle = ""): string {
 }
 
 function renderHighlight(highlight: CorporateEmailHighlight): string {
+  const valueStyle = highlight.kind === "code"
+    ? "font-family:Consolas,'Courier New',monospace;font-size:30px;line-height:38px;letter-spacing:0.12em;"
+    : `font-family:${EMAIL_BRAND.fonts};font-size:20px;line-height:28px;`;
   return `
                     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;border-collapse:collapse;">
                       <tr>
                         <td style="background-color:${EMAIL_BRAND.colors.highlightBg};border-left:4px solid ${EMAIL_BRAND.colors.magenta};padding:16px 18px;">
                           <p style="margin:0 0 6px;font-family:${EMAIL_BRAND.fonts};font-size:11px;line-height:16px;letter-spacing:0.08em;text-transform:uppercase;color:${EMAIL_BRAND.colors.muted};font-weight:700;">${escapeHtml(highlight.label)}</p>
-                          <p style="margin:0;font-family:${EMAIL_BRAND.fonts};font-size:20px;line-height:28px;color:${EMAIL_BRAND.colors.violet};font-weight:700;">${escapeHtml(highlight.value)}</p>
+                          <p style="margin:0;${valueStyle}color:${EMAIL_BRAND.colors.violet};font-weight:700;">${escapeHtml(highlight.value)}</p>
                         </td>
                       </tr>
                     </table>`;
@@ -139,6 +144,22 @@ function renderSignature(signature: string): string {
                     </table>`;
 }
 
+function renderSocialLinks(links: readonly CorporateEmailSocialLink[], brandName: string, appUrl: string): string {
+  const cells = links.map(({ icon, href, label }) => `
+        <td align="center" style="padding:1px 3px;">
+          <a href="${escapeHtml(assertHttpUrl(href, "El enlace a la red social"))}"
+            target="_blank" rel="noopener noreferrer" style="display:block;padding:7px 2px;font-family:${EMAIL_BRAND.fonts};font-size:11px;line-height:15px;color:${EMAIL_BRAND.colors.navy};text-decoration:underline;">
+            <img src="${escapeHtml(`${appUrl}/images/email/${icon}.png`)}" alt="" width="20" height="20" style="display:block;margin:0 auto 4px;border:0;" />
+            ${escapeHtml(label)}
+          </a>
+        </td>`).join("");
+  return `
+        <p style="margin:0 0 5px;font-family:${EMAIL_BRAND.fonts};font-size:13px;line-height:19px;color:${EMAIL_BRAND.colors.navy};font-weight:700;">Redes de ${escapeHtml(brandName)}</p>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:320px;margin:0 auto;">
+          <tr>${cells}</tr>
+        </table>`;
+}
+
 export function renderCorporateEmailText(content: CorporateEmailContent): string {
   const intro = asList(content.intro);
   const highlight = content.highlight ? `${content.highlight.label}: ${content.highlight.value}` : undefined;
@@ -165,6 +186,11 @@ export function renderCorporateEmailText(content: CorporateEmailContent): string
     content.closing,
     "",
     content.signature ?? `Equipo ${content.brandName ?? EMAIL_BRAND.name}`,
+    ...(content.socialLinks?.length ? [
+      "",
+      `Redes de ${content.brandName ?? EMAIL_BRAND.name}`,
+      ...content.socialLinks.map(({ label, href }) => `${label}: ${href}`),
+    ] : []),
   ]);
 }
 
@@ -188,7 +214,7 @@ export function renderCorporateEmail(content: CorporateEmailContent): { html: st
   const intro = asList(content.intro);
 
   const html = `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml" lang="es">
+<html xmlns="http://www.w3.org/1999/xhtml" lang="es" dir="ltr">
   <head>
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
     <meta charset="utf-8" />
@@ -218,8 +244,8 @@ export function renderCorporateEmail(content: CorporateEmailContent): { html: st
     </style>
   </head>
   <body style="margin:0;padding:0;background-color:${EMAIL_BRAND.colors.background};">
-    ${preheader ? `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${EMAIL_BRAND.colors.background};opacity:0;">${preheader}</div>` : ""}
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${EMAIL_BRAND.colors.background};">
+    ${preheader ? `<div lang="es" dir="ltr" style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${EMAIL_BRAND.colors.background};opacity:0;">${preheader}</div>` : ""}
+    <table lang="es" dir="ltr" role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${EMAIL_BRAND.colors.background};">
       <tr>
         <td class="email-wrapper" align="center" style="padding:28px 16px;">
           <!--[if mso]>
@@ -265,6 +291,12 @@ export function renderCorporateEmail(content: CorporateEmailContent): { html: st
                 ${renderSignature(signature)}
               </td>
             </tr>
+            ${content.socialLinks?.length ? `
+            <tr>
+              <td class="email-footer" align="center" bgcolor="${EMAIL_BRAND.colors.highlightBg}" style="background-color:${EMAIL_BRAND.colors.highlightBg};border-top:1px solid ${EMAIL_BRAND.colors.border};padding:15px 16px 12px;">
+                ${renderSocialLinks(content.socialLinks, brandName, appUrl)}
+              </td>
+            </tr>` : ""}
             <tr>
               <td bgcolor="${EMAIL_BRAND.colors.navy}" style="background-color:${EMAIL_BRAND.colors.navy};font-size:0;line-height:8px;height:8px;">&nbsp;</td>
             </tr>

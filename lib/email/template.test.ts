@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import { buildAuthorizationEmail } from "../authorizations/email";
+import { DEFAULT_AGENCIES } from "../agencies/types";
 import { EMAIL_BRAND, getEmailLogoUrl, normalizeAppUrl } from "./brand";
 import { escapeHtml } from "./html";
 import { renderCorporateEmail } from "./template";
@@ -59,4 +61,34 @@ test("renderCorporateEmail reutiliza logo, paleta, CTA y firma", () => {
   assert.match(text, /https:\/\/smartpro\.cl\/accion/);
   assert.match(text, /Equipo SmartPro/);
   assert.equal(text.includes(EMAIL_BRAND.signature), true);
+});
+
+test("los correos de autorización conservan la identidad y el enlace directo de firma", () => {
+  const appUrl = "https://smartpro.cl";
+  const href = `${appUrl}/firmar-autorizacion#fragmento-de-prueba`;
+
+  for (const agency of DEFAULT_AGENCIES) {
+    const document = { agency, project: "Foto & video <marca>" };
+    const invitation = buildAuthorizationEmail(document, "Paula", { kind: "invitation", href }, appUrl);
+    const logo = agency.id === "smartpro" ? "logo-smartpro-01.png" : "logo-smartstudio.png";
+    const instagram = agency.id === "smartpro" ? "smartpro.chile" : "smartstudiochile";
+    assert.ok(invitation.html.includes(logo));
+    assert.ok(invitation.html.includes(`https://www.instagram.com/${instagram}/`));
+    assert.ok(invitation.html.includes(`href="${href}"`));
+    assert.match(invitation.html, /Foto &amp; video &lt;marca&gt;/);
+    assert.ok(invitation.text.includes(href));
+    assert.match(invitation.text, /vence en 7 días/);
+
+    const code = "014789";
+    const challenge = buildAuthorizationEmail(document, "Paula", { kind: "code", code }, appUrl);
+    assert.ok(challenge.html.includes(`>${code}</p>`));
+    assert.ok(challenge.text.includes(`Código de verificación: ${code}`));
+    assert.match(challenge.text, /vence en 10 minutos/);
+    assert.ok(!challenge.subject.includes(code));
+    assert.equal(challenge.html.split(code).length, 2);
+
+    const receipt = buildAuthorizationEmail(document, "Paula", { kind: "receipt", folio: "prueba-123" }, appUrl);
+    assert.match(receipt.html, /prueba-123/);
+    assert.match(receipt.text, /Adjuntamos tu copia en PDF/);
+  }
 });
