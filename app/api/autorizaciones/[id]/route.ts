@@ -1,6 +1,6 @@
 import { getCurrentAdminSession } from "@/lib/auth";
 import { authorizationFailure, authorizationJson, readAuthorizationRequest } from "@/lib/authorizations/http";
-import { cancelAuthorization, getAuthorizationForStaff, inviteAuthorizationSigner, sendAuthorizationReceipts } from "@/lib/authorizations/repository";
+import { cancelAuthorization, getAuthorizationForStaff, inviteAuthorizationSigner, sendAuthorizationReceipts, sendAuthorizationRequestCopy } from "@/lib/authorizations/repository";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getCurrentAdminSession();
@@ -10,7 +10,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const authorization = await getAuthorizationForStaff((await params).id, session);
     if (action === "send") {
       const sent = await inviteAuthorizationSigner(authorization);
-      return sent ? authorizationJson({ ok: true }) : authorizationJson({ error: "El correo no se pudo enviar. Puedes reintentarlo desde esta vista." }, 502);
+      if (!sent) return authorizationJson({ error: "El correo no se pudo enviar. Puedes reintentarlo desde esta vista." }, 502);
+      const sentToClient = authorization.signers.some(({ role, signedAt }) => role === "CLIENT" && !signedAt);
+      const copyPending = sentToClient && !authorization.copySentAt && Array.isArray(authorization.copyRecipients) &&
+        authorization.copyRecipients.length > 0 && !await sendAuthorizationRequestCopy(authorization.id).catch(() => false);
+      return authorizationJson({ ok: true, copyPending });
+    }
+    if (action === "request-copy") {
+      const sent = await sendAuthorizationRequestCopy(authorization.id);
+      return sent ? authorizationJson({ ok: true }) : authorizationJson({ error: "No se pudo enviar la copia. Puedes volver a intentarlo." }, 502);
     }
     if (action === "receipts") {
       const sent = await sendAuthorizationReceipts(authorization);
