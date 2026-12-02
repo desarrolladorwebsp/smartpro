@@ -10,6 +10,7 @@ import type { AuthorizationDocument } from "./document";
 
 type AuthorizationEmailEvent =
   | { kind: "invitation"; href: string }
+  | { kind: "request-copy"; clientName: string }
   | { kind: "code"; code: string }
   | { kind: "receipt"; folio: string };
 
@@ -38,6 +39,21 @@ export function buildAuthorizationEmail(
         intro: "Te invitamos a revisar la autorización de uso de material audiovisual y firmarla en línea.",
         cta: { href: event.href, label: "Revisar y firmar autorización" },
         notices: ["El enlace vence en 7 días y es personal. Si no esperabas este correo, puedes ignorarlo."],
+      };
+      break;
+    case "request-copy":
+      content = {
+        ...common,
+        title: `Copia de solicitud de autorización · ${agency.brandName}`,
+        preheader: "Se envió una solicitud de autorización audiovisual al cliente.",
+        heading: "Solicitud de autorización enviada",
+        greeting: "Hola, equipo.",
+        intro: "Recibes esta copia porque te seleccionaron para seguir la solicitud de autorización de uso audiovisual.",
+        details: [
+          { label: "Cliente", value: event.clientName },
+          ...common.details,
+          { label: "Firmante del cliente", value: signerName },
+        ],
       };
       break;
     case "code":

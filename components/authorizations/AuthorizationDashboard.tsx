@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
-import { AUTHORIZATION_TEMPLATES, authorizationStatusLabels, type AuthorizationDocument, type AuthorizationListItem } from "@/lib/authorizations/document";
+import { AUTHORIZATION_TEMPLATES, DEFAULT_AUTHORIZATION_COPY_EMAIL, authorizationStatusLabels, type AuthorizationDocument, type AuthorizationListItem } from "@/lib/authorizations/document";
 import { AuthorizationDocumentView } from "./AuthorizationDocumentView";
 
 type ClientOption = { key: string; name: string; signerName: string; signerEmail: string };
@@ -18,9 +18,10 @@ type Props = {
   clients: ClientOption[];
   agencies: AgencyOption[];
   records: AuthorizationListItem[];
+  copyOptions: { name: string; email: string }[];
   clientKey: string;
   isNew: boolean;
-  selected: { id: string; document: AuthorizationDocument } | null;
+  selected: { id: string; document: AuthorizationDocument; copyRecipients: string[] } | null;
 };
 
 async function postAuthorization<T>(path: string, input: object): Promise<T> {
@@ -32,7 +33,7 @@ async function postAuthorization<T>(path: string, input: object): Promise<T> {
   return body as T;
 }
 
-export function AuthorizationDashboard({ clients, agencies, records, clientKey, isNew, selected }: Props) {
+export function AuthorizationDashboard({ clients, agencies, records, copyOptions, clientKey, isNew, selected }: Props) {
   const router = useRouter();
   const initialClient = clients.find(({ key }) => key === clientKey);
   const [formClientKey, setFormClientKey] = useState(initialClient?.key ?? "");
@@ -59,7 +60,8 @@ export function AuthorizationDashboard({ clients, agencies, records, clientKey, 
     setBusy(true);
     setError("");
     try {
-      const fields = Object.fromEntries(new FormData(event.currentTarget));
+      const form = new FormData(event.currentTarget);
+      const fields = { ...Object.fromEntries(form), copyRecipients: form.getAll("copyRecipients") };
       const { id } = await postAuthorization<{ id: string }>("/api/autorizaciones", fields);
       router.push(addParam(`documento=${encodeURIComponent(id)}`));
       router.refresh();
@@ -70,14 +72,14 @@ export function AuthorizationDashboard({ clients, agencies, records, clientKey, 
     }
   }
 
-  async function runAction(id: string, action: "send" | "cancel" | "receipts", success: string) {
+  async function runAction(id: string, action: "send" | "cancel" | "receipts" | "request-copy", success: string) {
     if (busy) return;
     setBusy(true);
     setError("");
     setMessage("");
     try {
-      await postAuthorization(`/api/autorizaciones/${encodeURIComponent(id)}`, { action });
-      setMessage(success);
+      const result = await postAuthorization<{ copyPending?: boolean }>(`/api/autorizaciones/${encodeURIComponent(id)}`, { action });
+      setMessage(result.copyPending ? "Enlace enviado. La copia para el equipo quedó pendiente." : success);
       setConfirmCancel(false);
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "No se pudo completar la operación.");
@@ -135,6 +137,21 @@ export function AuthorizationDashboard({ clients, agencies, records, clientKey, 
               Correo del firmante
               <input className="dashboard-field" type="email" name="signerEmail" required maxLength={191} value={signerEmail} onChange={(event) => setSignerEmail(event.target.value)} />
             </label>
+            <fieldset className="min-w-0 sm:col-span-2">
+              <legend className="text-sm font-semibold">Enviar copia a ejecutivos <span className="font-normal text-muted">(opcional)</span></legend>
+              <div className="mt-1 grid max-h-40 gap-1 overflow-y-auto rounded-xl border border-border p-2 sm:grid-cols-2">
+                {copyOptions.map(({ name, email }) => (
+                  <label key={email} className="flex min-w-0 items-start gap-2 rounded-lg px-2 py-1.5 text-sm">
+                    <input type="checkbox" name="copyRecipients" value={email} defaultChecked={email === DEFAULT_AUTHORIZATION_COPY_EMAIL}
+                      className="mt-1 shrink-0 accent-primary" />
+                    <span className="min-w-0 break-all">
+                      {name && <span className="block font-medium">{name}</span>}
+                      <span className={name ? "text-muted" : undefined}>{email}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <div className="flex justify-end sm:col-span-2">
               <button type="submit" className={primaryClass} disabled={busy}>{busy ? "Guardando…" : "Revisar autorización"}</button>
             </div>
@@ -148,8 +165,13 @@ export function AuthorizationDashboard({ clients, agencies, records, clientKey, 
             <Link href={dashboardUrl} className="text-sm font-semibold text-primary">Cerrar detalle</Link>
           </div>
           <AuthorizationDocumentView document={selected.document} />
+          {selected.copyRecipients.length > 0 && (
+            <p className="break-words text-sm text-muted">Copia para {selected.copyRecipients.join(", ")}.</p>
+          )}
           {active.deliveryPending && <p role="status" className="text-sm text-amber-800">Hay un correo pendiente de envío.</p>}
           <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+            {active.copyPending && <button type="button" disabled={busy} className={secondaryClass}
+              onClick={() => void runAction(active.id, "request-copy", "Copia para el equipo enviada.")}>Reintentar copia al equipo</button>}
             {active.status === "signed" && <>
               <a href={`/api/autorizaciones/${active.id}/pdf`} className={primaryClass}><Download size={16} aria-hidden="true" /> Descargar PDF firmado</a>
               {active.deliveryPending && <button type="button" disabled={busy} className={secondaryClass}

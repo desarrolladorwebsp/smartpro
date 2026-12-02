@@ -1031,6 +1031,8 @@ model UseAuthorization {
   clientKey      String   @db.VarChar(191)
   document       String   @db.Text
   documentDigest String   @db.Char(64)
+  copyRecipients Json?
+  copySentAt     DateTime?
   createdBy      String   @db.VarChar(191)
   createdAt      DateTime @default(now())
   canceledAt     DateTime?
