@@ -5,6 +5,7 @@ export const AUTHORIZATION_TEMPLATES = [
     version: 1,
     title: "Uso de material audiovisual",
     documentTitle: "Autorización de uso de material audiovisual",
+    material: "Todo el material audiovisual del proyecto que se capte durante la grabación o sesión en curso al momento de firmar esta autorización.",
     terms: describeAudiovisualUse,
   },
 ] as const;
@@ -35,7 +36,7 @@ export type AuthorizationDocument = {
 
 function describeAudiovisualUse(agencyName: string, agencyEmail: string) {
   return [
-    `El cliente autoriza a ${agencyName} a reproducir y publicar fotografías y videos del proyecto y material identificados en este documento, para mostrar el trabajo de la agencia en su portafolio, sitio web y redes sociales propias.`,
+    `El cliente autoriza a ${agencyName} a reproducir y publicar el material audiovisual indicado en este documento, para mostrar el trabajo de la agencia en su portafolio, sitio web y redes sociales propias.`,
     "La autorización es voluntaria y se limita a estos fines y canales. Cuando el material incluya imágenes o voces de otras personas identificables, deben obtenerse las autorizaciones que correspondan antes de su publicación.",
     `Cuando corresponda, el titular puede revocar su consentimiento para usos futuros escribiendo a ${agencyEmail}. Esta solicitud no tiene efectos retroactivos.`,
     "La persona que firma por el cliente declara que actúa en nombre propio o cuenta con facultades para representar al cliente en esta autorización.",

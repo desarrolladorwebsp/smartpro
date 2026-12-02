@@ -32,7 +32,7 @@ const NAV_ITEMS = [
   { label: "Calendario", href: "/dashboard/calendario", icon: CalendarDays, adminOnly: false },
   { label: "Actividades", href: "/dashboard/actividades", icon: CalendarClock, adminOnly: false },
   { label: "Cotizaciones", href: "/dashboard/cotizaciones", icon: FileText, adminOnly: false },
-  { label: "Autorizaciones de uso", href: "/dashboard/autorizaciones", icon: FileCheck2, adminOnly: false },
+  { label: "Autorizaciones", href: "/dashboard/autorizaciones", icon: FileCheck2, adminOnly: false },
   { label: "Servicios", href: "/dashboard/servicios", icon: Package, adminOnly: false },
   { label: "Portafolios", href: "/dashboard/portafolios", icon: Images, adminOnly: false },
   { label: "Ventas", href: "/dashboard/ventas", icon: ShoppingBag, adminOnly: false },

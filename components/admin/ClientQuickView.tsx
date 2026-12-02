@@ -174,7 +174,7 @@ export function ClientQuickView({ client, onClose, onSchedule }: { client: Comme
             </div>
             <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold text-primary">
               <Link href={client.href} className="hover:underline">Ver ficha completa</Link>
-              <Link href={`${client.href}#autorizaciones`} className="hover:underline">Autorizaciones de uso</Link>
+              <Link href={`${client.href}#autorizaciones`} className="hover:underline">Autorizaciones</Link>
             </div>
           </section>
 

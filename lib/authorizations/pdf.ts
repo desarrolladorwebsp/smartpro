@@ -29,11 +29,11 @@ function addAgencyLogo(pdf: PDFKit.PDFDocument, logoUrl: string) {
 
 export async function buildAuthorizationPdf(
   document: AuthorizationDocument,
-  evidence: { id: string; digest: string; clientSignedAt: Date; agencySignedAt: Date },
+  evidence?: { id: string; digest: string; clientSignedAt: Date; agencySignedAt: Date },
 ): Promise<Buffer> {
   const pdf = new PDFDocument({
     size: "A4", margin: 46,
-    info: { Title: document.title, Author: document.agency.brandName, CreationDate: evidence.agencySignedAt },
+    info: { Title: document.title, Author: document.agency.brandName, ...(evidence ? { CreationDate: evidence.agencySignedAt } : {}) },
   });
   const done = new Promise<Buffer>((resolvePdf, reject) => {
     const chunks: Buffer[] = [];
@@ -45,6 +45,9 @@ export async function buildAuthorizationPdf(
   addAgencyLogo(pdf, agency.logoUrl);
   pdf.fillColor("#6D28D9").font("Helvetica-Bold").fontSize(11).text(agency.brandName);
   pdf.moveDown(0.55).fillColor("#101024").fontSize(22).text(document.title);
+  if (!evidence) {
+    pdf.moveDown(0.5).fontSize(10).fillColor("#6D28D9").text("Muestra para revisión · sin firmas");
+  }
   pdf.moveDown(0.7).font("Helvetica").fontSize(10).fillColor("#474254");
   pdf.text([agency.legalName, `RUT ${agency.rut}`, agency.address].filter(Boolean).join(" · "));
   pdf.text([agency.phone, agency.email, agency.website].filter(Boolean).join(" · "));
@@ -55,14 +58,20 @@ export async function buildAuthorizationPdf(
   pdf.moveDown();
   for (const paragraph of document.terms) pdf.text(paragraph, { lineGap: 2 }).moveDown(0.65);
 
-  pdf.moveDown(0.5).font("Helvetica-Bold").fontSize(13).text("Firmas electrónicas simples", { continued: false });
+  pdf.moveDown(0.5).font("Helvetica-Bold").fontSize(13).text(evidence ? "Firmas electrónicas simples" : "Firmantes");
   pdf.moveDown(0.6).font("Helvetica").fontSize(10);
-  pdf.text(`Cliente: ${document.clientSigner} · ${dateFormat.format(evidence.clientSignedAt)} (Chile)`);
-  pdf.text(`Agencia: ${document.agencySigner} · ${dateFormat.format(evidence.agencySignedAt)} (Chile)`);
-  pdf.text("Cada firmante confirmó su aceptación con un código enviado a su correo.");
-  pdf.moveDown().fontSize(8).fillColor("#474254");
-  pdf.text(`Folio ${evidence.id} · Versión ${document.version}`);
-  pdf.text(`Huella SHA-256 del documento: ${evidence.digest}`);
+  if (evidence) {
+    pdf.text(`Cliente: ${document.clientSigner} · ${dateFormat.format(evidence.clientSignedAt)} (Chile)`);
+    pdf.text(`Agencia: ${document.agencySigner} · ${dateFormat.format(evidence.agencySignedAt)} (Chile)`);
+    pdf.text("Cada firmante confirmó su aceptación con un código enviado a su correo.");
+    pdf.moveDown().fontSize(8).fillColor("#474254");
+    pdf.text(`Folio ${evidence.id} · Versión ${document.version}`);
+    pdf.text(`Huella SHA-256 del documento: ${evidence.digest}`);
+  } else {
+    pdf.text(`Cliente: ${document.clientSigner}`);
+    pdf.text(`Agencia: ${document.agencySigner}`);
+    pdf.moveDown().fontSize(8).fillColor("#474254").text(`Versión ${document.version}`);
+  }
   pdf.end();
   return done;
 }

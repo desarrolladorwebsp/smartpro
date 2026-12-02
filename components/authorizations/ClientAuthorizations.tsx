@@ -16,7 +16,7 @@ export async function ClientAuthorizations({ clientKey, session }: {
   return (
     <section id="autorizaciones" className="scroll-mt-24 space-y-3 rounded-2xl border border-border bg-white p-5" aria-labelledby="autorizaciones-titulo">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="autorizaciones-titulo" className="font-semibold">Autorizaciones de uso</h2>
+        <h2 id="autorizaciones-titulo" className="font-semibold">Autorizaciones</h2>
         <Link className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold text-primary" href={`${href}&nuevo=1`}>
           <Plus size={16} aria-hidden="true" /> Nueva autorización
         </Link>

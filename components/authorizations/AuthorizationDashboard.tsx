@@ -90,7 +90,7 @@ export function AuthorizationDashboard({ clients, agencies, records, clientKey, 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-bold tracking-tight">Autorizaciones de uso</h1>
+        <h1 className="text-3xl font-bold tracking-tight">Autorizaciones</h1>
         {!isNew && <Link href={addParam("nuevo=1")} className={primaryClass}><Plus size={16} aria-hidden="true" /> Nueva autorización</Link>}
       </header>
       {isNew && (
@@ -119,7 +119,7 @@ export function AuthorizationDashboard({ clients, agencies, records, clientKey, 
               <select className="dashboard-field" name="template" required>
                 {AUTHORIZATION_TEMPLATES.map(({ id, version, title }) => {
                   const key = `${id}:${version}`;
-                  return <option key={key} value={key}>{title} · v{version}</option>;
+                  return <option key={key} value={key}>{title} · v{version} vigente</option>;
                 })}
               </select>
             </label>
@@ -135,14 +135,8 @@ export function AuthorizationDashboard({ clients, agencies, records, clientKey, 
               Correo del firmante
               <input className="dashboard-field" type="email" name="signerEmail" required maxLength={191} value={signerEmail} onChange={(event) => setSignerEmail(event.target.value)} />
             </label>
-            <label className="grid gap-1 text-sm font-medium sm:col-span-2">
-              Material autorizado
-              <textarea className="dashboard-field min-h-24" name="material" required maxLength={700}
-                placeholder="Ej. Fotografías y videos de la sesión de lanzamiento de noviembre." />
-            </label>
-            <div className="flex items-center justify-between gap-3 sm:col-span-2">
-              <p className="text-sm text-muted">Por la agencia firma Andrea Vidal.</p>
-              <button type="submit" className={primaryClass} disabled={busy}>{busy ? "Guardando…" : "Revisar borrador"}</button>
+            <div className="flex justify-end sm:col-span-2">
+              <button type="submit" className={primaryClass} disabled={busy}>{busy ? "Guardando…" : "Revisar autorización"}</button>
             </div>
           </form>
         </section>

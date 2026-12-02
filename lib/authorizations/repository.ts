@@ -140,7 +140,6 @@ export async function createAuthorization(input: Record<string, unknown>, sessio
   const clientKey = field(input.clientKey, 191);
   const agencyId = field(input.agencyId, 64);
   const project = field(input.project, 160);
-  const material = field(input.material, 700);
   const clientSigner = field(input.signerName, 120);
   const clientEmail = field(input.signerEmail, 191).toLowerCase();
   const template = AUTHORIZATION_TEMPLATES.find(({ id, version }) => `${id}:${version}` === input.template);
@@ -148,9 +147,8 @@ export async function createAuthorization(input: Record<string, unknown>, sessio
   if (!template || !["smartpro", "smartstudio"].includes(agencyId)) {
     throw new AuthorizationError("Selecciona una agencia y una plantilla disponibles.");
   }
-  if (!project || project.length > 160 || !material || material.length > 700 ||
-      !clientSigner || clientSigner.length > 120 || !validEmail(clientEmail)) {
-    throw new AuthorizationError("Completa el proyecto, el material y los datos del firmante.");
+  if (!project || project.length > 160 || !clientSigner || clientSigner.length > 120 || !validEmail(clientEmail)) {
+    throw new AuthorizationError("Completa el proyecto y los datos del firmante.");
   }
   if (!await getClientAttachmentAccess(clientKey, session)) throw new AuthorizationError("Cliente no disponible.", 404);
 
@@ -166,7 +164,7 @@ export async function createAuthorization(input: Record<string, unknown>, sessio
 
   const snapshot: AuthorizationDocument = {
     templateId: template.id, version: template.version, title: template.documentTitle,
-    clientName: client.name, clientRut: client.rut, project, material,
+    clientName: client.name, clientRut: client.rut, project, material: template.material,
     agency: { id: agencyId, brandName, legalName, rut, address: [address, commune].filter(Boolean).join(", "), phone, email, website, logoUrl },
     clientSigner, agencySigner: AGENCY_SIGNER_NAME,
     terms: template.terms(brandName, email),
