@@ -7,8 +7,9 @@ import { getAdminSessionSecret, type getCurrentAdminSession } from "@/lib/auth";
 import { getClientAttachmentAccess } from "@/lib/clients/attachment-repository";
 import { commercialClientId } from "@/lib/clients/commercial-clients";
 import { prisma } from "@/lib/db";
+import { listAssignableExecutives } from "@/lib/executives/repository";
 import {
-  AGENCY_SIGNER_NAME, AUTHORIZATION_TEMPLATES,
+  AGENCY_SIGNER_NAME, AUTHORIZATION_TEMPLATES, DEFAULT_AUTHORIZATION_COPY_EMAIL,
   type AuthorizationDocument, type AuthorizationListItem,
 } from "./document";
 import { buildAuthorizationEmail, sendAuthorizationEmail } from "./email";
@@ -63,7 +64,7 @@ export function readAuthorizationDocument(record: Pick<UseAuthorization, "docume
   return JSON.parse(record.document) as AuthorizationDocument;
 }
 
-function summarize(record: Pick<Authorization, "id" | "clientKey" | "document" | "documentDigest" | "canceledAt" | "signedAt" | "signers">): AuthorizationListItem {
+function summarize(record: Pick<Authorization, "id" | "clientKey" | "document" | "documentDigest" | "canceledAt" | "signedAt" | "signers" | "copyRecipients" | "copySentAt">): AuthorizationListItem {
   const document = readAuthorizationDocument(record);
   const { client, agency } = clientAndAgency(record);
   const status = record.canceledAt ? "canceled" : record.signedAt ? "signed" :
@@ -73,6 +74,8 @@ function summarize(record: Pick<Authorization, "id" | "clientKey" | "document" |
     project: document.project, agency: document.agency.brandName, status,
     deliveryPending: status === "signed" ? !client.receiptSentAt || !agency.receiptSentAt :
       status === "agency" ? !agency.inviteSentAt : status === "client" && !client.inviteSentAt,
+    copyPending: !record.canceledAt && Boolean(client.inviteSentAt) && !record.copySentAt &&
+      Array.isArray(record.copyRecipients) && record.copyRecipients.length > 0,
   };
 }
 
@@ -113,7 +116,10 @@ export async function listAuthorizations(clientKeys: string[]) {
   if (!clientKeys.length) return [];
   const records = await db().useAuthorization.findMany({
     where: { clientKey: { in: clientKeys } },
-    select: { id: true, clientKey: true, document: true, documentDigest: true, canceledAt: true, signedAt: true, signers: true },
+    select: {
+      id: true, clientKey: true, document: true, documentDigest: true, canceledAt: true, signedAt: true,
+      signers: true, copyRecipients: true, copySentAt: true,
+    },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
   return records.map(summarize);
@@ -136,6 +142,30 @@ function signerEmailForAgency(agencyId: string) {
   return email;
 }
 
+export async function listAuthorizationCopyOptions() {
+  const options = new Map([[DEFAULT_AUTHORIZATION_COPY_EMAIL, ""]]);
+  for (const { firstName, lastName, email } of await listAssignableExecutives()) {
+    const address = email.trim().toLowerCase();
+    if (validEmail(address)) options.set(address, [firstName, lastName].filter(Boolean).join(" "));
+  }
+  return Array.from(options, ([email, name]) => ({ email, name }));
+}
+
+async function validateCopyRecipients(value: unknown) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) throw new AuthorizationError("Selecciona destinatarios válidos para la copia.");
+  if (!value.length) return [];
+
+  const allowed = new Set((await listAuthorizationCopyOptions()).map(({ email }) => email));
+  const recipients = new Set<string>();
+  for (const item of value) {
+    const email = field(item, 191).toLowerCase();
+    if (!allowed.has(email)) throw new AuthorizationError("Selecciona destinatarios válidos para la copia.");
+    recipients.add(email);
+  }
+  return [...recipients];
+}
+
 export async function createAuthorization(input: Record<string, unknown>, session: Session) {
   const clientKey = field(input.clientKey, 191);
   const agencyId = field(input.agencyId, 64);
@@ -152,7 +182,9 @@ export async function createAuthorization(input: Record<string, unknown>, sessio
   }
   if (!await getClientAttachmentAccess(clientKey, session)) throw new AuthorizationError("Cliente no disponible.", 404);
 
-  const [clients, profile] = await Promise.all([listAuthorizationClients(session), getAgencyProfile(agencyId)]);
+  const [clients, profile, copyRecipients] = await Promise.all([
+    listAuthorizationClients(session), getAgencyProfile(agencyId), validateCopyRecipients(input.copyRecipients),
+  ]);
   const client = clients.find(({ key }) => key === clientKey);
   if (!client) throw new AuthorizationError("Cliente no disponible.", 404);
   const { brandName, legalName, rut, address, commune, phone, email, website, logoUrl } = profile;
@@ -173,6 +205,7 @@ export async function createAuthorization(input: Record<string, unknown>, sessio
   const { id } = await db().useAuthorization.create({
     data: {
       clientKey, document, documentDigest: digest(document), createdBy: session.email,
+      ...(copyRecipients.length ? { copyRecipients } : {}),
       signers: { create: [
         { role: "CLIENT", name: clientSigner, email: clientEmail },
         { role: "AGENCY", name: AGENCY_SIGNER_NAME, email: agencyEmail },
@@ -213,6 +246,38 @@ export async function inviteAuthorizationSigner(authorization: Authorization) {
   });
   if (sent) await db().useAuthorizationSigner.updateMany({ where: { id: signer.id, inviteDigest: digest(token) }, data: { inviteSentAt: new Date() } });
   return sent;
+}
+
+export async function sendAuthorizationRequestCopy(id: string) {
+  const record = await db().useAuthorization.findUnique({
+    where: { id },
+    select: { id: true, copyRecipients: true, copySentAt: true, canceledAt: true, document: true, documentDigest: true, signers: true },
+  });
+  if (!record || record.canceledAt) throw new AuthorizationError("La autorización no está disponible para enviar la copia.", 409);
+  if (record.copySentAt || !Array.isArray(record.copyRecipients) || !record.copyRecipients.length) return true;
+
+  const { client } = clientAndAgency(record);
+  if (!client.inviteSentAt) throw new AuthorizationError("Envía primero la solicitud al cliente.", 409);
+
+  const allowed = new Set((await listAuthorizationCopyOptions()).map(({ email }) => email));
+  const recipients = record.copyRecipients.filter((email): email is string =>
+    typeof email === "string" && email !== client.email && allowed.has(email),
+  ).sort();
+  if (recipients.length) {
+    const document = readAuthorizationDocument(record);
+    const sent = await sendAuthorizationEmail({
+      to: recipients,
+      idempotencyKey: `authorization-copy/${id}/${digest(recipients.join(","))}`,
+      ...buildAuthorizationEmail(document, client.name, { kind: "request-copy", clientName: document.clientName }),
+    });
+    if (!sent) return false;
+  }
+
+  await db().useAuthorization.updateMany({
+    where: { id, copySentAt: null },
+    data: { copySentAt: new Date() },
+  });
+  return true;
 }
 
 export async function cancelAuthorization(record: Authorization) {
