@@ -1,4 +1,5 @@
 export const AGENCY_SIGNER_NAME = "Andrea Vidal";
+export const DEFAULT_AUTHORIZATION_COPY_EMAIL = "cgallo@smartpro.cl";
 export const AUTHORIZATION_TEMPLATES = [
   {
     id: "uso-audiovisual",
@@ -61,4 +62,5 @@ export type AuthorizationListItem = {
   agency: string;
   status: AuthorizationStatus;
   deliveryPending: boolean;
+  copyPending: boolean;
 };
