@@ -39,13 +39,12 @@ loadLocalEnv();
 
 const databaseUrl = process.env.DATABASE_URL ?? process.env.DB_CONNECTION_URL ?? "";
 
-if (!databaseUrl) {
+if (!databaseUrl && process.env.VERCEL_ENV !== "preview") {
   throw new Error("Falta DATABASE_URL para conectar Prisma a MySQL.");
 }
 
 export default defineConfig({
   schema: "./prisma/schema.prisma",
-  datasource: {
-    url: encodeDatabaseUrl(databaseUrl),
-  },
+  // Prisma can generate the client from the schema without a live database.
+  datasource: databaseUrl ? { url: encodeDatabaseUrl(databaseUrl) } : undefined,
 });
