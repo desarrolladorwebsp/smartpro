@@ -9,6 +9,7 @@ export const ADMIN_NOTIFICATION_TYPES = [
   "SALE_REGISTERED",
   "PAYMENT_RECEIVED",
   "SALE_COLLECTION_DUE",
+  "HOSTING_EXPIRATION",
 ] as const;
 
 export type AdminNotificationType = (typeof ADMIN_NOTIFICATION_TYPES)[number];
@@ -24,6 +25,7 @@ export const ADMIN_NOTIFICATION_TYPE_LABELS: Record<AdminNotificationType, strin
   SALE_REGISTERED: "Venta registrada",
   PAYMENT_RECEIVED: "Abono recibido",
   SALE_COLLECTION_DUE: "Vencimiento de cobro",
+  HOSTING_EXPIRATION: "Vencimiento de hosting",
 };
 
 export type AdminNotificationRecord = {
@@ -40,7 +42,7 @@ export type AdminNotificationRecord = {
 };
 
 export type AdminNotificationDraft = {
-  type: Exclude<AdminNotificationType, "SALE_COLLECTION_DUE">;
+  type: Exclude<AdminNotificationType, "SALE_COLLECTION_DUE" | "HOSTING_EXPIRATION">;
   title: string;
   body: string;
   href: string;
