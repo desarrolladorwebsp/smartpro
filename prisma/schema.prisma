@@ -49,6 +49,7 @@ model User {
   sales              Sale[]       @relation("SaleExecutive")
   clientBoardPreference ClientBoardPreference?
   workActivityAssignments WorkActivityAssignment[]
+  hostingServices         HostingService[]
 
   @@index([email])
   @@index([role])
@@ -1063,4 +1064,57 @@ model UseAuthorizationSigner {
   receiptSentAt   DateTime?
 
   @@unique([authorizationId, role])
+}
+
+model HostingPlan {
+  id             String           @id @default(uuid())
+  name           String           @unique @db.VarChar(100)
+  durationMonths Int              @db.UnsignedSmallInt
+  price          Int?             @db.UnsignedInt
+  active         Boolean          @default(true)
+  updatedAt      DateTime         @updatedAt
+  services       HostingService[]
+}
+
+model HostingService {
+  id              String           @id @default(uuid())
+  clientKey       String           @db.VarChar(191)
+  clientName      String           @db.VarChar(191)
+  siteUrl         String           @db.VarChar(2048)
+  panelUrl        String?          @db.VarChar(2048)
+  responsibleId   String?
+  responsible     User?            @relation(fields: [responsibleId], references: [id], onDelete: SetNull)
+  planId          String
+  plan            HostingPlan      @relation(fields: [planId], references: [id], onDelete: Restrict)
+  planName        String           @db.VarChar(100)
+  planPrice       Int?             @db.UnsignedInt
+  startsOn        DateTime         @db.Date
+  endsOn          DateTime         @db.Date
+  updatedAt       DateTime         @updatedAt
+  history         HostingRenewal[]
+
+  @@index([clientKey])
+  @@index([planId])
+  @@index([endsOn])
+  @@index([responsibleId, endsOn])
+}
+
+model HostingRenewal {
+  id        String         @id @default(cuid())
+  hostingId String
+  hosting   HostingService @relation(fields: [hostingId], references: [id], onDelete: Restrict)
+  planName  String         @db.VarChar(100)
+  planPrice Int?           @db.UnsignedInt
+  startsOn  DateTime       @db.Date
+  endsOn    DateTime       @db.Date
+  renewedAt DateTime       @default(now())
+  renewedBy String         @db.VarChar(191)
+
+  @@index([hostingId, renewedAt])
+  @@unique([hostingId, startsOn])
+}
+
+model HostingReminderRead {
+  id     String   @id @db.Char(64)
+  readAt DateTime @default(now())
 }
