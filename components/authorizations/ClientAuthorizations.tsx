@@ -6,6 +6,8 @@ import { authorizationStatusLabels } from "@/lib/authorizations/document";
 import { listAuthorizations } from "@/lib/authorizations/repository";
 import { getClientAttachmentAccess } from "@/lib/clients/attachment-repository";
 
+import { ManualAuthorizationActions } from "./ManualAuthorizationActions";
+
 export async function ClientAuthorizations({ clientKey, session }: {
   clientKey: string;
   session: NonNullable<Awaited<ReturnType<typeof getCurrentAdminSession>>>;
@@ -23,15 +25,17 @@ export async function ClientAuthorizations({ clientKey, session }: {
       </div>
       {records.length === 0 && <p className="text-sm text-muted">Sin autorizaciones registradas.</p>}
       <ul className="divide-y divide-border">
-        {records.map(({ id, project, agency, status }) => (
+        {records.map(({ id, project, agency, status, manual }) => (
           <li key={id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
             <Link href={`${href}&documento=${id}`} className="hover:text-primary">
               <span className="block font-semibold">{project}</span>
               <span className="text-muted">{agency} · {authorizationStatusLabels[status]}</span>
             </Link>
-            {status === "signed" && <a href={`/api/autorizaciones/${id}/pdf`} className="inline-flex min-h-10 items-center gap-2 font-semibold text-primary">
+            {status === "signed" && <a href={`/api/autorizaciones/${id}/pdf`} download={manual || undefined}
+              className="inline-flex min-h-10 items-center gap-2 font-semibold text-primary">
               <Download size={16} aria-hidden="true" /> Descargar PDF firmado
             </a>}
+            {status === "manual" && <div className="w-full"><ManualAuthorizationActions id={id} /></div>}
           </li>
         ))}
       </ul>
