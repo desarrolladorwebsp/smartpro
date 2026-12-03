@@ -1,6 +1,9 @@
 import { getCurrentAdminSession } from "@/lib/auth";
 import { authorizationFailure, authorizationJson, readAuthorizationRequest } from "@/lib/authorizations/http";
-import { cancelAuthorization, getAuthorizationForStaff, inviteAuthorizationSigner, sendAuthorizationReceipts, sendAuthorizationRequestCopy } from "@/lib/authorizations/repository";
+import {
+  cancelAuthorization, getAuthorizationForStaff, inviteAuthorizationSigner, prepareManualAuthorization,
+  sendAuthorizationReceipts, sendAuthorizationRequestCopy,
+} from "@/lib/authorizations/repository";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getCurrentAdminSession();
@@ -8,6 +11,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     const { action } = await readAuthorizationRequest(request);
     const authorization = await getAuthorizationForStaff((await params).id, session);
+    if (action === "manual") {
+      await prepareManualAuthorization(authorization);
+      return authorizationJson({ ok: true });
+    }
     if (action === "send") {
       const sent = await inviteAuthorizationSigner(authorization);
       if (!sent) return authorizationJson({ error: "El correo no se pudo enviar. Puedes reintentarlo desde esta vista." }, 502);
