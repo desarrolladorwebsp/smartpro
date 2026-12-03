@@ -1027,6 +1027,11 @@ enum UseAuthorizationRole {
   AGENCY
 }
 
+enum UseAuthorizationSignatureMode {
+  EMAIL
+  MANUAL
+}
+
 model UseAuthorization {
   id             String   @id @default(cuid())
   clientKey      String   @db.VarChar(191)
@@ -1039,6 +1044,8 @@ model UseAuthorization {
   canceledAt     DateTime?
   signedAt       DateTime?
   signedPdf      Bytes?   @db.MediumBlob
+  signatureMode  UseAuthorizationSignatureMode?
+  manualUploadedBy String? @db.VarChar(191)
   pdfDigest      String?  @db.Char(64)
   signers        UseAuthorizationSigner[]
 
