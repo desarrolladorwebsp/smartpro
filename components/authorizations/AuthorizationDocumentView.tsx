@@ -1,6 +1,6 @@
 import type { AuthorizationDocument } from "@/lib/authorizations/document";
 
-export function AuthorizationDocumentView({ document }: { document: AuthorizationDocument }) {
+export function AuthorizationDocumentView({ document, manual = false }: { document: AuthorizationDocument; manual?: boolean }) {
   const { agency } = document;
   return (
     <div className="space-y-5">
@@ -18,7 +18,9 @@ export function AuthorizationDocumentView({ document }: { document: Authorizatio
       <div className="space-y-3 break-words text-sm leading-6">
         {document.terms.map((term) => <p key={term}>{term}</p>)}
       </div>
-      <p className="border-t border-border pt-3 text-sm text-muted">Firmantes · {document.clientSigner} y {document.agencySigner}</p>
+      <p className="border-t border-border pt-3 text-sm text-muted">
+        {manual ? `Firma del cliente · ${document.clientSigner}` : `Firmantes · ${document.clientSigner} y ${document.agencySigner}`}
+      </p>
     </div>
   );
 }
