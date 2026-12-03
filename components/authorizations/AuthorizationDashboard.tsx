@@ -46,10 +46,13 @@ export function AuthorizationDashboard({ clients, agencies, records, copyOptions
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [manualPreparedId, setManualPreparedId] = useState<string | null>(null);
   const active = records.find(({ id }) => id === selected?.id);
-  const manual = active?.manual || active?.id === manualPreparedId;
-  const status = active?.status === "draft" && manual ? "manual" : active?.status;
-  const canSend = status === "draft" || status === "client" || status === "agency";
-  const canCancel = canSend || status === "manual";
+  const manualPrepared = active?.manual || active?.id === manualPreparedId;
+  const status = active?.status === "draft" && manualPrepared ? "manual" : active?.status;
+  const awaitingFirstEmail = status === "draft" || status === "manual";
+  const awaitingEmailSignature = status === "client" || status === "agency";
+  const isOpen = awaitingFirstEmail || awaitingEmailSignature;
+  const manualOnly = status === "manual" ||
+    ((status === "signed" || status === "canceled") && active?.manual);
   const dashboardUrl = clientKey ? `/dashboard/autorizaciones?cliente=${encodeURIComponent(clientKey)}` : "/dashboard/autorizaciones";
   const addParam = (param: string) => `${dashboardUrl}${clientKey ? "&" : "?"}${param}`;
 
@@ -174,39 +177,39 @@ export function AuthorizationDashboard({ clients, agencies, records, copyOptions
             <p className="text-sm font-semibold text-primary">{authorizationStatusLabels[status]}</p>
             <Link href={dashboardUrl} className="text-sm font-semibold text-primary">Cerrar detalle</Link>
           </div>
-          <AuthorizationDocumentView document={selected.document} manual={manual} />
-          {!manual && selected.copyRecipients.length > 0 && (
-            <p className="break-words text-sm text-muted">Copia para {selected.copyRecipients.join(", ")}.</p>
+          <AuthorizationDocumentView document={selected.document} manual={manualOnly} />
+          {active.hasClientEmail && (isOpen || !manualOnly) && selected.copyRecipients.length > 0 && (
+            <p className="break-words text-sm text-muted">Destinatarios de la copia por correo · {selected.copyRecipients.join(", ")}.</p>
           )}
-          {!manual && active.deliveryPending && <p role="status" className="text-sm text-amber-800">Hay un correo pendiente de envío.</p>}
-          {status === "manual" && <ManualAuthorizationActions key={active.id} id={active.id} />}
-          {(canCancel || status === "signed" || (!manual && active.copyPending)) && (
+          {active.deliveryPending && <p role="status" className="text-sm text-amber-800">Hay un correo pendiente de envío.</p>}
+          {isOpen && manualPrepared && <ManualAuthorizationActions key={active.id} id={active.id} awaitingEmailSignature={awaitingEmailSignature} />}
+          {(isOpen || status === "signed" || active.copyPending) && (
             <div className="space-y-2 border-t border-border pt-4">
               <div className="flex flex-wrap items-center gap-2">
-                {!manual && active.copyPending && <button type="button" disabled={busy} className={secondaryClass}
+                {active.copyPending && <button type="button" disabled={busy} className={secondaryClass}
                   onClick={() => void runAction(active.id, "request-copy", "Copia para el equipo enviada.")}>Reintentar copia al equipo</button>}
                 {status === "signed" && <>
-                  <a href={`/api/autorizaciones/${active.id}/pdf`} download={manual || undefined} className={primaryClass}><Download size={16} aria-hidden="true" /> Descargar PDF firmado</a>
-                  {!manual && active.deliveryPending && <button type="button" disabled={busy} className={secondaryClass}
+                  <a href={`/api/autorizaciones/${active.id}/pdf`} download={active.manual || undefined} className={primaryClass}><Download size={16} aria-hidden="true" /> Descargar PDF firmado</a>
+                  {active.deliveryPending && <button type="button" disabled={busy} className={secondaryClass}
                     onClick={() => void runAction(active.id, "receipts", "Copias enviadas.")}>Enviar copias pendientes</button>}
                 </>}
-                {canSend && <button type="button" disabled={busy || (status === "draft" && !active.hasClientEmail)} className={primaryClass}
+                {isOpen && <button type="button" disabled={busy || (awaitingFirstEmail && !active.hasClientEmail)} className={primaryClass}
                   onClick={() => void runAction(active.id, "send", "Enlace enviado.")}>
                   <Send size={16} aria-hidden="true" />
-                  {status === "draft" ? "Enviar al cliente" : status === "client" ? "Reenviar al cliente" : "Enviar a Andrea"}
+                  {awaitingFirstEmail ? "Enviar al cliente" : status === "client" ? "Reenviar al cliente" : "Enviar a Andrea"}
                 </button>}
-                {status === "draft" && <button type="button" disabled={busy} className={secondaryClass}
+                {isOpen && <button type="button" disabled={busy} className={secondaryClass}
                   onClick={() => void runAction(active.id, "manual", "PDF listo para la firma del cliente.")}>
                   <PenLine size={16} aria-hidden="true" /> Firmar manualmente
                 </button>}
-                {canCancel && !confirmCancel && <button type="button" disabled={busy} className={secondaryClass} onClick={() => setConfirmCancel(true)}>Anular</button>}
-                {canCancel && confirmCancel && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirmar anulación">
-                  <p className="text-sm text-muted">{manual ? "La autorización quedará anulada y se cerrará la recepción del PDF." : "Los enlaces de firma dejarán de funcionar."}</p>
+                {isOpen && !confirmCancel && <button type="button" disabled={busy} className={secondaryClass} onClick={() => setConfirmCancel(true)}>Anular</button>}
+                {isOpen && confirmCancel && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirmar anulación">
+                  <p className="text-sm text-muted">Se cerrará la solicitud de firma.</p>
                   <button type="button" disabled={busy} className={secondaryClass} onClick={() => setConfirmCancel(false)}>Volver</button>
                   <button type="button" disabled={busy} className={secondaryClass} onClick={() => void runAction(active.id, "cancel", "Autorización anulada.")}>Confirmar anulación</button>
                 </div>}
               </div>
-              {status === "draft" && !active.hasClientEmail && <p className="text-sm text-muted">La firma por correo requiere el correo del firmante.</p>}
+              {awaitingFirstEmail && !active.hasClientEmail && <p className="text-sm text-muted">La firma por correo requiere el correo del firmante.</p>}
             </div>
           )}
         </section>

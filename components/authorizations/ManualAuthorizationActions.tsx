@@ -17,7 +17,7 @@ function printableUrl(id: string) {
 export async function downloadPrintableAuthorization(id: string) {
   const response = await fetch(printableUrl(id));
   if (!response.ok || !response.headers.get("content-type")?.includes("application/pdf")) {
-    throw new Error("La autorización quedó pendiente de firma manual. Intenta descargar el PDF nuevamente.");
+    throw new Error("No se pudo descargar el PDF para firmar. Intenta descargarlo nuevamente.");
   }
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
@@ -32,7 +32,10 @@ export async function downloadPrintableAuthorization(id: string) {
 
 const downloadClass = "inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-border bg-white px-4 text-sm font-semibold text-primary hover:bg-primary/5";
 
-export function ManualAuthorizationActions({ id }: { id: string }) {
+export function ManualAuthorizationActions({ id, awaitingEmailSignature = false }: {
+  id: string;
+  awaitingEmailSignature?: boolean;
+}) {
   const router = useRouter();
   const fileInputId = useId();
   const uploading = useRef(false);
@@ -86,7 +89,10 @@ export function ManualAuthorizationActions({ id }: { id: string }) {
 
   return <div className="space-y-3 rounded-xl border border-border bg-slate-50 p-3 sm:p-4">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <p className="text-sm text-muted">Imprime el PDF y pide al cliente que lo firme. Luego adjunta una copia escaneada.</p>
+      <div className="space-y-1">
+        <p className="text-sm font-semibold">Firma en papel</p>
+        <p className="text-sm text-muted">Imprime el PDF y pide al cliente que lo firme. Luego adjunta una copia escaneada.</p>
+      </div>
       <a href={printableUrl(id)} download className={downloadClass}>
         <Download size={16} aria-hidden="true" /> Descargar PDF para firmar
       </a>
@@ -104,7 +110,9 @@ export function ManualAuthorizationActions({ id }: { id: string }) {
           <Upload size={16} aria-hidden="true" /> {busy ? "Subiendo…" : "Subir PDF firmado"}
         </button>
       </div>
-      <p id={`${fileInputId}-hint`} className="text-xs text-muted">Tamaño máximo de 4 MB.</p>
+      <p id={`${fileInputId}-hint`} className="text-xs text-muted">
+        Tamaño máximo de 4 MB.{awaitingEmailSignature && " Al guardar el PDF firmado, se cerrará la solicitud por correo."}
+      </p>
       {error && <p role="alert" className="text-sm font-medium text-rose-700">{error}</p>}
     </form>
   </div>;

@@ -35,7 +35,9 @@ export async function ClientAuthorizations({ clientKey, session }: {
               className="inline-flex min-h-10 items-center gap-2 font-semibold text-primary">
               <Download size={16} aria-hidden="true" /> Descargar PDF firmado
             </a>}
-            {status === "manual" && <div className="w-full"><ManualAuthorizationActions id={id} /></div>}
+            {manual && status !== "signed" && status !== "canceled" && <div className="w-full">
+              <ManualAuthorizationActions id={id} awaitingEmailSignature={status === "client" || status === "agency"} />
+            </div>}
           </li>
         ))}
       </ul>
