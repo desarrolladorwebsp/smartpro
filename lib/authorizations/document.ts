@@ -49,6 +49,7 @@ export const authorizationStatusLabels = {
   draft: "Borrador",
   client: "Pendiente del cliente",
   agency: "Pendiente de Andrea",
+  manual: "Pendiente de firma manual",
   signed: "Firmada",
   canceled: "Anulada",
 } as const;
@@ -61,6 +62,8 @@ export type AuthorizationListItem = {
   project: string;
   agency: string;
   status: AuthorizationStatus;
+  manual: boolean;
+  hasClientEmail: boolean;
   deliveryPending: boolean;
   copyPending: boolean;
 };
