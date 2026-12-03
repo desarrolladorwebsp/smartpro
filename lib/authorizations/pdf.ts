@@ -24,6 +24,7 @@ const agencyStyles = {
 } as const;
 
 type SignatureEvidence = { id: string; digest: string; clientSignedAt: Date; agencySignedAt: Date };
+type AuthorizationPdfOptions = { manual?: boolean };
 type TextStyle = { bold?: boolean; size?: number; lineGap?: number; color?: string; align?: "left" | "right" };
 
 function addAgencyLogo(pdf: PDFKit.PDFDocument, agency: AuthorizationDocument["agency"], fallback: string, height: number) {
@@ -44,7 +45,12 @@ function addAgencyLogo(pdf: PDFKit.PDFDocument, agency: AuthorizationDocument["a
   pdf.fillColor("#FFFFFF").font(semibold).fontSize(21).text(agency.brandName, margin, (height - 21) / 2, { width: 172 });
 }
 
-export async function buildAuthorizationPdf(document: AuthorizationDocument, evidence?: SignatureEvidence): Promise<Buffer> {
+export async function buildAuthorizationPdf(
+  document: AuthorizationDocument,
+  signatureEvidence?: SignatureEvidence,
+  { manual = false }: AuthorizationPdfOptions = {},
+): Promise<Buffer> {
+  const evidence = manual ? undefined : signatureEvidence;
   const { agency } = document;
   const style = agency.id === "smartstudio" ? agencyStyles.smartstudio : agencyStyles.smartpro;
   const pdf = new PDFDocument({
@@ -113,15 +119,19 @@ export async function buildAuthorizationPdf(document: AuthorizationDocument, evi
     { text: client },
     { text: "Proyecto", gap: 14, rule: true, style: label },
     { text: document.project },
-    { text: "Firmas electrónicas simples", gap: 17, rule: true, style: sectionHeading },
-    { text: "Cliente", gap: 8, style: { bold: true } },
-    { text: document.clientSigner },
-    { text: evidence ? `${dateFormat.format(evidence.clientSignedAt)} (Chile)` : "Pendiente de firma", style: subdued },
-    { text: "Agencia", gap: 10, style: { bold: true } },
-    { text: document.agencySigner },
-    { text: evidence ? `${dateFormat.format(evidence.agencySignedAt)} (Chile)` : "Pendiente de firma", style: subdued },
-    { text: confirmation, gap: 13, rule: true, style: subdued },
   ];
+  if (!manual) {
+    panelRows.push(
+      { text: "Firmas electrónicas simples", gap: 17, rule: true, style: sectionHeading },
+      { text: "Cliente", gap: 8, style: { bold: true } },
+      { text: document.clientSigner },
+      { text: evidence ? `${dateFormat.format(evidence.clientSignedAt)} (Chile)` : "Pendiente de firma", style: subdued },
+      { text: "Agencia", gap: 10, style: { bold: true } },
+      { text: document.agencySigner },
+      { text: evidence ? `${dateFormat.format(evidence.agencySignedAt)} (Chile)` : "Pendiente de firma", style: subdued },
+      { text: confirmation, gap: 13, rule: true, style: subdued },
+    );
+  }
   const measurePanel = (width: number) => 2 * inset + panelRows.reduce(
     (height, row) => height + (row.gap ?? 0) + measure(row.text, width - 2 * inset, row.style), 0,
   );
@@ -138,24 +148,55 @@ export async function buildAuthorizationPdf(document: AuthorizationDocument, evi
   const panelFits = bodyTop + measurePanel(panelWidth) <= pageHeight - pdf.page.margins.bottom;
   const panelBottom = panelFits ? drawPanel(panelX, bodyTop, panelWidth) : bodyTop;
   const leftWidth = panelFits ? panelX - margin - 25 : contentWidth;
+  const drawDivider = (bottom: number) => {
+    const lastPage = pdf.bufferedPageRange().count - 1;
+    pdf.switchToPage(0);
+    const dividerBottom = lastPage ? pageHeight - pdf.page.margins.bottom : Math.max(bottom, panelBottom);
+    pdf.moveTo(panelX - 13, bodyTop).lineTo(panelX - 13, dividerBottom).lineWidth(0.65).strokeColor(style.line).stroke();
+    return lastPage;
+  };
   let y = write(document.title, margin, bodyTop, leftWidth, { bold: true, size: 27, lineGap: 1 });
   y = write("Alcance autorizado", margin, y + 16, leftWidth, sectionHeading);
   y = write(document.material, margin, y + 5, leftWidth);
-  y = write("Condiciones", margin, y + 14, leftWidth, sectionHeading);
-  for (const term of document.terms) y = write(term, margin, y + 6, leftWidth);
+  if (manual && panelFits) {
+    const lastPage = drawDivider(y);
+    pdf.switchToPage(lastPage);
+    if (!lastPage) y = Math.max(y, panelBottom);
+  }
+  const termsWidth = manual ? contentWidth : leftWidth;
+  y = write("Condiciones", margin, y + 14, termsWidth, sectionHeading);
+  for (const term of document.terms) y = write(term, margin, y + 6, termsWidth);
 
-  if (panelFits) {
-    const lastPage = pdf.bufferedPageRange().count - 1;
-    pdf.switchToPage(0);
-    const dividerBottom = lastPage ? pageHeight - pdf.page.margins.bottom : Math.max(y, panelBottom);
-    pdf.moveTo(panelX - 13, bodyTop).lineTo(panelX - 13, dividerBottom).lineWidth(0.65).strokeColor(style.line).stroke();
-  } else {
+  if (panelFits && !manual) drawDivider(y);
+  if (!panelFits) {
     const height = measurePanel(contentWidth);
     if (y + 22 + height > pageHeight - pdf.page.margins.bottom) {
       pdf.addPage();
       y = margin - 22;
     }
-    drawPanel(margin, y + 22, contentWidth);
+    y = drawPanel(margin, y + 22, contentWidth);
+  }
+
+  if (manual) {
+    const signatureTitle = "Firma manuscrita del cliente";
+    const signingSpace = 37;
+    const fieldWidth = (contentWidth - 2 * inset) * 0.64;
+    const signedByStyle = { bold: true, size: 10 };
+    const height = 2 * inset + measure(signatureTitle, contentWidth - 2 * inset, sectionHeading)
+      + signingSpace + 6 + measure(document.clientSigner, fieldWidth, signedByStyle);
+    let top = y + 22;
+    if (top + height > pageHeight - pdf.page.margins.bottom) {
+      pdf.addPage();
+      top = margin;
+    }
+    pdf.roundedRect(margin, top, contentWidth, height, 9).fill(style.panel);
+    const from = margin + inset;
+    const dateX = from + fieldWidth + 28;
+    const lineY = write(signatureTitle, from, top + inset, contentWidth - 2 * inset, sectionHeading) + signingSpace;
+    rule(from, from + fieldWidth, lineY, muted);
+    rule(dateX, right - inset, lineY, muted);
+    write(document.clientSigner, from, lineY + 6, fieldWidth, signedByStyle);
+    write("Fecha", dateX, lineY + 6, right - inset - dateX, signedByStyle);
   }
 
   const { count } = pdf.bufferedPageRange();
@@ -164,14 +205,15 @@ export async function buildAuthorizationPdf(document: AuthorizationDocument, evi
     pdf.switchToPage(index);
     pdf.page.margins.bottom = 24;
     rule(margin, right, footerY, style.accent);
-    write(evidence ? `Versión ${document.version} · Folio ${evidence.id}`
+    write(manual ? `Versión ${document.version} · Firma manuscrita`
+      : evidence ? `Versión ${document.version} · Folio ${evidence.id}`
       : `Versión ${document.version} · Muestra para revisión`,
     margin, footerY + 10, contentWidth - 76, { bold: true });
-    const marker = evidence ? (count > 1 ? `${index + 1} / ${count}` : "") : "Sin firmas";
+    const marker = manual || evidence ? (count > 1 ? `${index + 1} / ${count}` : "") : "Sin firmas";
     if (marker) write(marker, right - 76, footerY + 10, 76, { ...subdued, align: "right" });
     if (evidence && index === count - 1) {
       write(`Huella SHA-256 del documento:\n${evidence.digest}`, margin, footerY + 28, contentWidth, subdued);
-    } else if (!evidence && index === count - 1) {
+    } else if (!manual && !evidence && index === count - 1) {
       write("La copia firmada incluye las fechas de firma, el folio y la huella SHA-256.",
         margin, footerY + 28, contentWidth, subdued);
     }
