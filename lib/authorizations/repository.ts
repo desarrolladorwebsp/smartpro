@@ -1,10 +1,11 @@
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
-import type { UseAuthorization, UseAuthorizationSigner } from "@prisma/client";
+import type { Prisma, UseAuthorization, UseAuthorizationSigner } from "@prisma/client";
 
 import { getAgencyProfile } from "@/lib/agencies/repository";
 import { getAppUrl } from "@/lib/app-url";
 import { getAdminSessionSecret, type getCurrentAdminSession } from "@/lib/auth";
 import { getClientAttachmentAccess } from "@/lib/clients/attachment-repository";
+import { CLIENT_ATTACHMENT_MAX_BYTES } from "@/lib/clients/attachments";
 import { commercialClientId } from "@/lib/clients/commercial-clients";
 import { prisma } from "@/lib/db";
 import { listAssignableExecutives } from "@/lib/executives/repository";
@@ -23,6 +24,11 @@ const INVITE_TTL = 7 * 24 * 60 * MINUTE;
 const CHALLENGE_TTL = 10 * MINUTE;
 const EMAIL_LIMIT = 8;
 const ATTEMPT_LIMIT = 5;
+const openEmailAuthorization = {
+  canceledAt: null,
+  signedAt: null,
+  OR: [{ signatureMode: null }, { signatureMode: "EMAIL" }],
+} satisfies Prisma.UseAuthorizationWhereInput;
 
 export class AuthorizationError extends Error {
   constructor(message: string, public readonly status = 400) {
@@ -64,17 +70,18 @@ export function readAuthorizationDocument(record: Pick<UseAuthorization, "docume
   return JSON.parse(record.document) as AuthorizationDocument;
 }
 
-function summarize(record: Pick<Authorization, "id" | "clientKey" | "document" | "documentDigest" | "canceledAt" | "signedAt" | "signers" | "copyRecipients" | "copySentAt">): AuthorizationListItem {
+function summarize(record: Pick<Authorization, "id" | "clientKey" | "document" | "documentDigest" | "canceledAt" | "signedAt" | "signatureMode" | "signers" | "copyRecipients" | "copySentAt">): AuthorizationListItem {
   const document = readAuthorizationDocument(record);
   const { client, agency } = clientAndAgency(record);
+  const manual = record.signatureMode === "MANUAL";
   const status = record.canceledAt ? "canceled" : record.signedAt ? "signed" :
-    client.signedAt ? "agency" : client.invitedAt ? "client" : "draft";
+    manual ? "manual" : client.signedAt ? "agency" : client.invitedAt ? "client" : "draft";
   return {
     id: record.id, clientKey: record.clientKey, clientName: document.clientName,
-    project: document.project, agency: document.agency.brandName, status,
-    deliveryPending: status === "signed" ? !client.receiptSentAt || !agency.receiptSentAt :
-      status === "agency" ? !agency.inviteSentAt : status === "client" && !client.inviteSentAt,
-    copyPending: !record.canceledAt && Boolean(client.inviteSentAt) && !record.copySentAt &&
+    project: document.project, agency: document.agency.brandName, status, manual, hasClientEmail: validEmail(client.email),
+    deliveryPending: !manual && (status === "signed" ? !client.receiptSentAt || !agency.receiptSentAt :
+      status === "agency" ? !agency.inviteSentAt : status === "client" && !client.inviteSentAt),
+    copyPending: !manual && !record.canceledAt && Boolean(client.inviteSentAt) && !record.copySentAt &&
       Array.isArray(record.copyRecipients) && record.copyRecipients.length > 0,
   };
 }
@@ -117,7 +124,7 @@ export async function listAuthorizations(clientKeys: string[]) {
   const records = await db().useAuthorization.findMany({
     where: { clientKey: { in: clientKeys } },
     select: {
-      id: true, clientKey: true, document: true, documentDigest: true, canceledAt: true, signedAt: true,
+      id: true, clientKey: true, document: true, documentDigest: true, canceledAt: true, signedAt: true, signatureMode: true,
       signers: true, copyRecipients: true, copySentAt: true,
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -138,8 +145,7 @@ export async function getAuthorizationForStaff(id: string, session: Session) {
 function signerEmailForAgency(agencyId: string) {
   const email = (agencyId === "smartpro" ? process.env.AUTHORIZATION_SIGNER_EMAIL_SMARTPRO :
     process.env.AUTHORIZATION_SIGNER_EMAIL_SMARTSTUDIO)?.trim().toLowerCase() ?? "";
-  if (!validEmail(email)) throw new AuthorizationError("Configura el correo individual de Andrea para esta agencia.");
-  return email;
+  return validEmail(email) ? email : "";
 }
 
 export async function listAuthorizationCopyOptions() {
@@ -177,8 +183,11 @@ export async function createAuthorization(input: Record<string, unknown>, sessio
   if (!template || !["smartpro", "smartstudio"].includes(agencyId)) {
     throw new AuthorizationError("Selecciona una agencia y una plantilla disponibles.");
   }
-  if (!project || project.length > 160 || !clientSigner || clientSigner.length > 120 || !validEmail(clientEmail)) {
+  if (!project || project.length > 160 || !clientSigner || clientSigner.length > 120) {
     throw new AuthorizationError("Completa el proyecto y los datos del firmante.");
+  }
+  if ((input.signerEmail != null && typeof input.signerEmail !== "string") || (clientEmail && !validEmail(clientEmail))) {
+    throw new AuthorizationError("Ingresa un correo válido para el firmante.");
   }
   if (!await getClientAttachmentAccess(clientKey, session)) throw new AuthorizationError("Cliente no disponible.", 404);
 
@@ -192,7 +201,6 @@ export async function createAuthorization(input: Record<string, unknown>, sessio
     throw new AuthorizationError("Completa el nombre, RUT, teléfono y correo de esta agencia en Agencias.");
   }
   const agencyEmail = signerEmailForAgency(agencyId);
-  if (agencyEmail === clientEmail) throw new AuthorizationError("Cada firmante necesita un correo distinto.");
 
   const snapshot: AuthorizationDocument = {
     templateId: template.id, version: template.version, title: template.documentTitle,
@@ -220,6 +228,9 @@ export async function inviteAuthorizationSigner(authorization: Authorization) {
   if (authorization.canceledAt || authorization.signedAt) {
     throw new AuthorizationError("La autorización ya está cerrada.", 409);
   }
+  if (authorization.signatureMode === "MANUAL") {
+    throw new AuthorizationError("Esta autorización está preparada para firma manual.", 409);
+  }
   const { client, agency } = clientAndAgency(authorization);
   const signer = client.signedAt ? agency : client;
   const invitedAt = new Date();
@@ -228,32 +239,114 @@ export async function inviteAuthorizationSigner(authorization: Authorization) {
   }
 
   const document = readAuthorizationDocument(authorization);
+  const agencyEmail = agency.email || signerEmailForAgency(document.agency.id);
+  if (!validEmail(client.email)) throw new AuthorizationError("La autorización requiere un correo válido del cliente para enviarla.", 409);
+  if (!validEmail(agencyEmail)) throw new AuthorizationError("Configura el correo individual de Andrea para esta agencia.", 409);
+  if (agencyEmail === client.email) throw new AuthorizationError("Cada firmante necesita un correo distinto.", 409);
   const token = randomBytes(32).toString("base64url");
   const url = new URL("/firmar-autorizacion", getAppUrl());
   url.hash = token;
-  const { count } = await db().useAuthorizationSigner.updateMany({
-    where: { id: signer.id, revision: signer.revision, signedAt: null, authorization: { canceledAt: null, signedAt: null } },
-    data: {
-      inviteDigest: digest(token), invitedAt, inviteSentAt: null, challengeAt: null, challengeDigest: null,
-      attempts: 0, challengeSends: 0, revision: { increment: 1 },
-    },
+  await db().$transaction(async (transaction) => {
+    await transaction.useAuthorization.updateMany({
+      where: { id: authorization.id, signatureMode: null, canceledAt: null, signedAt: null },
+      data: { signatureMode: "EMAIL" },
+    });
+    const { count } = await transaction.useAuthorizationSigner.updateMany({
+      where: {
+        id: signer.id, revision: signer.revision, signedAt: null,
+        authorization: { signatureMode: "EMAIL", canceledAt: null, signedAt: null },
+      },
+      data: {
+        inviteDigest: digest(token), invitedAt, inviteSentAt: null, challengeAt: null, challengeDigest: null,
+        attempts: 0, challengeSends: 0, revision: { increment: 1 },
+      },
+    });
+    if (!count) throw new AuthorizationError("La solicitud cambió. Actualiza la página.", 409);
+    if (!agency.email) {
+      const binding = await transaction.useAuthorizationSigner.updateMany({
+        where: { id: agency.id, email: "" },
+        data: { email: agencyEmail },
+      });
+      if (!binding.count) throw new AuthorizationError("La solicitud cambió. Actualiza la página.", 409);
+    }
   });
-  if (!count) throw new AuthorizationError("La solicitud cambió. Actualiza la página.", 409);
 
   const sent = await sendAuthorizationEmail({
-    to: signer.email,
+    to: signer.role === "CLIENT" ? client.email : agencyEmail,
     ...buildAuthorizationEmail(document, signer.name, { kind: "invitation", href: url.href }),
   });
   if (sent) await db().useAuthorizationSigner.updateMany({ where: { id: signer.id, inviteDigest: digest(token) }, data: { inviteSentAt: new Date() } });
   return sent;
 }
 
+export async function prepareManualAuthorization(record: Authorization) {
+  const { count } = await db().useAuthorization.updateMany({
+    where: {
+      id: record.id, signatureMode: null, signedAt: null, canceledAt: null,
+      signers: { none: { OR: [{ invitedAt: { not: null } }, { inviteDigest: { not: null } }, { signedAt: { not: null } }] } },
+    },
+    data: { signatureMode: "MANUAL" },
+  });
+  if (count) return;
+
+  const pending = await db().useAuthorization.findFirst({
+    where: { id: record.id, signatureMode: "MANUAL", signedAt: null, canceledAt: null },
+    select: { id: true },
+  });
+  if (!pending) throw new AuthorizationError("Solo puedes preparar la firma manual de un borrador sin solicitudes enviadas.", 409);
+}
+
+export async function getManualAuthorizationPdf(record: Authorization) {
+  if (record.signatureMode !== "MANUAL" || record.canceledAt) {
+    throw new AuthorizationError("PDF para firma manual no disponible.", 404);
+  }
+  return buildAuthorizationPdf(readAuthorizationDocument(record), undefined, { manual: true });
+}
+
+function isCompletePdf(bytes: Buffer) {
+  const header = bytes.subarray(0, 10).toString("ascii");
+  const tail = bytes.subarray(-1024).toString("latin1");
+  const trailer = /(?:^|[\r\n])startxref\s+(\d+)\s+%%EOF[\x00\t\n\f\r ]*$/.exec(tail);
+  if (!/^%PDF-(?:1\.[0-7]|2\.0)(?:[\r\n])/.test(header) || !trailer) return false;
+  const offset = Number(trailer[1]);
+  if (!Number.isSafeInteger(offset) || offset < header.trim().length || offset >= bytes.length) return false;
+  const xref = bytes.subarray(offset, offset + 80).toString("latin1");
+  return /^(?:xref\s|\d+\s+\d+\s+obj(?:\s|<))/.test(xref);
+}
+
+export async function saveManualAuthorizationPdf(record: Authorization, file: File, uploadedBy: string) {
+  if (record.signatureMode !== "MANUAL" || record.canceledAt) {
+    throw new AuthorizationError("La autorización no está disponible para cargar una firma manual.", 409);
+  }
+  if (!file.size || file.size > CLIENT_ATTACHMENT_MAX_BYTES) {
+    throw new AuthorizationError("El PDF debe pesar entre 1 byte y 4 MB.", file.size ? 413 : 400);
+  }
+  if (file.type !== "application/pdf") throw new AuthorizationError("Selecciona un archivo PDF.", 415);
+
+  const bytes = Buffer.from(await file.arrayBuffer());
+  if (!isCompletePdf(bytes)) throw new AuthorizationError("El archivo no contiene un PDF válido o está incompleto.");
+  const pdfDigest = digest(bytes);
+  const { count } = await db().useAuthorization.updateMany({
+    where: { id: record.id, signatureMode: "MANUAL", signedAt: null, canceledAt: null, pdfDigest: null },
+    data: { signedAt: new Date(), signedPdf: Uint8Array.from(bytes), pdfDigest, manualUploadedBy: uploadedBy },
+  });
+  if (count) return;
+
+  const alreadySaved = await db().useAuthorization.findFirst({
+    where: { id: record.id, signatureMode: "MANUAL", signedAt: { not: null }, canceledAt: null, pdfDigest },
+    select: { id: true },
+  });
+  if (!alreadySaved) throw new AuthorizationError("La autorización cambió o ya tiene un PDF firmado.", 409);
+}
+
 export async function sendAuthorizationRequestCopy(id: string) {
   const record = await db().useAuthorization.findUnique({
     where: { id },
-    select: { id: true, copyRecipients: true, copySentAt: true, canceledAt: true, document: true, documentDigest: true, signers: true },
+    select: { id: true, copyRecipients: true, copySentAt: true, canceledAt: true, signatureMode: true, document: true, documentDigest: true, signers: true },
   });
-  if (!record || record.canceledAt) throw new AuthorizationError("La autorización no está disponible para enviar la copia.", 409);
+  if (!record || record.canceledAt || record.signatureMode === "MANUAL") {
+    throw new AuthorizationError("La autorización no está disponible para enviar la copia.", 409);
+  }
   if (record.copySentAt || !Array.isArray(record.copyRecipients) || !record.copyRecipients.length) return true;
 
   const { client } = clientAndAgency(record);
@@ -296,7 +389,8 @@ async function signerByToken(raw: unknown) {
   const signer = await db().useAuthorizationSigner.findUnique({
     where: { inviteDigest: tokenDigest }, include: { authorization: { include: { signers: true } } },
   });
-  if (!signer?.invitedAt || Date.now() - +signer.invitedAt >= INVITE_TTL || signer.authorization.canceledAt) {
+  if (!signer?.invitedAt || Date.now() - +signer.invitedAt >= INVITE_TTL ||
+      signer.authorization.canceledAt || signer.authorization.signatureMode === "MANUAL") {
     throw new AuthorizationError("Este enlace ya no está disponible. Solicita uno nuevo a la agencia.", 404);
   }
   return { signer, tokenDigest, authorization: signer.authorization };
@@ -323,7 +417,7 @@ export async function issueAuthorizationCode(token: unknown) {
 
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   const { count } = await db().useAuthorizationSigner.updateMany({
-    where: { id: signer.id, revision: signer.revision, signedAt: null, authorization: { canceledAt: null, signedAt: null } },
+    where: { id: signer.id, revision: signer.revision, signedAt: null, authorization: openEmailAuthorization },
     data: {
       challengeAt: now, challengeDigest: challengeDigest(tokenDigest, code), attempts: 0,
       challengeSends: { increment: 1 }, revision: { increment: 1 },
@@ -340,6 +434,9 @@ export async function issueAuthorizationCode(token: unknown) {
 }
 
 export async function sendAuthorizationReceipts(authorization: Authorization) {
+  if (authorization.signatureMode === "MANUAL") {
+    throw new AuthorizationError("El PDF de firma manual se descarga desde la ficha del cliente.", 409);
+  }
   if (!authorization.signedAt || !authorization.signedPdf || !authorization.pdfDigest ||
       digest(authorization.signedPdf) !== authorization.pdfDigest) {
     throw new AuthorizationError("El PDF firmado no está disponible.", 409);
@@ -376,7 +473,7 @@ export async function signAuthorization(token: unknown, rawCode: unknown, accept
   }
   const actual = Buffer.from(signer.challengeDigest, "hex");
   const expected = Buffer.from(challengeDigest(tokenDigest, rawCode), "hex");
-  const where = { id: signer.id, revision: signer.revision, signedAt: null, authorization: { canceledAt: null, signedAt: null } };
+  const where = { id: signer.id, revision: signer.revision, signedAt: null, authorization: openEmailAuthorization };
   const attempt = await db().useAuthorizationSigner.updateMany({
     where,
     data: { attempts: { increment: 1 }, revision: { increment: 1 } },
@@ -401,7 +498,7 @@ export async function signAuthorization(token: unknown, rawCode: unknown, accept
     if (!count) throw new AuthorizationError("La solicitud cambió. Vuelve a abrir el enlace.", 409);
     if (pdf) {
       const saved = await transaction.useAuthorization.updateMany({
-        where: { id: authorization.id, signedAt: null, canceledAt: null },
+        where: { id: authorization.id, ...openEmailAuthorization },
         data: { signedAt, signedPdf: Uint8Array.from(pdf), pdfDigest: digest(pdf) },
       });
       if (!saved.count) throw new AuthorizationError("La autorización ya está cerrada.", 409);

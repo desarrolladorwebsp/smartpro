@@ -1,12 +1,13 @@
 "use client";
 
-import { Download, FileCheck2, Plus, Send } from "lucide-react";
+import { Download, FileCheck2, PenLine, Plus, Send } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 import { AUTHORIZATION_TEMPLATES, DEFAULT_AUTHORIZATION_COPY_EMAIL, authorizationStatusLabels, type AuthorizationDocument, type AuthorizationListItem } from "@/lib/authorizations/document";
 import { AuthorizationDocumentView } from "./AuthorizationDocumentView";
+import { ManualAuthorizationActions, downloadPrintableAuthorization } from "./ManualAuthorizationActions";
 
 type ClientOption = { key: string; name: string; signerName: string; signerEmail: string };
 type AgencyOption = { id: string; name: string };
@@ -43,7 +44,12 @@ export function AuthorizationDashboard({ clients, agencies, records, copyOptions
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [manualPreparedId, setManualPreparedId] = useState<string | null>(null);
   const active = records.find(({ id }) => id === selected?.id);
+  const manual = active?.manual || active?.id === manualPreparedId;
+  const status = active?.status === "draft" && manual ? "manual" : active?.status;
+  const canSend = status === "draft" || status === "client" || status === "agency";
+  const canCancel = canSend || status === "manual";
   const dashboardUrl = clientKey ? `/dashboard/autorizaciones?cliente=${encodeURIComponent(clientKey)}` : "/dashboard/autorizaciones";
   const addParam = (param: string) => `${dashboardUrl}${clientKey ? "&" : "?"}${param}`;
 
@@ -72,13 +78,17 @@ export function AuthorizationDashboard({ clients, agencies, records, copyOptions
     }
   }
 
-  async function runAction(id: string, action: "send" | "cancel" | "receipts" | "request-copy", success: string) {
+  async function runAction(id: string, action: "send" | "manual" | "cancel" | "receipts" | "request-copy", success: string) {
     if (busy) return;
     setBusy(true);
     setError("");
     setMessage("");
     try {
       const result = await postAuthorization<{ copyPending?: boolean }>(`/api/autorizaciones/${encodeURIComponent(id)}`, { action });
+      if (action === "manual") {
+        setManualPreparedId(id);
+        await downloadPrintableAuthorization(id);
+      }
       setMessage(result.copyPending ? "Enlace enviado. La copia para el equipo quedó pendiente." : success);
       setConfirmCancel(false);
     } catch (failure) {
@@ -134,8 +144,8 @@ export function AuthorizationDashboard({ clients, agencies, records, copyOptions
               <input className="dashboard-field" name="signerName" required maxLength={120} value={signerName} onChange={(event) => setSignerName(event.target.value)} />
             </label>
             <label className="grid gap-1 text-sm font-medium">
-              Correo del firmante
-              <input className="dashboard-field" type="email" name="signerEmail" required maxLength={191} value={signerEmail} onChange={(event) => setSignerEmail(event.target.value)} />
+              <span>Correo del firmante <span className="font-normal text-muted">(solo para firma por correo)</span></span>
+              <input className="dashboard-field" type="email" name="signerEmail" maxLength={191} value={signerEmail} onChange={(event) => setSignerEmail(event.target.value)} />
             </label>
             <fieldset className="min-w-0 sm:col-span-2">
               <legend className="text-sm font-semibold">Enviar copia a ejecutivos <span className="font-normal text-muted">(opcional)</span></legend>
@@ -158,39 +168,47 @@ export function AuthorizationDashboard({ clients, agencies, records, copyOptions
           </form>
         </section>
       )}
-      {active && selected && (
+      {active && selected && status && (
         <section className={panelClass}>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm font-semibold text-primary">{authorizationStatusLabels[active.status]}</p>
+            <p className="text-sm font-semibold text-primary">{authorizationStatusLabels[status]}</p>
             <Link href={dashboardUrl} className="text-sm font-semibold text-primary">Cerrar detalle</Link>
           </div>
-          <AuthorizationDocumentView document={selected.document} />
-          {selected.copyRecipients.length > 0 && (
+          <AuthorizationDocumentView document={selected.document} manual={manual} />
+          {!manual && selected.copyRecipients.length > 0 && (
             <p className="break-words text-sm text-muted">Copia para {selected.copyRecipients.join(", ")}.</p>
           )}
-          {active.deliveryPending && <p role="status" className="text-sm text-amber-800">Hay un correo pendiente de envío.</p>}
-          <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
-            {active.copyPending && <button type="button" disabled={busy} className={secondaryClass}
-              onClick={() => void runAction(active.id, "request-copy", "Copia para el equipo enviada.")}>Reintentar copia al equipo</button>}
-            {active.status === "signed" && <>
-              <a href={`/api/autorizaciones/${active.id}/pdf`} className={primaryClass}><Download size={16} aria-hidden="true" /> Descargar PDF firmado</a>
-              {active.deliveryPending && <button type="button" disabled={busy} className={secondaryClass}
-                onClick={() => void runAction(active.id, "receipts", "Copias enviadas.")}>Enviar copias pendientes</button>}
-            </>}
-            {["draft", "client", "agency"].includes(active.status) && <>
-              <button type="button" disabled={busy} className={primaryClass}
-                onClick={() => void runAction(active.id, "send", "Enlace enviado.")}>
-                <Send size={16} aria-hidden="true" />
-                {active.status === "draft" ? "Enviar al cliente" : active.status === "client" ? "Reenviar al cliente" : "Enviar a Andrea"}
-              </button>
-              {!confirmCancel && <button type="button" disabled={busy} className={secondaryClass} onClick={() => setConfirmCancel(true)}>Anular</button>}
-              {confirmCancel && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirmar anulación">
-                <p className="text-sm text-muted">Los enlaces de firma dejarán de funcionar.</p>
-                <button type="button" disabled={busy} className={secondaryClass} onClick={() => setConfirmCancel(false)}>Volver</button>
-                <button type="button" disabled={busy} className={secondaryClass} onClick={() => void runAction(active.id, "cancel", "Autorización anulada.")}>Confirmar anulación</button>
-              </div>}
-            </>}
-          </div>
+          {!manual && active.deliveryPending && <p role="status" className="text-sm text-amber-800">Hay un correo pendiente de envío.</p>}
+          {status === "manual" && <ManualAuthorizationActions key={active.id} id={active.id} />}
+          {(canCancel || status === "signed" || (!manual && active.copyPending)) && (
+            <div className="space-y-2 border-t border-border pt-4">
+              <div className="flex flex-wrap items-center gap-2">
+                {!manual && active.copyPending && <button type="button" disabled={busy} className={secondaryClass}
+                  onClick={() => void runAction(active.id, "request-copy", "Copia para el equipo enviada.")}>Reintentar copia al equipo</button>}
+                {status === "signed" && <>
+                  <a href={`/api/autorizaciones/${active.id}/pdf`} download={manual || undefined} className={primaryClass}><Download size={16} aria-hidden="true" /> Descargar PDF firmado</a>
+                  {!manual && active.deliveryPending && <button type="button" disabled={busy} className={secondaryClass}
+                    onClick={() => void runAction(active.id, "receipts", "Copias enviadas.")}>Enviar copias pendientes</button>}
+                </>}
+                {canSend && <button type="button" disabled={busy || (status === "draft" && !active.hasClientEmail)} className={primaryClass}
+                  onClick={() => void runAction(active.id, "send", "Enlace enviado.")}>
+                  <Send size={16} aria-hidden="true" />
+                  {status === "draft" ? "Enviar al cliente" : status === "client" ? "Reenviar al cliente" : "Enviar a Andrea"}
+                </button>}
+                {status === "draft" && <button type="button" disabled={busy} className={secondaryClass}
+                  onClick={() => void runAction(active.id, "manual", "PDF listo para la firma del cliente.")}>
+                  <PenLine size={16} aria-hidden="true" /> Firmar manualmente
+                </button>}
+                {canCancel && !confirmCancel && <button type="button" disabled={busy} className={secondaryClass} onClick={() => setConfirmCancel(true)}>Anular</button>}
+                {canCancel && confirmCancel && <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Confirmar anulación">
+                  <p className="text-sm text-muted">{manual ? "La autorización quedará anulada y se cerrará la recepción del PDF." : "Los enlaces de firma dejarán de funcionar."}</p>
+                  <button type="button" disabled={busy} className={secondaryClass} onClick={() => setConfirmCancel(false)}>Volver</button>
+                  <button type="button" disabled={busy} className={secondaryClass} onClick={() => void runAction(active.id, "cancel", "Autorización anulada.")}>Confirmar anulación</button>
+                </div>}
+              </div>
+              {status === "draft" && !active.hasClientEmail && <p className="text-sm text-muted">La firma por correo requiere el correo del firmante.</p>}
+            </div>
+          )}
         </section>
       )}
       {error && <p role="alert" className="text-sm font-medium text-rose-700">{error}</p>}
