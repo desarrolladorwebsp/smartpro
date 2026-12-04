@@ -12,12 +12,14 @@ import { clientServiceInterestFromName } from "@/lib/clients/service-interests";
 import { CLIENT_STATUSES, CRM_STAGES, getAssignedExecutiveName, getClientStatusLabel, isClientStatus, type ClientAssignedExecutive, type ClientCrmStage, type ClientStatus, type CrmColumn } from "@/lib/clients/types";
 
 import { DashboardFormActions, DashboardFormFooter, DashboardFormModal } from "@/components/admin/dashboard-form";
+import { ClientCreationDate } from "@/components/admin/ClientCreationDate";
 import { ClientQuoteDecisionDialog } from "@/components/admin/ClientQuoteDecisionDialog";
 import { ClientStageSelect } from "@/components/admin/ClientStageSelect";
 import { ClientServiceIcons } from "@/components/admin/ClientServiceInterests";
 
 const colors: Record<CrmColumn, { accent: string; dot: string }> = {
   NEW: { accent: "border-t-blue-500", dot: "bg-blue-500" },
+  SENDPULSE: { accent: "border-t-cyan-600", dot: "bg-cyan-600" },
   CONTACTED: { accent: "border-t-amber-500", dot: "bg-amber-500" },
   QUOTED: { accent: "border-t-violet-600", dot: "bg-violet-600" },
   NEGOTIATION: { accent: "border-t-emerald-600", dot: "bg-emerald-600" },
@@ -200,7 +202,7 @@ export function ClientCrmBoard({ clients, columns, cardOrder, onReorder, quoteIn
     <div className="flex h-[max(25rem,calc(100dvh-10rem))] min-h-0 min-w-0 flex-col gap-2 lg:h-auto lg:flex-1">
       <div ref={boardRef} className="min-h-0 flex-1 snap-x overflow-x-auto overflow-y-hidden pb-1 [scrollbar-width:thin] [scrollbar-color:var(--color-border)_transparent]" aria-label="Tablero de clientes" role="region" tabIndex={0}>
         {columns.length === 0 && <p className="rounded-xl border border-border bg-white p-5 text-sm text-muted">Selecciona las columnas que quieres ver en Filtros.</p>}
-        <div className={`grid h-full min-w-full gap-2.5 [--crm-column-width:15rem] ${columns.length <= 4 ? "lg:[--crm-column-width:11.5rem]" : "lg:[--crm-column-width:14rem]"}`}
+        <div className={`grid h-full min-w-full gap-2.5 [--crm-column-width:15rem] ${columns.length <= 5 ? "lg:[--crm-column-width:11.5rem]" : "lg:[--crm-column-width:14rem]"}`}
           style={{ gridTemplateColumns: `repeat(${Math.max(1, columns.length)}, minmax(var(--crm-column-width), 1fr))`, width: `max(100%, calc(${columns.length} * var(--crm-column-width) + ${Math.max(0, columns.length - 1) * 0.625}rem))` }}>
           {columns.map((stage) => {
             const cards = orderClientCards(clients.filter((client) => (client.crmArchiveState ?? client.crmStage) === stage.id), cardOrder[stage.id]);
@@ -305,6 +307,9 @@ export function ClientCrmBoard({ clients, columns, cardOrder, onReorder, quoteIn
                           </button>}
                           {!archivedColumn && <GripVertical aria-hidden="true" size={15} className="shrink-0 self-center cursor-grab text-muted/70" />}
                         </div>
+                        {stage.id === "SENDPULSE" && <p className="pb-1 text-xs leading-snug text-muted">
+                          Ingreso · <ClientCreationDate createdAt={client.createdAt} showTime />
+                        </p>}
                         {!compact && <>
                         {contactName !== client.name && <p className="flex items-start gap-1.5 text-xs leading-snug text-muted 2xl:text-sm">
                           <ContactRound size={14} aria-hidden="true" className="shrink-0" />
@@ -364,7 +369,7 @@ export function ClientCrmBoard({ clients, columns, cardOrder, onReorder, quoteIn
                           className={`${quoteActionClassName} border border-primary/25 bg-white text-center hover:bg-primary/5`}>
                           <FileCheck2 size={15} className="shrink-0" aria-hidden="true" /> Resolver cotización
                         </button>}
-                        {(stage.id === "NEW" || stage.id === "CONTACTED") && <Link href={`/dashboard/cotizaciones?clientId=${encodeURIComponent(client.id)}&nueva=1&origen=clientes`}
+                        {(stage.id === "NEW" || stage.id === "SENDPULSE" || stage.id === "CONTACTED") && <Link href={`/dashboard/cotizaciones?clientId=${encodeURIComponent(client.id)}&nueva=1&origen=clientes`}
                           prefetch={false} draggable={false} aria-label={`Cotizar para ${client.name}`}
                           className={`${quoteActionClassName} bg-primary/10 hover:bg-primary/15`}>
                           <FileText size={15} aria-hidden="true" /> Cotizar

@@ -15,7 +15,7 @@ type QuoteSummary = { indicator?: CrmQuoteIndicator; hasRejected: boolean; hasOt
 export const crmQuoteFields = { clientId: true, businessId: true, status: true, validUntil: true } as const;
 
 const indicatorPriority: Record<CrmQuoteIndicator, number> = { REJECTED: 1, EXPIRED: 2, CURRENT: 3, ACCEPTED: 4 };
-const stageBeforeNegotiation: ClientCrmStage[] = ["NEW", "CONTACTED", "QUOTED", "PROPOSAL_REJECTED"];
+const stageBeforeNegotiation: ClientCrmStage[] = ["NEW", "SENDPULSE", "CONTACTED", "QUOTED", "PROPOSAL_REJECTED"];
 const quoteStageTransitions = {
   FINALIZED: { stage: "CONTACTED", action: "creada" },
   SENT: { stage: "QUOTED", action: "enviada" },

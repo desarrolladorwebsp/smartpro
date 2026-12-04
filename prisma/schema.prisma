@@ -119,6 +119,11 @@ enum ClientCrmStage {
   QUOTED
   NEGOTIATION
   PROPOSAL_REJECTED
+  SENDPULSE
+}
+
+model CrmDataMigration {
+  name String @id @db.VarChar(191)
 }
 
 enum ClientCommercialStatus {
