@@ -78,6 +78,7 @@ export default async function QuotePublicPage({ params, searchParams }: QuotePub
 
   const blockReason = getQuotePaymentBlockReason(quote, alreadySold);
   const agency = quote.agency;
+  const hasRecipient = Boolean(quote.clientId || quote.businessId);
   const supportsOnlinePayments = quote.agencyId === SMARTPRO_AGENCY_ID;
   const taxPercent = Math.round((quote.items[0]?.taxRate ?? 0.19) * 100);
   const deposit = quoteDepositAmounts(quote);
@@ -116,7 +117,7 @@ export default async function QuotePublicPage({ params, searchParams }: QuotePub
             </div>
           </div>
 
-          <div className="mt-6 grid gap-4 md:grid-cols-2">
+          <div className={`mt-6 grid gap-4${hasRecipient ? " md:grid-cols-2" : ""}`}>
             <InfoCard title="Emitida por">
               <p className="font-semibold text-foreground">{agency.brandName}</p>
               {agency.legalName ? <p>{agency.legalName}</p> : null}
@@ -126,14 +127,14 @@ export default async function QuotePublicPage({ params, searchParams }: QuotePub
               {agency.email ? <p>{agency.email}</p> : null}
               {agency.website ? <p>{agency.website.replace(/^https?:\/\//, "")}</p> : null}
             </InfoCard>
-            <InfoCard title="Cliente">
+            {hasRecipient ? <InfoCard title="Cliente">
               <p className="font-semibold text-foreground">{quote.clientCompany || quote.clientName}</p>
               {quote.clientCompany && quote.clientName ? <p>{quote.clientName}</p> : null}
               {quote.clientRut ? <p>RUT {quote.clientRut}</p> : null}
               {quote.clientEmail ? <p className="break-all">{quote.clientEmail}</p> : null}
               {quote.clientPhone ? <p>{quote.clientPhone}</p> : null}
               {quote.clientAddress ? <p>{quote.clientAddress}</p> : null}
-            </InfoCard>
+            </InfoCard> : null}
           </div>
 
           <div className="mt-6 overflow-x-auto rounded-2xl border border-border">

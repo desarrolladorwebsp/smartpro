@@ -155,8 +155,8 @@ export function QuotesDashboard({ initialQuotes, accounts, initialClientId, init
                     <tr key={quote.id} className="border-t border-border">
                       <td className="px-4 py-3 font-semibold">{quote.number}<div className="mt-1 text-xs font-medium text-muted">{quote.agency.brandName}</div></td>
                       <td className="px-4 py-3">
-                        <div className="font-medium">{quote.clientCompany || quote.clientName}</div>
-                        {quote.clientCompany && <div className="text-xs text-muted">{quote.clientName}</div>}
+                        <div className="font-medium">{quote.clientCompany || quote.clientName || "Sin cliente asignado"}</div>
+                        {quote.clientCompany && quote.clientName && <div className="text-xs text-muted">{quote.clientName}</div>}
                       </td>
                       <td className="px-4 py-3">
                         <div className="break-all font-medium">{authorName || authorEmail || "—"}</div>

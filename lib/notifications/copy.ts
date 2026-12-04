@@ -43,11 +43,12 @@ export function quoteCreatedNotification(quote: {
   id: string;
   number: string;
   clientCompany: string;
+  clientName?: string;
   total: number;
 }): AdminNotificationDraft {
   return draft("QUOTE_CREATED", {
     title: `Cotización ${quote.number} creada`,
-    body: `${quote.clientCompany} · ${formatCurrency(quote.total)}`,
+    body: `${quote.clientCompany || quote.clientName || "Sin cliente asignado"} · ${formatCurrency(quote.total)}`,
     href: `/dashboard/cotizaciones/${quote.id}`,
     entityType: "quote",
     entityId: quote.id,
@@ -87,10 +88,12 @@ export function quoteRejectedNotification(quote: {
   id: string;
   number: string;
   clientCompany: string;
+  clientName?: string;
 }): AdminNotificationDraft {
+  const recipient = quote.clientCompany || quote.clientName;
   return draft("QUOTE_REJECTED", {
     title: `Cotización ${quote.number} rechazada`,
-    body: `${quote.clientCompany} rechazó la propuesta.`,
+    body: recipient ? `${recipient} rechazó la propuesta.` : "Se registró el rechazo de la propuesta.",
     href: `/dashboard/cotizaciones/${quote.id}`,
     entityType: "quote",
     entityId: quote.id,

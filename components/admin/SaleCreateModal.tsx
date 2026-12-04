@@ -58,8 +58,8 @@ function SaleCreateForm({ onClose, accounts, initialAccountId, initialQuote, onQ
   const directRequest = useRef<{ key: string; details: string; receipt: File | null } | null>(null);
   const quotesRequestRef = useRef(0);
   const [entryMode, setEntryMode] = useState<SaleEntryMode>(initialQuote ? "QUOTE" : "DIRECT");
-  const [clientId, setClientId] = useState(() => initialQuote
-    ? commercialClientId(initialQuote.quote.clientId, initialQuote.quote.businessId) : initialAccountId ?? "");
+  const [clientId, setClientId] = useState(() => (initialQuote
+    ? commercialClientId(initialQuote.quote.clientId, initialQuote.quote.businessId) : initialAccountId) ?? "");
   const [contactId, setContactId] = useState(initialQuote?.quote.clientId ?? "");
   const [quoteId, setQuoteId] = useState(initialQuote?.quote.id ?? "");
   const [quotes, setQuotes] = useState<QuoteForSaleConversion[]>(() => initialQuote ? [initialQuote] : []);
@@ -176,9 +176,9 @@ function SaleCreateForm({ onClose, accounts, initialAccountId, initialQuote, onQ
   const account = accounts.find((entry) => entry.id === clientId);
   const contacts = entryMode === "DIRECT"
     ? (account?.contacts ?? []).map((contact) => ({ id: contact.id, name: personName(contact), email: contact.email }))
-    : [...new Map(quotes.map(({ quote }) => [quote.clientId, {
+    : [...new Map(quotes.flatMap(({ quote }) => quote.clientId ? [[quote.clientId, {
         id: quote.clientId, name: quote.clientName, email: quote.clientEmail,
-      }])).values()];
+      }] as const] : [])).values()];
   const visibleQuotes = quotes.filter(({ quote }) => quote.clientId === contactId);
 
   const selectedOption = useMemo(

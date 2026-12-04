@@ -22,8 +22,11 @@ export type CommercialClient = {
 export const personName = (contact: Pick<ClientRecord, "contactFirstName" | "contactLastName">) =>
   [contact.contactFirstName, contact.contactLastName].filter(Boolean).join(" ");
 
-export function commercialClientId(clientId: string, businessId?: string | null) {
-  return businessId ? `business:${businessId}` : `person:${clientId}`;
+export function commercialClientId(clientId: string, businessId?: string | null): string;
+export function commercialClientId(clientId: string | null, businessId?: string | null): string | null;
+export function commercialClientId(clientId: string | null, businessId?: string | null) {
+  if (businessId) return `business:${businessId}`;
+  return clientId === null ? null : `person:${clientId}`;
 }
 
 export function parseCommercialClientId(key: string) {
@@ -92,7 +95,7 @@ export function listCommercialClients(contacts: ClientRecord[], businesses: Busi
   return [...companies, ...individuals].sort((a, b) => a.name.localeCompare(b.name, "es-CL"));
 }
 
-export function recordBelongsToClient(record: { clientId: string; businessId?: string | null }, key: string) {
+export function recordBelongsToClient(record: { clientId: string | null; businessId?: string | null }, key: string) {
   return commercialClientId(record.clientId, record.businessId) === key;
 }
 
@@ -119,13 +122,13 @@ export function parseContactSnapshot(value: unknown): ContactSnapshot | null {
 
 export function commercialClientFilters(
   accounts: CommercialClient[],
-  records: { clientId: string; businessId?: string | null; clientName: string; clientCompany: string }[],
+  records: { clientId: string | null; businessId?: string | null; clientName: string; clientCompany: string }[],
   currentFilter: string,
 ) {
   const choices = new Map(accounts.map(({ id, name }) => [id, name]));
   for (const record of records) {
     const id = commercialClientId(record.clientId, record.businessId);
-    if (!choices.has(id)) choices.set(id, record.businessId ? record.clientCompany || record.clientName : record.clientName);
+    if (id && !choices.has(id)) choices.set(id, record.businessId ? record.clientCompany || record.clientName : record.clientName);
   }
   if (currentFilter !== "ALL" && !choices.has(currentFilter)) {
     const contact = records.find((record) => record.clientId === currentFilter);

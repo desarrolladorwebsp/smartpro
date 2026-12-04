@@ -7,6 +7,7 @@ import { createClientRecord, findClientByEmail, getClientById, type ClientRecord
 import type { CustomerOrder } from "../orders/repository";
 import { canTransitionQuoteStatus } from "../quotes/status";
 import { getQuoteById, updateQuoteStatus } from "../quotes/repository";
+import type { QuoteRecord } from "../quotes/types";
 import { getAgencySnapshot } from "../agencies/repository";
 import { ensureAgencySchema } from "../agencies/schema";
 import { SMARTPRO_AGENCY_ID } from "../agencies/types";
@@ -93,52 +94,40 @@ async function attachOrderToSale(saleId: string, draft: PaidOrderSaleDraft): Pro
   return applyPaidOrderPayment(saleId, draft);
 }
 
-async function markQuoteAccepted(quoteId: string) {
-  const quote = await getQuoteById(quoteId);
-  if (!quote) {
-    throw new PaidOrderSaleValidationError("La cotización asociada no existe.");
+async function markQuoteAccepted(quote: QuoteRecord) {
+  if (quote.status !== "ACCEPTED" && canTransitionQuoteStatus(quote.status, "ACCEPTED")) {
+    await updateQuoteStatus(quote.id, "ACCEPTED");
   }
-
-  if (quote.status === "ACCEPTED") {
-    return quote;
-  }
-
-  if (canTransitionQuoteStatus(quote.status, "ACCEPTED")) {
-    return updateQuoteStatus(quoteId, "ACCEPTED");
-  }
-
-  return quote;
 }
 
-async function resolveClientForSale(draft: PaidOrderSaleDraft): Promise<ClientRecord> {
-  if (!draft.quoteId) {
+async function resolveClientForSale(draft: PaidOrderSaleDraft, quote: QuoteRecord | null): Promise<ClientRecord> {
+  if (!quote) {
     return ensureClientForPaidOrder(draft);
   }
 
-  const quote = await markQuoteAccepted(draft.quoteId);
+  if (!quote.clientId) {
+    throw new PaidOrderSaleValidationError("La cotización pagada no tiene un cliente asociado.");
+  }
+
   const quoteClient = await getClientById(quote.clientId);
   if (!quoteClient) {
     throw new PaidOrderSaleValidationError("El cliente de la cotización no existe.");
   }
 
+  await markQuoteAccepted(quote);
   return quoteClient;
 }
 
 export async function registerSaleFromPaidOrder(order: CustomerOrder): Promise<RegisterPaidOrderSaleResult> {
   await ensureAgencySchema(getPrisma());
   await ensureSalePaymentTable();
-  let quoteAmounts: { subtotal: number; tax: number; total: number } | null = null;
-  let agency = await getAgencySnapshot(SMARTPRO_AGENCY_ID);
-  if (order.quoteId) {
-    const quote = await getQuoteById(order.quoteId);
-    if (!quote) {
-      throw new PaidOrderSaleValidationError("La cotización asociada no existe.");
-    }
-    quoteAmounts = { subtotal: quote.subtotal, tax: quote.tax, total: quote.total };
-    agency = quote.agency;
+  const quote = order.quoteId ? await getQuoteById(order.quoteId) : null;
+  if (order.quoteId && !quote) {
+    throw new PaidOrderSaleValidationError("La cotización asociada no existe.");
   }
 
-  const draft = buildPaidOrderSaleDraft(order, quoteAmounts);
+  const agency = quote?.agency ?? await getAgencySnapshot(SMARTPRO_AGENCY_ID);
+  const draft = buildPaidOrderSaleDraft(order, quote);
 
   const existingByOrder = await getSaleByOrderId(draft.orderId);
   if (existingByOrder) {
@@ -146,20 +135,20 @@ export async function registerSaleFromPaidOrder(order: CustomerOrder): Promise<R
     return { sale, client: null, duplicate: true, skipped: false };
   }
 
-  if (draft.quoteId) {
-    const existingByQuote = await getSaleByQuoteId(draft.quoteId);
+  if (quote) {
+    const existingByQuote = await getSaleByQuoteId(quote.id);
     if (existingByQuote) {
       const sale = existingByQuote.orderId
         ? await applyPaidOrderPayment(existingByQuote.id, draft)
         : await attachOrderToSale(existingByQuote.id, draft);
-      await markQuoteAccepted(draft.quoteId).catch((error) => {
+      await markQuoteAccepted(quote).catch((error) => {
         console.error("[smartpro:sales:from-order:quote]", error);
       });
       return { sale, client: null, duplicate: true, skipped: false };
     }
   }
 
-  const client = await resolveClientForSale(draft);
+  const client = await resolveClientForSale(draft, quote);
 
   if (!client.id) {
     throw new PaidOrderSaleValidationError("No se pudo asociar un cliente a la venta.");

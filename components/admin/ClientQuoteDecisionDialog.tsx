@@ -8,7 +8,7 @@ import type { CommercialClient } from "@/lib/clients/commercial-clients";
 import { formatCurrency } from "@/lib/orders/service";
 import { getQuoteStatusLabel, type QuoteRecord } from "@/lib/quotes/types";
 
-type QuoteChoice = Pick<QuoteRecord, "id" | "number" | "validUntil" | "total" | "status"> & { name: string };
+type QuoteChoice = Pick<QuoteRecord, "id" | "clientId" | "number" | "validUntil" | "total" | "status"> & { name: string };
 type Decision = "ACCEPTED" | "REJECTED";
 
 const dateFormatter = new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeZone: "America/Santiago" });
@@ -129,6 +129,7 @@ export function ClientQuoteDecisionDialog({ client, onClose, onAccepted, onRejec
                           <span>{getQuoteStatusLabel(quote.status)}</span>
                           {quote.validUntil ? <span>Vence el <time dateTime={quote.validUntil}>{dateFormatter.format(new Date(quote.validUntil))}</time></span>
                             : <span>Sin vencimiento</span>}
+                          {!quote.clientId && <span>Asocia un contacto para aceptar.</span>}
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-2 sm:justify-end">
@@ -140,8 +141,8 @@ export function ClientQuoteDecisionDialog({ client, onClose, onAccepted, onRejec
                         {quote.status === "ACCEPTED" ? (
                           <button type="button" className={`${textActionClass} ${acceptClass}`} disabled={pending} onClick={() => onAccepted(quote.id, false)}>Ir a cerrar venta</button>
                         ) : <>
-                          <button type="button" aria-label={`Aceptar ${quote.number}`} title="Aceptar cotización"
-                            className={`${iconActionClass} ${acceptClass}`} disabled={pending} onClick={() => beginDecision(quote.id, "ACCEPTED")}>
+                          <button type="button" aria-label={`Aceptar ${quote.number}`} title={quote.clientId ? "Aceptar cotización" : "Asocia un contacto para aceptar"}
+                            className={`${iconActionClass} ${acceptClass}`} disabled={pending || !quote.clientId} onClick={() => beginDecision(quote.id, "ACCEPTED")}>
                             <Check size={18} aria-hidden="true" />
                           </button>
                           <button type="button" aria-label={`Rechazar ${quote.number}`} title="Rechazar cotización"

@@ -21,6 +21,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     if (!canSendQuote(quote.status)) {
       return NextResponse.json({ error: "Esta cotización ya no se puede enviar." }, { status: 400 });
     }
+    if (!quote.clientId || !quote.clientEmail) {
+      return NextResponse.json({ error: "Asocia un contacto con correo electrónico antes de enviar la cotización." }, { status: 422 });
+    }
 
     const result = await sendQuoteEmail(quote);
 
@@ -34,7 +37,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       );
     }
 
-    const sent = await markQuoteSent(quote.id, session.email);
+    const sent = await markQuoteSent(quote.id, session.email, quote.publicLinkVersion ?? 0);
     revalidatePath("/dashboard/clientes");
     return NextResponse.json({ quote: sent, delivered: true }, { status: 200, headers: { "Cache-Control": "no-store" } });
   } catch (error) {

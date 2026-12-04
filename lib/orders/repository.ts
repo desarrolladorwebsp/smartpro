@@ -2,6 +2,9 @@ import type { Order, OrderItem, Prisma } from "@prisma/client";
 
 import { getPrismaClient } from "../db";
 import { notifyOrderCreated, notifyOrderPaid } from "../notifications/events";
+import { quoteItemsGross } from "../quotes/pricing";
+import { CheckoutValidationError } from "./checkout";
+import { lockQuoteForPayment } from "./quote-payment-lock";
 import { buildOrderItems, buildOrderTotals, generateOrderId, TAX_RATE, type CartItemDraft } from "./service";
 
 export type CustomerOrder = {
@@ -208,16 +211,27 @@ export async function createOrderRecord(
     status?: CustomerOrder["status"];
     orderStatus?: CustomerOrder["orderStatus"];
     paymentMethod?: CustomerOrder["paymentMethod"];
+    quoteLinkVersion?: number;
+    quoteUpdatedAt?: string;
   },
 ): Promise<CustomerOrder> {
   const safeItems = Array.isArray(orderInput.items) ? orderInput.items : [];
-  const totals = buildOrderTotals(safeItems);
+  const { quoteId, quoteLinkVersion, quoteUpdatedAt } = orderInput;
+  const totals = quoteId
+    ? { subtotal: orderInput.subtotal, tax: orderInput.tax, total: orderInput.total }
+    : buildOrderTotals(safeItems);
+  if (quoteId) {
+    const itemTotals = quoteItemsGross(buildOrderItems(safeItems));
+    if (Math.round(totals.total) < 1 || Math.round(itemTotals.total) !== Math.round(totals.total)) {
+      throw new CheckoutValidationError("El monto del pago no coincide con la cotización.");
+    }
+  }
   const orderStatus = normalizeOrderStatus(orderInput.orderStatus ?? orderInput.status);
   const paymentStatus = normalizePaymentStatus(orderInput.paymentStatus);
   const createdAt = orderInput.createdAt ? new Date(orderInput.createdAt) : undefined;
 
   const wasPaid = paymentStatus === "paid";
-  const row = await getPrisma().order.create({
+  const createOrderArgs = {
     data: {
       id: orderInput.id ?? generateOrderId(),
       ...(createdAt ? { createdAt } : {}),
@@ -247,7 +261,21 @@ export async function createOrderRecord(
       },
     },
     include: ORDER_INCLUDE,
-  });
+  };
+
+  const db = getPrisma();
+  const row = quoteId
+    ? await db.$transaction(async (tx) => {
+        const quote = await lockQuoteForPayment(tx, quoteId);
+        if (!quote?.clientId ||
+          (quoteLinkVersion !== undefined && quote.publicLinkVersion !== quoteLinkVersion) ||
+          (quoteUpdatedAt !== undefined && quote.updatedAt.toISOString() !== quoteUpdatedAt)) {
+          throw new CheckoutValidationError("La cotización cambió. Actualiza la página antes de pagar.");
+        }
+
+        return tx.order.create(createOrderArgs);
+      })
+    : await db.order.create(createOrderArgs);
 
   const order = rowToCustomerOrder(row);
   await notifyOrderCreated(order);

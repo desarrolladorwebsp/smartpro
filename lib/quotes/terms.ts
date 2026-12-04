@@ -52,7 +52,7 @@ export function buildQuoteCommercialTerms(input: {
   agency: AgencyIdentity;
   deliveryBusinessDays: number;
   initialPaymentPercent: number;
-  validUntilLabel: string;
+  validUntilLabel: string | null;
   proposal?: QuoteProposal | null;
 }): QuoteCommercialTerms {
   const bankLines = [
@@ -84,7 +84,7 @@ export function buildQuoteCommercialTerms(input: {
           ? `Porcentaje de pago inicial propuesto: ${input.initialPaymentPercent}%.`
           : buildPaymentConditionText(input.initialPaymentPercent)],
       }]),
-      ...(input.proposal?.showExpiration === false ? [] : [{
+      ...(input.proposal?.showExpiration === false || !input.validUntilLabel ? [] : [{
         title: "Vencimiento",
         paragraphs: [`Esta cotización es válida hasta el ${input.validUntilLabel}.`],
       }]),

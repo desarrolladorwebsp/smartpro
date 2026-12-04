@@ -7,7 +7,7 @@ import { parseQuoteItemInputs } from "@/lib/quotes/custom-item";
 import { parseQuoteDiscount } from "@/lib/quotes/pricing";
 import { getQuoteById, updateQuoteRecord, updateQuoteStatus } from "@/lib/quotes/repository";
 import { canSetQuoteStatusManually } from "@/lib/quotes/status";
-import { isQuoteStatus } from "@/lib/quotes/types";
+import { isQuoteStatus, parseQuoteRecipientInput } from "@/lib/quotes/types";
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -36,6 +36,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     const session = await requireAdminSession();
     const { id } = await params;
     const body = (await request.json().catch(() => ({}))) as {
+      clientId?: unknown;
+      accountId?: unknown;
       items?: unknown;
       notes?: unknown;
       proposal?: unknown;
@@ -48,6 +50,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     };
 
     const quote = await updateQuoteRecord(id, {
+      ...parseQuoteRecipientInput(body),
       items: parseQuoteItemInputs(body.items),
       proposal: body.proposal,
       notes: typeof body.notes === "string" ? body.notes : "",

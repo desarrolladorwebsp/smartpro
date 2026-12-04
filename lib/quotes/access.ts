@@ -7,7 +7,10 @@ const TOKEN_VERSION = 1;
 type QuoteAccessPayload = {
   v: number;
   q: string;
+  r?: number;
 };
+
+type QuoteAccess = { quoteId: string; linkVersion: number };
 
 export type QuotePaymentUrls = {
   token: string;
@@ -42,18 +45,18 @@ function timingSafeEqual(left: string, right: string): boolean {
   }
 }
 
-export function createQuoteAccessToken(quoteId: string, secret = getQuoteAccessSecret()): string | null {
+export function createQuoteAccessToken(quoteId: string, secret = getQuoteAccessSecret(), linkVersion = 0): string | null {
   const id = String(quoteId ?? "").trim();
-  if (!id || !secret) {
+  if (!id || !secret || !Number.isSafeInteger(linkVersion) || linkVersion < 0) {
     return null;
   }
 
-  const payload: QuoteAccessPayload = { v: TOKEN_VERSION, q: id };
+  const payload: QuoteAccessPayload = { v: TOKEN_VERSION, q: id, ...(linkVersion > 0 ? { r: linkVersion } : {}) };
   const payloadBase64 = Buffer.from(JSON.stringify(payload)).toString("base64url");
   return `${payloadBase64}.${signPayload(payloadBase64, secret)}`;
 }
 
-export function verifyQuoteAccessToken(token: string, secret = getQuoteAccessSecret()): string | null {
+export function verifyQuoteAccessToken(token: string, secret = getQuoteAccessSecret()): QuoteAccess | null {
   if (!secret) {
     return null;
   }
@@ -74,11 +77,13 @@ export function verifyQuoteAccessToken(token: string, secret = getQuoteAccessSec
 
   try {
     const payload = JSON.parse(Buffer.from(payloadBase64, "base64url").toString("utf8")) as Partial<QuoteAccessPayload>;
-    const quoteId = String(payload.q ?? "").trim();
-    if (payload.v !== TOKEN_VERSION || !quoteId) {
+    const quoteId = typeof payload.q === "string" ? payload.q.trim() : "";
+    // Links issued before recipient reassignment support start at revision zero.
+    const linkVersion = payload.r === undefined ? 0 : payload.r;
+    if (payload.v !== TOKEN_VERSION || !quoteId || !Number.isSafeInteger(linkVersion) || linkVersion < 0) {
       return null;
     }
-    return quoteId;
+    return { quoteId, linkVersion };
   } catch {
     return null;
   }
@@ -92,8 +97,8 @@ export function tryGetAppUrl(): string | null {
   }
 }
 
-export function buildQuotePaymentUrls(quoteId: string, appUrl = tryGetAppUrl()): QuotePaymentUrls | null {
-  const token = createQuoteAccessToken(quoteId);
+export function buildQuotePaymentUrls(quote: { id: string; publicLinkVersion?: number }, appUrl = tryGetAppUrl()): QuotePaymentUrls | null {
+  const token = createQuoteAccessToken(quote.id, undefined, quote.publicLinkVersion);
   const baseUrl = appUrl?.replace(/\/$/, "");
   if (!token || !baseUrl) {
     return null;

@@ -38,6 +38,7 @@ export async function notifyQuoteCreated(quote: {
   number: string;
   status: string;
   clientCompany: string;
+  clientName?: string;
   total: number;
 }) {
   if (quote.status === "DRAFT") return;
@@ -58,6 +59,7 @@ export async function notifyQuoteStatusChanged(quote: {
   number: string;
   status: string;
   clientCompany: string;
+  clientName?: string;
 }) {
   if (quote.status === "ACCEPTED") {
     await emit(quoteAcceptedNotification(quote));

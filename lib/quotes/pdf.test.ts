@@ -116,3 +116,24 @@ test("buildQuotePdf usa solo la identidad y cuenta bancaria de SmartStudio", asy
     else process.env.APP_URL = previousUrl;
   }
 });
+
+test("el PDF sin cliente omite el destinatario y el acceso a pagos en línea", async () => {
+  const previousSecret = process.env.ADMIN_SESSION_SECRET;
+  const previousUrl = process.env.APP_URL;
+  process.env.ADMIN_SESSION_SECRET = "pdf-unassigned-test-secret";
+  process.env.APP_URL = "https://smartpro.cl";
+
+  try {
+    const pdf = await buildQuotePdf({ ...quote, clientId: null, businessId: null });
+    const searchable = searchablePdfText(pdf).replace(/\s|\0/g, "");
+
+    assert.ok(searchable.includes("EMITIDAPOR"), "el PDF conserva los datos de la agencia");
+    assert.ok(!/CLIENTE|EmpresaDemoSpA|ana@empresa\.cl/.test(searchable), "el PDF omite el bloque destinatario");
+    assert.ok(!/pago=webpay|pago=mercadopago/.test(searchable), "el PDF no enlaza a un cobro sin destinatario");
+  } finally {
+    if (previousSecret === undefined) delete process.env.ADMIN_SESSION_SECRET;
+    else process.env.ADMIN_SESSION_SECRET = previousSecret;
+    if (previousUrl === undefined) delete process.env.APP_URL;
+    else process.env.APP_URL = previousUrl;
+  }
+});
