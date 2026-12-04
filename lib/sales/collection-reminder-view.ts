@@ -10,10 +10,10 @@ export type CollectionReminderDelivery = {
 };
 
 export type CollectionReminderView = {
-  active: boolean;
-  recipient: string | null;
-  configuredRecipient: string | null;
-  hasPendingDues: boolean;
+  registeredRecipient: string | null;
+  activeRecipient: string | null;
+  savedManualRecipient: string | null;
+  disabled: boolean;
   tomorrow: string;
   tomorrowPendingAmounts: number[];
   deliveries: CollectionReminderDelivery[];
