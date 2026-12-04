@@ -161,6 +161,25 @@ async function ensureBusinessCreationDateSchema() {
   console.log(`[smartpro:crm] Migración aplicada: ${folder}`);
 }
 
+async function ensureSendpulseStage() {
+  const folder = "20261204130000_crm_sendpulse_stage";
+  const [table] = await connection.query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'CrmDataMigration'");
+  if (table) {
+    const [applied] = await connection.query("SELECT 1 FROM CrmDataMigration WHERE name = ?", [folder]);
+    if (applied) return;
+  }
+
+  const sql = await readFile(new URL(`./${folder}/migration.sql`, import.meta.url), "utf8");
+  const statements = sql.split(/;\s*(?:\r?\n|$)/).map((part) => part.trim()).filter(Boolean);
+  const start = statements.indexOf("START TRANSACTION");
+  if (start < 0 || statements.at(-1) !== "COMMIT") throw new Error("Migración SendPulse incompleta.");
+  for (const statement of statements.slice(0, start)) {
+    await connection.query(statement);
+  }
+
+  console.log("[smartpro:crm] Esquema SendPulse preparado para el traslado posterior a la publicación.");
+}
+
 try {
   const [{ name }] = await connection.query("SELECT DATABASE() AS name");
   if (name !== database) throw new Error("La conexión del CRM apunta a una base inesperada.");
@@ -226,6 +245,7 @@ try {
   }
   console.log(`[smartpro:crm] Contactos: ${contacts}. Vínculos: ${linked}. Demo CRM: 0.`);
   await ensureBusinessCreationDateSchema();
+  await ensureSendpulseStage();
 } catch (error) {
   if (error.sqlMessage) throw new Error(`Falló la migración CRM (${error.code}).`);
   throw error;

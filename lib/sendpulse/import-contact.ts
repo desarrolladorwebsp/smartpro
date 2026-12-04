@@ -77,6 +77,7 @@ export async function importSendpulseContact(contact: ImportContact) {
               email: contact.email,
               phone: contact.phone,
               status: "ACTIVO",
+              crmStage: "SENDPULSE",
             },
           });
           await linkImportedContact(tx, legacy, "SENDPULSE");

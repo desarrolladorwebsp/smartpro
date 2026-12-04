@@ -7,6 +7,17 @@ test("restaura las preferencias predeterminadas cuando la cuenta aún no tiene c
 });
 
 
+test("muestra SendPulse antes de Nuevo en el tablero predeterminado y en preferencias guardadas", () => {
+  assert.deepEqual(resolveClientBoardPreferences(null).display.columns.slice(0, 2), ["SENDPULSE", "NEW"]);
+  const saved = resolveClientBoardPreferences({
+    display: { columns: ["NEW", "SENDPULSE"] },
+    cardOrder: { SENDPULSE: ["business:a"] },
+  });
+  assert.deepEqual(saved.display.columns, ["SENDPULSE", "NEW"]);
+  assert.deepEqual(saved.cardOrder.SENDPULSE, ["business:a"]);
+  assert.deepEqual(resolveClientBoardPreferences({ display: { columns: ["NEW"] } }).display.columns, ["NEW"]);
+});
+
 test("conserva las selecciones vacías y descarta identificadores inválidos o repetidos", () => {
   assert.deepEqual(parseClientBoardPreferencePatch({
     display: { view: "archived", status: "ACTIVO", executive: "exec", service: "Diseño", columns: [] },

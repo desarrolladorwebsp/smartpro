@@ -2,6 +2,7 @@ import { CRM_ARCHIVE_STATES } from "./crm-archive";
 import type { ClientServiceInterest } from "./service-interests";
 
 export const DEFAULT_CRM_STAGES = [
+  { id: "SENDPULSE", label: "SendPulse" },
   { id: "NEW", label: "nuevo" },
   { id: "CONTACTED", label: "contactado o en reunion" },
   { id: "QUOTED", label: "cotizacion enviada" },
