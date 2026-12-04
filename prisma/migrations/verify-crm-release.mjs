@@ -60,6 +60,8 @@ const steps = [
   ["20261202150000_authorization_request_copies", "UseAuthorization", "copyRecipients"],
   ["20261202160000_hosting_administration", "HostingReminderRead", "id"],
   ["20261203120000_use_authorization_manual_signature", "UseAuthorization", "signatureMode"],
+  ["20261204160000_collection_email_reminders", "SaleCollectionEmailPreference", "recipientManuallyConfirmed"],
+  ["20261204160000_collection_email_reminders", "SaleCollectionEmailDelivery", "providerMessageId"],
 ];
 
 const protectedTables = ["Business", "Client", "ClientNote", "Contact", "ClientContact", "ClientCrmHistory", "Quote", "QuoteItem", "Sale", "SalePayment", "SaleInternalComment"];

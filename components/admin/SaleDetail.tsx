@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import { DashboardSuccessToast } from "@/components/admin/DashboardSuccessToast";
 import { SaleCollectionDialog, SaleCollectionDues } from "@/components/admin/SaleCollectionDialog";
+import { SaleCollectionEmailReminders } from "@/components/admin/SaleCollectionEmailReminders";
 import { SaleInvoiceModal } from "@/components/admin/SaleInvoiceModal";
 import { SalePaymentModal } from "@/components/admin/SalePaymentModal";
 import { SalePaymentRequests } from "@/components/admin/SalePaymentRequests";
@@ -33,12 +34,13 @@ function formatDate(value: string | null) {
 const panelClass = "rounded-[24px] border border-border bg-white p-5 shadow-[0_18px_46px_rgba(16,16,36,0.04)] sm:p-6";
 const labelClass = "text-xs font-medium uppercase tracking-[0.14em] text-muted";
 
-export function SaleDetail({ initialSale, collection, openPaymentOnLoad, openCollectionOnLoad, fromCalendar }: {
+export function SaleDetail({ initialSale, collection, openPaymentOnLoad, openCollectionOnLoad, fromCalendar, canManageCollectionReminders }: {
   initialSale: SaleRecord;
   collection: SaleCollection | null;
   openPaymentOnLoad: boolean;
   openCollectionOnLoad: boolean;
   fromCalendar: boolean;
+  canManageCollectionReminders: boolean;
 }) {
   const router = useRouter();
   const [sale, setSale] = useState(initialSale);
@@ -234,6 +236,9 @@ export function SaleDetail({ initialSale, collection, openPaymentOnLoad, openCol
           {collection.installments.length > 0
             ? <div className="mt-3"><SaleCollectionDues dues={collection.installments} /></div>
             : <p className="mt-2 text-sm text-muted">Sin fecha de cobro</p>}
+          {showPaymentRequests && canManageCollectionReminders && !sale.archivedAt && sale.status !== "CANCELLED" && (
+            <SaleCollectionEmailReminders key={JSON.stringify(collection.installments)} saleId={sale.id} />
+          )}
         </section>
       )}
 

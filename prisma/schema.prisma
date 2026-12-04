@@ -796,6 +796,8 @@ model Sale {
   payments         SalePayment[]
   paymentRequests  SalePaymentRequest[]
   collectionDues   SaleCollectionDue[]
+  collectionEmailPreference SaleCollectionEmailPreference?
+  collectionEmailDeliveries SaleCollectionEmailDelivery[]
   internalComments SaleInternalComment[]
 
   @@index([clientId])
@@ -855,6 +857,30 @@ model SaleCollectionDue {
 
   @@unique([saleId, sequence])
   @@index([dueOn])
+}
+
+model SaleCollectionEmailPreference {
+  saleId                     String  @id
+  sale                       Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  recipient                  String  @db.VarChar(191)
+  recipientManuallyConfirmed Boolean @default(false)
+}
+
+model SaleCollectionEmailDelivery {
+  id                String    @id @default(cuid())
+  saleId            String
+  sale              Sale      @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  sequence          Int
+  dueOn             DateTime  @db.Date
+  recipient         String    @db.VarChar(191)
+  amount            Decimal   @db.Decimal(12, 2)
+  attemptedAt       DateTime?
+  sentAt            DateTime?
+  providerMessageId String?   @db.VarChar(191)
+  lastError         String    @default("") @db.VarChar(191)
+
+  @@unique([saleId, sequence, dueOn], map: "SaleCollectionEmailDelivery_installment_key")
+  @@index([saleId, dueOn])
 }
 
 model SalePayment {
