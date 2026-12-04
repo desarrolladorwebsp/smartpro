@@ -18,6 +18,8 @@ export type PaymentCheckoutInput = {
   tax: number;
   total: number;
   quoteId?: string;
+  quoteLinkVersion?: number;
+  quoteUpdatedAt?: string;
   apiClientId?: string;
   apiReturnUrl?: string;
   apiExternalReference?: string;
@@ -52,6 +54,8 @@ function toOrderDraft(checkout: PaymentCheckoutInput, paymentMethod: CustomerOrd
     status: "pending" as const,
     paymentMethod,
     quoteId: checkout.quoteId,
+    quoteLinkVersion: checkout.quoteLinkVersion,
+    quoteUpdatedAt: checkout.quoteUpdatedAt,
     apiClientId: checkout.apiClientId,
     apiReturnUrl: checkout.apiReturnUrl,
     apiExternalReference: checkout.apiExternalReference,

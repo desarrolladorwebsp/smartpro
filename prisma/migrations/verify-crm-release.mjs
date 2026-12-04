@@ -114,6 +114,30 @@ async function ensureClientOriginSchema() {
   console.log(`[smartpro:crm] Migración aplicada: ${folder}`);
 }
 
+async function hasOptionalQuoteRecipientSchema() {
+  const fields = await connection.query(`
+    SELECT COLUMN_NAME AS name, IS_NULLABLE AS nullable, DATA_TYPE AS type, COLUMN_DEFAULT AS defaultValue
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Quote'
+      AND COLUMN_NAME IN ('clientId', 'publicLinkVersion')
+  `);
+  const client = fields.find(({ name }) => name === "clientId");
+  const linkVersion = fields.find(({ name }) => name === "publicLinkVersion");
+  return client?.nullable === "YES" && linkVersion?.nullable === "NO"
+    && linkVersion.type === "int" && ["0", "'0'"].includes(String(linkVersion.defaultValue));
+}
+
+async function ensureOptionalQuoteRecipientSchema() {
+  if (await hasOptionalQuoteRecipientSchema()) return;
+  const folder = "20261204120000_quote_optional_recipient";
+  const sql = await readFile(new URL(`./${folder}/migration.sql`, import.meta.url), "utf8");
+  await connection.query(sql);
+  if (!await hasOptionalQuoteRecipientSchema()) {
+    throw new Error("La migración de destinatario opcional de cotizaciones quedó incompleta.");
+  }
+  console.log(`[smartpro:crm] Migración aplicada: ${folder}`);
+}
+
 async function assertNoDemos() {
   const tables = await connection.query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Business'");
   const queries = ["SELECT COUNT(*) AS count FROM Client WHERE id LIKE 'crm-scroll-demo-%' OR companyName LIKE 'Demo CRM%'"];
@@ -164,6 +188,7 @@ try {
     console.log(`[smartpro:crm] Migración aplicada: ${folder}`);
   }
 
+  await ensureOptionalQuoteRecipientSchema();
   await ensureClientSoftDeleteSchema();
   await ensureClientOriginSchema();
   await assertNoDemos();

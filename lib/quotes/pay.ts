@@ -25,13 +25,13 @@ export function isQuoteOnlinePaymentMethod(value: unknown): value is QuoteOnline
 }
 
 export async function getQuoteForAccessToken(token: string): Promise<QuoteRecord | null> {
-  const quoteId = verifyQuoteAccessToken(token);
-  if (!quoteId) {
+  const access = verifyQuoteAccessToken(token);
+  if (!access) {
     return null;
   }
 
-  const quote = await getQuoteById(quoteId);
-  if (!quote || quote.status === "REJECTED") {
+  const quote = await getQuoteById(access.quoteId);
+  if (!quote || quote.status === "REJECTED" || access.linkVersion !== (quote.publicLinkVersion ?? 0)) {
     return null;
   }
 
@@ -45,11 +45,11 @@ export async function startQuoteOnlinePayment(token: string, method: QuoteOnline
     throw new QuotePaymentError("La cotización no está disponible.", 404);
   }
 
-  let alreadySold = false;
+  let alreadySold: boolean;
   try {
     alreadySold = Boolean(await getSaleByQuoteId(quote.id));
   } catch {
-    alreadySold = false;
+    throw new QuotePaymentError("No se pudo verificar si la cotización ya fue pagada. Intenta nuevamente.", 503);
   }
 
   const blocked = getQuotePaymentBlockReason(quote, alreadySold);
@@ -58,7 +58,12 @@ export async function startQuoteOnlinePayment(token: string, method: QuoteOnline
   }
 
   try {
-    const checkout = { ...buildQuoteCheckoutOrder(quote), quoteId: quote.id };
+    const checkout = {
+      ...buildQuoteCheckoutOrder(quote),
+      quoteId: quote.id,
+      quoteLinkVersion: quote.publicLinkVersion ?? 0,
+      quoteUpdatedAt: quote.updatedAt,
+    };
 
     if (method === "webpay") {
       const result = await startWebpayCheckout(checkout);

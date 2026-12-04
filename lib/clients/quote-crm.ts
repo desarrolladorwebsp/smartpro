@@ -8,7 +8,7 @@ import type { ClientCrmStage } from "./types";
 
 export type CrmQuoteIndicator = "ACCEPTED" | "CURRENT" | "EXPIRED" | "REJECTED";
 
-type QuoteOwner = { clientId: string; businessId: string | null };
+type QuoteOwner = { clientId: string | null; businessId: string | null };
 type CrmQuote = QuoteOwner & { status: QuoteStatus; validUntil: Date | null };
 type QuoteSummary = { indicator?: CrmQuoteIndicator; hasRejected: boolean; hasOtherFinalized: boolean };
 
@@ -28,6 +28,7 @@ export function summarizeCrmQuotes(quotes: CrmQuote[], now = new Date()) {
   for (const quote of quotes) {
     if (quote.status === "DRAFT") continue;
     const key = commercialClientId(quote.clientId, quote.businessId);
+    if (!key) continue;
     const summary = summaries.get(key) ?? { hasRejected: false, hasOtherFinalized: false };
     let indicator: CrmQuoteIndicator;
     if (quote.status === "REJECTED") {
@@ -71,14 +72,16 @@ export async function moveCrmStageForQuote(
   nextStage: ClientCrmStage,
   reason: { actorEmail: string; note: string },
 ) {
+  const ownerId = businessId ?? clientId;
+  if (!ownerId) return false;
   const eligible = {
     deletedAt: null,
     ...(fromStages ? { crmArchiveState: null, crmStage: { in: fromStages } } : {}),
   };
   const select = { crmStage: true, crmArchiveState: true, crmReactivateOn: true } as const;
   const account = businessId
-    ? await tx.business.findFirst({ where: { id: businessId, ...eligible }, select })
-    : await tx.client.findFirst({ where: { id: clientId, businessId: null, ...eligible }, select });
+    ? await tx.business.findFirst({ where: { id: ownerId, ...eligible }, select })
+    : await tx.client.findFirst({ where: { id: ownerId, businessId: null, ...eligible }, select });
   if (!account) return false;
 
   const fromState = account.crmArchiveState ?? account.crmStage;
@@ -95,12 +98,12 @@ export async function moveCrmStageForQuote(
     ...(account.crmArchiveState ? { crmArchiveState: null, crmReactivateOn: null } : {}),
   };
   const { count } = businessId
-    ? await tx.business.updateMany({ where: { id: businessId, ...conditions }, data: { ...data, crmPosition: null } })
-    : await tx.client.updateMany({ where: { id: clientId, businessId: null, ...conditions }, data });
+    ? await tx.business.updateMany({ where: { id: ownerId, ...conditions }, data: { ...data, crmPosition: null } })
+    : await tx.client.updateMany({ where: { id: ownerId, businessId: null, ...conditions }, data });
   if (!count) return false;
 
   await recordCrmChange(tx, {
-    ...(businessId ? { accountId: businessId } : { clientId }),
+    ...(businessId ? { accountId: ownerId } : { clientId: ownerId }),
     event: account.crmArchiveState ? "REACTIVATION" : "STAGE",
     fromState,
     toState: nextStage,

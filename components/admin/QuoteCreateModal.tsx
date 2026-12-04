@@ -67,11 +67,15 @@ type CustomDraft = {
   items: string[];
 };
 
+export type QuoteRecipientAccount = Pick<CommercialClient, "id" | "kind" | "name" | "rut" | "href"> & {
+  contacts: Pick<ClientRecord, "id" | "contactFirstName" | "contactLastName" | "email">[];
+};
+
 type QuoteCreateModalProps = {
   open: boolean;
   onClose: () => void;
   client?: ClientRecord | null;
-  accounts?: CommercialClient[];
+  accounts?: QuoteRecipientAccount[];
   initialAccountId?: string;
   quote?: QuoteRecord | null;
   fromClientBoard?: boolean;
@@ -86,6 +90,15 @@ function defaultValidUntil(): string {
 
 function emptyCustomDraft(): CustomDraft {
   return { id: null, name: "", price: "", items: [""] };
+}
+
+function downloadQuotePDF(quote: QuoteRecord) {
+  const link = document.createElement("a");
+  link.href = `/api/quotes/${encodeURIComponent(quote.id)}/pdf`;
+  link.download = `${quote.number}.pdf`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
 }
 
 function toDateInputValue(value: string | null): string {
@@ -145,21 +158,34 @@ function QuoteCreateForm({ onClose, client, accounts = [], initialAccountId, quo
   const [agencyId, setAgencyId] = useState(quote?.agencyId ?? "smartpro");
   const [isLoadingCatalog, setIsLoadingCatalog] = useState(true);
   const [catalogError, setCatalogError] = useState("");
-  const accountOptions = !accounts.length && client ? [{
+  const accountOptions: QuoteRecipientAccount[] = !accounts.length && client ? [{
     id: commercialClientId(client.id, client.businessId),
-    kind: client.businessId ? "business" as const : "person" as const,
+    kind: client.businessId ? "business" : "person",
     name: client.businessName || personName(client),
     rut: client.businessId ? "" : client.rut,
     href: "",
-    crmStage: client.crmStage ?? "NEW" as const,
-    status: client.status,
     contacts: [client],
   }] : accounts;
-  const [accountId, setAccountId] = useState(initialAccountId ?? (client ? commercialClientId(client.id, client.businessId) : ""));
+  const previousAccountId = quote ? commercialClientId(quote.clientId, quote.businessId) ?? "" : "";
+  const previousClientId = quote?.clientId ?? "";
+  const [accountId, setAccountId] = useState(quote
+    ? previousAccountId
+    : initialAccountId ?? (client ? commercialClientId(client.id, client.businessId) : ""));
   const selectedAccount = accountOptions.find((entry) => entry.id === accountId);
   const contacts = selectedAccount?.contacts ?? [];
-  const [clientId, setClientId] = useState(() => quote?.clientId ?? client?.id ?? (contacts.length === 1 ? contacts[0].id : ""));
+  const [clientId, setClientId] = useState(() =>
+    quote?.clientId ?? client?.id ?? (contacts.length === 1 ? contacts[0].id : ""));
   const selectedContact = contacts.find((entry) => entry.id === clientId);
+  const recipientChanged = accountId !== previousAccountId || clientId !== previousClientId;
+  const recipientOptions = quote && accountId && !selectedAccount
+    ? [...accountOptions, { id: accountId, name: quote.clientCompany || quote.clientName || "Cliente anterior", rut: "" }]
+    : accountOptions;
+  const contactOptions = contacts.map((entry) => ({ id: entry.id, name: personName(entry), email: entry.email }));
+  if (quote && clientId && !selectedContact) {
+    contactOptions.push({ id: clientId, name: quote.clientName || "Contacto anterior", email: quote.clientEmail });
+  }
+  const contactRequired = selectedAccount?.kind === "business" && contacts.length > 1;
+  const contactLocked = accountId.startsWith("person:") || (contacts.length === 1 && contactOptions.length === 1);
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<SelectedEntry[]>([]);
   const [customDraft, setCustomDraft] = useState<CustomDraft | null>(null);
@@ -419,8 +445,8 @@ function QuoteCreateForm({ onClose, client, accounts = [], initialAccountId, quo
   }
 
   function canSubmit(): boolean {
-    if (!quote && (!accountId || !selectedContact)) {
-      setSubmitError(accountId ? "Selecciona un contacto." : "Selecciona un cliente.");
+    if (contactRequired && !clientId) {
+      setSubmitError("Selecciona el contacto de la empresa.");
       return false;
     }
     if (customDraft && customDraftIsDirty(customDraft)) {
@@ -465,7 +491,7 @@ function QuoteCreateForm({ onClose, client, accounts = [], initialAccountId, quo
   }
 
   async function save(status: "DRAFT" | "CREATED", intent: "save" | "send" = "save") {
-    if (isSavingRef.current) return;
+    if (isSavingRef.current || (intent === "send" && !selectedContact?.email.trim())) return;
     if (!canSubmit()) return;
 
     isSavingRef.current = true;
@@ -474,8 +500,8 @@ function QuoteCreateForm({ onClose, client, accounts = [], initialAccountId, quo
     setSubmitError("");
 
     const payload = {
-      clientId,
-      ...(quote ? {} : { agencyId, accountId }),
+      ...(!quote || recipientChanged ? { clientId: clientId || null, accountId: accountId || null } : {}),
+      ...(!quote ? { agencyId } : {}),
       ...(fromClientBoard ? { origin: "clients-board" } : {}),
       status,
       notes,
@@ -510,6 +536,7 @@ function QuoteCreateForm({ onClose, client, accounts = [], initialAccountId, quo
         return;
       }
 
+      downloadQuotePDF(data.quote);
       onClose();
       onCreated?.(data.quote, intent);
     } catch {
@@ -536,8 +563,8 @@ function QuoteCreateForm({ onClose, client, accounts = [], initialAccountId, quo
             </h2>
             <p className="mt-1 text-sm text-muted">
               {quote
-                ? [quote.clientCompany, quote.clientName].filter(Boolean).join(" · ")
-                : "Selecciona el cliente, el contacto y los servicios."}
+                ? "Revisa los servicios y el destinatario."
+                : "Agrega los servicios y, si ya los tienes, los datos del destinatario."}
             </p>
           </div>
           <button
@@ -558,12 +585,6 @@ function QuoteCreateForm({ onClose, client, accounts = [], initialAccountId, quo
                 <div className="rounded-2xl border border-border bg-slate-50 px-4 py-3 text-sm">
                   <span className="text-muted">Agencia emisora: </span><strong>{quote.agency.brandName}</strong>
                   <span className="ml-2 text-xs text-muted">(identidad guardada al crear)</span>
-                  <dl className="mt-3 grid gap-2 border-t border-border pt-3 sm:grid-cols-2">
-                    <div><dt className="text-muted">Cliente</dt><dd className="font-semibold">{quote.clientCompany || quote.clientName || "—"}</dd></div>
-                    <div><dt className="text-muted">Contacto</dt><dd className="break-words font-semibold">{quote.clientName || "—"}</dd>
-                      {quote.clientEmail && <dd className="break-words text-muted">{quote.clientEmail}</dd>}
-                    </div>
-                  </dl>
                 </div>
               ) : (
                 <label className="block">
@@ -574,18 +595,18 @@ function QuoteCreateForm({ onClose, client, accounts = [], initialAccountId, quo
                   </select>
                 </label>
               )}
-              {!quote && <CommercialRecipientFields
-                accounts={accountOptions} accountId={accountId}
+              <CommercialRecipientFields
+                accounts={recipientOptions} accountId={accountId}
                 onAccountChange={(id) => {
                   const nextContacts = accountOptions.find((entry) => entry.id === id)?.contacts ?? [];
                   setAccountId(id);
                   setClientId(nextContacts.length === 1 ? nextContacts[0].id : "");
                   setSubmitError("");
                 }}
-                contacts={contacts.map((entry) => ({ id: entry.id, name: personName(entry), email: entry.email }))}
+                contacts={contactOptions}
                 contactId={clientId} onContactChange={(id) => { setClientId(id); setSubmitError(""); }}
-                disabled={Boolean(isSaving)}
-              />}
+                disabled={Boolean(isSaving)} optional contactLocked={contactLocked} contactRequired={contactRequired}
+              />
 
               <button
                 type="button"
@@ -1017,11 +1038,7 @@ function QuoteCreateForm({ onClose, client, accounts = [], initialAccountId, quo
         <div className="shrink-0 space-y-3 border-t border-border px-5 py-4 sm:px-6">
           {submitError ? <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{submitError}</p> : null}
           <p className="text-xs leading-5 text-muted">
-            {quote
-              ? "Los cambios se guardan en SmartPro. El correo al cliente solo se envía si confirmas Enviar cotización."
-              : fromClientBoard
-                ? "Puedes guardar la cotización o confirmar el envío por correo."
-                : "Crear o guardar no envía el correo. El envío se hace después, desde el detalle, con confirmación."}
+            El PDF se descarga al guardar. El envío por correo requiere un contacto con correo y tu confirmación.
           </p>
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
             <button type="button" onClick={onClose} disabled={Boolean(isSaving)} className="min-h-11 rounded-full border border-border px-4 text-sm font-semibold disabled:opacity-50">
@@ -1051,7 +1068,7 @@ function QuoteCreateForm({ onClose, client, accounts = [], initialAccountId, quo
       <ConfirmActionModal
         open={pendingSaveStatus !== null}
         title="Confirmar cambios"
-        description={`Al guardar, ${quote?.number ?? "esta cotización"} dejará de figurar como enviada. El cliente no recibirá el PDF actualizado hasta que confirmes Enviar cotización.`}
+        description={`Al guardar, ${quote?.number ?? "esta cotización"} volverá al estado Creada. ${recipientChanged ? "El enlace anterior se desactivará. " : ""}Puedes enviar el PDF actualizado desde el detalle.`}
         confirmLabel="Guardar cambios"
         busyLabel="Guardando..."
         isBusy={Boolean(isSaving)}

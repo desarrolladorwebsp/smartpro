@@ -5,10 +5,15 @@ import { DashboardDataError } from "@/components/admin/DashboardDataError";
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import { QuoteDetailPageSkeleton } from "@/components/admin/dashboard-skeletons";
 import { QuoteCommercialTerms } from "@/components/admin/QuoteCommercialTerms";
+import type { QuoteRecipientAccount } from "@/components/admin/QuoteCreateModal";
 import { QuoteMoneySummary } from "@/components/quotes/QuoteMoneySummary";
 import { QuoteDetailActions } from "@/components/admin/QuoteDetailActions";
 import { requireAdminSession } from "@/lib/auth";
+import { listBusinesses } from "@/lib/clients/business-repository";
+import { listCommercialClients } from "@/lib/clients/commercial-clients";
+import { listClients } from "@/lib/clients/repository";
 import { formatCurrency } from "@/lib/orders/service";
+import { hasQuotePaymentRecipient } from "@/lib/quotes/checkout";
 import { getQuoteById } from "@/lib/quotes/repository";
 import { getQuoteStatusLabel, type QuoteRecord, type QuoteStatus } from "@/lib/quotes/types";
 
@@ -53,11 +58,17 @@ async function QuoteDetailContent({ params, searchParams }: QuoteDetailPageProps
   const { editar, enviar, origen } = await searchParams;
   const fromClientBoard = origen === "clientes";
   let quote: QuoteRecord | null = null;
+  let accounts: QuoteRecipientAccount[] = [];
   let loadError = false;
 
   try {
     const { id } = await params;
-    quote = await getQuoteById(id);
+    const [record, clients, businesses] = await Promise.all([getQuoteById(id), listClients(), listBusinesses()]);
+    quote = record;
+    accounts = listCommercialClients(clients, businesses).map(({ id, kind, name, rut, href, contacts }) => ({
+      id, kind, name, rut, href,
+      contacts: contacts.map(({ id, contactFirstName, contactLastName, email }) => ({ id, contactFirstName, contactLastName, email })),
+    }));
   } catch (error) {
     console.error("[smartpro:dashboard:cotizaciones:detalle] Error de conexión a la base de datos", error);
     loadError = true;
@@ -115,7 +126,7 @@ async function QuoteDetailContent({ params, searchParams }: QuoteDetailPageProps
             {quote.proposal?.showExpiration !== false && <InfoBlock label="Vencimiento" value={formatDate(quote.validUntil)} />}
             {quote.proposal?.showDelivery !== false && <InfoBlock label="Plazo de entrega" value={`${quote.deliveryBusinessDays} días hábiles`} />}
             {quote.proposal?.showDeposit !== false && <InfoBlock label="Pago inicial" value={`${quote.initialPaymentPercent}%`} />}
-            <InfoBlock label="Cliente" value={quote.clientCompany || quote.clientName} />
+            <InfoBlock label="Cliente" value={quote.clientCompany || quote.clientName || "Sin cliente asignado"} />
             <InfoBlock label="Agencia emisora" value={quote.agency.brandName} />
             <InfoBlock label="Contacto" value={quote.clientName || "—"} />
             <InfoBlock label="Correo" value={quote.clientEmail || "—"} />
@@ -167,7 +178,7 @@ async function QuoteDetailContent({ params, searchParams }: QuoteDetailPageProps
           </div>
         </section>
 
-        <QuoteDetailActions key={quote.id} quote={quote} initialEditOpen={editar === "1"}
+        <QuoteDetailActions key={quote.id} quote={quote} accounts={accounts} paymentRecipientReady={hasQuotePaymentRecipient(quote)} initialEditOpen={editar === "1"}
           fromClientBoard={fromClientBoard} initialSendOpen={fromClientBoard && enviar === "1" && editar !== "1"} />
       </div>
     </div>

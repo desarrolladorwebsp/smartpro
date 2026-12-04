@@ -13,7 +13,7 @@ export function QuoteCommercialTerms({ quote }: QuoteCommercialTermsProps) {
     deliveryBusinessDays: quote.deliveryBusinessDays,
     initialPaymentPercent: quote.initialPaymentPercent,
     proposal: quote.proposal,
-    validUntilLabel: formatQuoteDateLabel(quote.validUntil),
+    validUntilLabel: quote.validUntil ? formatQuoteDateLabel(quote.validUntil) : null,
   });
 
   return (

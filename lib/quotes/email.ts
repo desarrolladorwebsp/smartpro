@@ -3,6 +3,7 @@ import { sendEmail } from "../email/resend";
 import { renderCorporateEmail } from "../email/template";
 import { formatCurrency } from "../orders/service";
 import { buildQuotePaymentUrls } from "./access";
+import { hasQuotePaymentRecipient } from "./checkout";
 import { buildQuotePdf } from "./pdf";
 import { PAYMENT_SETUP_NOTICE, paymentScheduleText, proposalHasRenewal } from "./proposal";
 import { formatQuoteDiscountLabel } from "./pricing";
@@ -23,8 +24,8 @@ function formatDate(value: string | null): string {
 
 export function buildQuoteEmail(quote: QuoteRecord, appUrl = getAppUrl()) {
   const greetingName = quote.clientName || quote.clientCompany || "equipo";
-  const accessUrls = buildQuotePaymentUrls(quote.id, appUrl);
-  const paymentUrls = quote.agencyId === SMARTPRO_AGENCY_ID && !quote.proposal ? accessUrls : null;
+  const accessUrls = buildQuotePaymentUrls(quote, appUrl);
+  const paymentUrls = quote.agencyId === SMARTPRO_AGENCY_ID && !quote.proposal && hasQuotePaymentRecipient(quote) ? accessUrls : null;
   const proposal = quote.proposal;
   const totalLabel = proposalHasRenewal(proposal) ? "Base cotizada" : "Total de la cotización";
   const viewUrl = accessUrls?.viewUrl ?? appUrl.replace(/\/$/, "");

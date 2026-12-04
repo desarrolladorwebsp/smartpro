@@ -658,14 +658,15 @@ model Quote {
   id             String      @id @default(cuid())
   number         String      @unique
   status         QuoteStatus @default(DRAFT)
-  clientId       String
+  clientId       String?
   businessRecipient Json?
   businessId     String?
   business       Business? @relation(fields: [businessId], references: [id], onDelete: Restrict)
   contactSnapshot Json?
   contactId      String?
   contact        Contact? @relation(fields: [contactId], references: [id], onDelete: SetNull)
-  client         Client      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client         Client?     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  publicLinkVersion Int @default(0)
   agencyId       String      @default("smartpro") @db.VarChar(64)
   agencySnapshot Json?
   proposal       Json?

@@ -16,7 +16,7 @@ function toInclusiveUnitPrice(item: CartItemDraft) {
   return Math.round(item.unitPrice * (1 + (item.taxRate ?? TAX_RATE)));
 }
 
-export function buildPreferenceItems(order: Pick<CustomerOrder, "id" | "items" | "total">) {
+export function buildPreferenceItems(order: Pick<CustomerOrder, "id" | "items" | "total" | "quoteId">) {
   const expectedTotal = Math.round(order.total);
   const items = order.items.map((item) => ({
     id: item.id,
@@ -29,6 +29,17 @@ export function buildPreferenceItems(order: Pick<CustomerOrder, "id" | "items" |
 
   const currentTotal = items.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
   const delta = expectedTotal - currentTotal;
+
+  if (order.quoteId && (delta !== 0 || items.some((item) => item.unit_price < 1))) {
+    return [{
+      id: order.quoteId,
+      title: items.length === 1 ? items[0].title : "Pago de cotización SmartPro",
+      quantity: 1,
+      currency_id: "CLP",
+      category_id: "services",
+      unit_price: expectedTotal,
+    }];
+  }
 
   if (delta !== 0 && items.length > 0) {
     const last = items[items.length - 1];

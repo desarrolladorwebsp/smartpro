@@ -73,6 +73,8 @@ async function SalesPageContent({ searchParams }: SalesPageProps) {
   if (requestedQuoteId) {
     if (requestedQuote?.status !== "ACCEPTED") {
       quoteError = "Selecciona una cotización aceptada para cerrar la venta.";
+    } else if (!requestedQuote.clientId) {
+      quoteError = "Asocia un contacto a la cotización antes de cerrar la venta.";
     } else {
       const accountId = commercialClientId(requestedQuote.clientId, requestedQuote.businessId);
       const account = accounts.find((entry) => entry.id === accountId);

@@ -10,6 +10,7 @@ import { ensureAgencySchema } from "../agencies/schema";
 import { getSmartProFallback, parseAgencyIdentity, SMARTPRO_AGENCY_ID } from "../agencies/types";
 import { getClientById } from "../clients/repository";
 import { notifyPaymentReceived, notifySaleRegistered } from "../notifications/events";
+import { lockQuoteForPayment } from "../orders/quote-payment-lock";
 import { getQuoteById, listQuotes } from "../quotes/repository";
 import { assertQuoteConvertible, getQuoteSaleConversionCheck } from "./conversion";
 import { nextSaleNumber } from "./numbering";
@@ -662,9 +663,9 @@ export async function getSaleByOrderId(orderId: string): Promise<SaleRecord | nu
 
 export async function listQuotesForSaleConversion(key: string): Promise<QuoteForSaleConversion[]> {
   const account = parseCommercialClientId(key);
-  const quotes = await listQuotes(account?.kind === "business"
+  const quotes = (await listQuotes(account?.kind === "business"
     ? { businessId: account.id }
-    : { clientId: account?.id ?? key, individualOnly: account?.kind === "person" });
+    : { clientId: account?.id ?? key, individualOnly: account?.kind === "person" })).filter(({ clientId }) => clientId !== null);
   const converted = await getPrisma().sale.findMany({
     where: { quoteId: { in: quotes.map((quote) => quote.id) } },
     select: { quoteId: true },
@@ -699,6 +700,9 @@ export async function convertQuoteToSale(input: {
   const quote = await getQuoteById(input.quoteId);
   if (!quote) {
     throw new Error("La cotización no existe.");
+  }
+  if (!quote.clientId) {
+    throw new Error("Vincula un cliente y un contacto antes de registrar la venta.");
   }
 
   if (input.accountId !== undefined && !recordBelongsToClient(quote, input.accountId)) {
@@ -737,26 +741,34 @@ export async function convertQuoteToSale(input: {
   const db = getPrisma();
 
   try {
-    const created = await db.sale.create({
-      data: {
-        number,
-        status: "REGISTERED",
-        source,
-        clientId: client.id,
-        contactId: quote.contactId ?? undefined,
-        businessRecipient: quote.businessRecipient ?? undefined,
-        businessId: quote.businessId,
-        contactSnapshot: quote.contactSnapshot ?? undefined,
-        agencyId: quote.agencyId,
-        agencySnapshot: quote.agency,
-        quoteId: quote.id,
-        executiveId,
-        createdByEmail,
-        observation,
-        paymentMethod,
-        ...saleAmounts,
-      },
-      include: saleInclude,
+    const created = await db.$transaction(async (tx) => {
+      const locked = await lockQuoteForPayment(tx, quote.id);
+      if (!locked || locked.publicLinkVersion !== (quote.publicLinkVersion ?? 0)
+        || locked.updatedAt.getTime() !== new Date(quote.updatedAt).getTime()) {
+        throw new Error("La cotización cambió. Vuelve a cargarla antes de registrar la venta.");
+      }
+
+      return tx.sale.create({
+        data: {
+          number,
+          status: "REGISTERED",
+          source,
+          clientId: client.id,
+          contactId: quote.contactId ?? undefined,
+          businessRecipient: quote.businessRecipient ?? undefined,
+          businessId: quote.businessId,
+          contactSnapshot: quote.contactSnapshot ?? undefined,
+          agencyId: quote.agencyId,
+          agencySnapshot: quote.agency,
+          quoteId: quote.id,
+          executiveId,
+          createdByEmail,
+          observation,
+          paymentMethod,
+          ...saleAmounts,
+        },
+        include: saleInclude,
+      });
     });
 
     if (paidAmount < 1) {

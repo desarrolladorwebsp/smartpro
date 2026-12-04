@@ -6,7 +6,7 @@ import { parseCommercialClientId } from "@/lib/clients/commercial-clients";
 import { parseQuoteItemInputs } from "@/lib/quotes/custom-item";
 import { parseQuoteDiscount } from "@/lib/quotes/pricing";
 import { createQuoteRecord, listQuotes, listQuotesForDecision } from "@/lib/quotes/repository";
-import { isQuoteStatus, type QuoteStatus } from "@/lib/quotes/types";
+import { isQuoteStatus, parseQuoteRecipientInput, type QuoteStatus } from "@/lib/quotes/types";
 
 export async function GET(request: Request) {
   try {
@@ -66,8 +66,7 @@ export async function POST(request: Request) {
     };
 
     const quote = await createQuoteRecord({
-      clientId: String(body.clientId ?? ""),
-      accountId: typeof body.accountId === "string" ? body.accountId : undefined,
+      ...parseQuoteRecipientInput(body),
       agencyId: typeof body.agencyId === "string" ? body.agencyId : "smartpro",
       items: parseQuoteItemInputs(body.items),
       proposal: body.proposal,

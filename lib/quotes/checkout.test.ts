@@ -2,7 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { CheckoutValidationError } from "../orders/checkout";
-import { buildQuoteCheckoutOrder, getQuotePaymentBlockReason } from "./checkout";
+import { buildOrderItems } from "../orders/service";
+import { buildPreferenceItems } from "../mercadopago/preference";
+import {
+  buildQuoteCheckoutOrder,
+  getQuotePaymentBlockReason,
+  hasQuotePaymentRecipient,
+  QUOTE_PAYMENT_REQUIRES_CONTACT,
+} from "./checkout";
 import type { QuoteRecord } from "./types";
 import { DEFAULT_AGENCIES } from "../agencies/types";
 
@@ -110,6 +117,23 @@ test("buildQuoteCheckoutOrder aplica el descuento al validar y cobrar el total",
 
   assert.equal(checkout.total, 107100);
   assert.equal(checkout.subtotal, 90000);
+  assert.equal(buildOrderItems(checkout.items)[0]?.total, 107100);
+  assert.equal(buildPreferenceItems({ id: "order-1", quoteId: "quote-1", ...checkout })[0]?.unit_price, 107100);
+});
+
+test("Mercado Pago representa exactamente el monto cotizado cuando debe redondear ítems con cantidad mayor que uno", () => {
+  const checkout = buildQuoteCheckoutOrder(makeQuote({
+    initialPaymentPercent: 100,
+    subtotal: 9,
+    tax: 1.71,
+    total: 10.71,
+    items: [{ ...makeQuote().items[0], quantity: 3, unitPrice: 3, subtotal: 9, tax: 1.71, total: 10.71 }],
+  }));
+
+  const items = buildPreferenceItems({ id: "order-1", quoteId: "quote-1", ...checkout });
+  assert.equal(items.length, 1);
+  assert.equal(items[0]?.quantity, 1);
+  assert.equal(items[0]?.unit_price, 11);
 });
 
 test("buildQuoteCheckoutOrder rechaza si el total no coincide con los ítems", () => {
@@ -128,4 +152,21 @@ test("getQuotePaymentBlockReason cubre vencida, borrador, rechazada y vendida", 
     getQuotePaymentBlockReason(makeQuote({ validUntil: "2020-01-01T00:00:00.000Z" })) ?? "",
     /venció/,
   );
+});
+
+test("solo permite pagar cotizaciones asociadas a un cliente con datos de contacto válidos", () => {
+  const unassigned = makeQuote({ clientId: null });
+  const companyWithoutContact = makeQuote({ clientId: null, businessId: "business-1" });
+  const incompleteContact = makeQuote({ clientPhone: "" });
+
+  for (const quote of [unassigned, companyWithoutContact, incompleteContact]) {
+    assert.equal(hasQuotePaymentRecipient(quote), false);
+    assert.equal(getQuotePaymentBlockReason(quote), QUOTE_PAYMENT_REQUIRES_CONTACT);
+    assert.throws(() => buildQuoteCheckoutOrder(quote), {
+      name: "CheckoutValidationError",
+      message: QUOTE_PAYMENT_REQUIRES_CONTACT,
+    });
+  }
+
+  assert.equal(hasQuotePaymentRecipient(makeQuote()), true);
 });

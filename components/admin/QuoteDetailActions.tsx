@@ -5,7 +5,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 import { ConfirmActionModal } from "@/components/admin/ConfirmActionModal";
-import { QuoteCreateModal } from "@/components/admin/QuoteCreateModal";
+import { QuoteCreateModal, type QuoteRecipientAccount } from "@/components/admin/QuoteCreateModal";
+import { commercialClientId } from "@/lib/clients/commercial-clients";
 import { formatCurrency } from "@/lib/orders/service";
 import { canEditQuote, canSendQuote, canSetQuoteStatusManually, canTransitionQuoteStatus } from "@/lib/quotes/status";
 import {
@@ -17,12 +18,14 @@ import {
 
 type QuoteDetailActionsProps = {
   quote: QuoteRecord;
+  accounts: QuoteRecipientAccount[];
+  paymentRecipientReady: boolean;
   initialEditOpen: boolean;
   fromClientBoard: boolean;
   initialSendOpen: boolean;
 };
 
-export function QuoteDetailActions({ quote, initialEditOpen, fromClientBoard, initialSendOpen }: QuoteDetailActionsProps) {
+export function QuoteDetailActions({ quote, accounts, paymentRecipientReady, initialEditOpen, fromClientBoard, initialSendOpen }: QuoteDetailActionsProps) {
   const router = useRouter();
   const [localUpdate, setLocalUpdate] = useState<{ source: QuoteRecord; value: QuoteRecord } | null>(null);
   const current = localUpdate?.source === quote ? localUpdate.value : quote;
@@ -31,14 +34,22 @@ export function QuoteDetailActions({ quote, initialEditOpen, fromClientBoard, in
   const [isSending, setIsSending] = useState(false);
   const [isUpdating, setIsUpdating] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(initialEditOpen && canEditQuote(quote.status));
-  const [isSendConfirmOpen, setIsSendConfirmOpen] = useState(initialSendOpen && Boolean(quote.clientEmail) && canSendQuote(quote.status));
+  const [isSendConfirmOpen, setIsSendConfirmOpen] = useState(initialSendOpen && Boolean(quote.clientId && quote.clientEmail.trim()) && canSendQuote(quote.status));
+  const hasEmailRecipient = Boolean(current.clientId && current.clientEmail.trim());
+  const canSend = hasEmailRecipient && canSendQuote(current.status);
+  const sendConfirmOpen = isSendConfirmOpen && canSend;
+  const accountKey = commercialClientId(current.clientId, current.businessId);
+  const account = accounts.find(({ id }) => id === accountKey);
+  const contactHref = current.clientId && accounts.some(({ contacts }) => contacts.some(({ id }) => id === current.clientId))
+    ? `/dashboard/clientes/${encodeURIComponent(current.clientId)}` : null;
+  const clientHref = account?.href || contactHref;
 
   function setCurrent(value: QuoteRecord) {
     setLocalUpdate({ source: quote, value });
   }
 
   async function sendQuote() {
-    if (isSending) return;
+    if (isSending || !canSend) return;
     setIsSending(true);
     setError("");
     setMessage("");
@@ -69,6 +80,10 @@ export function QuoteDetailActions({ quote, initialEditOpen, fromClientBoard, in
 
   async function changeStatus(status: QuoteStatus) {
     if (isUpdating || status === current.status) return;
+    if (status === "ACCEPTED" && !current.clientId) {
+      setError("Asigna un contacto antes de aceptar la cotización.");
+      return;
+    }
     if (!canSetQuoteStatusManually(status)) {
       setError("La cotización solo se marca como enviada al confirmar el envío por correo.");
       return;
@@ -101,16 +116,16 @@ export function QuoteDetailActions({ quote, initialEditOpen, fromClientBoard, in
     }
   }
 
-  const sendDisabled = isSending || !current.clientEmail || !canSendQuote(current.status);
+  const sendDisabled = isSending || !canSend;
   const sendLabel = isSending
     ? "Enviando..."
     : !canSendQuote(current.status)
       ? "No se puede enviar"
-      : current.clientEmail
+      : hasEmailRecipient
         ? current.status === "SENT"
           ? "Reenviar cotización"
           : "Enviar cotización"
-        : "Cliente sin correo";
+        : current.clientId ? "Contacto sin correo" : "Sin contacto asignado";
 
   return (
     <aside className="space-y-4 rounded-[26px] border border-border bg-white p-5 shadow-[0_18px_46px_rgba(16,16,36,0.04)]">
@@ -120,7 +135,7 @@ export function QuoteDetailActions({ quote, initialEditOpen, fromClientBoard, in
       </div>
 
       {message ? <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700" role="status">{message}</p> : null}
-      {error && !isSendConfirmOpen ? <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</p> : null}
+      {error && !sendConfirmOpen ? <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</p> : null}
 
       <div className="rounded-[20px] border border-border bg-slate-50/80 p-4">
         <p className="text-xs text-muted">Total</p>
@@ -139,7 +154,8 @@ export function QuoteDetailActions({ quote, initialEditOpen, fromClientBoard, in
       ) : null}
 
       <a
-        href={`/api/quotes/${current.id}/pdf`}
+        href={`/api/quotes/${encodeURIComponent(current.id)}/pdf`}
+        download
         className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-border px-4 text-sm font-semibold text-foreground transition hover:border-primary/30 hover:text-primary"
       >
         Descargar PDF
@@ -153,9 +169,12 @@ export function QuoteDetailActions({ quote, initialEditOpen, fromClientBoard, in
       >
         {sendLabel}
       </button>
-      <p className="text-xs leading-5 text-muted">
-        El correo con el PDF solo se envía después de confirmar esta acción.
-      </p>
+      {canSendQuote(current.status) && <p className="text-xs leading-5 text-muted">
+        {hasEmailRecipient ? "Confirma el envío para mandar el PDF por correo." : "Asigna un contacto con correo para enviar la cotización."}
+      </p>}
+      {!paymentRecipientReady && canEditQuote(current.status) && <p className="text-xs leading-5 text-muted">
+        Para habilitar el pago en línea, asigna un contacto con nombre, correo y teléfono.
+      </p>}
 
       <label className="block">
         <span className="mb-1.5 block text-sm font-semibold text-foreground">Cambiar estado</span>
@@ -171,7 +190,7 @@ export function QuoteDetailActions({ quote, initialEditOpen, fromClientBoard, in
               value={status}
               disabled={
                 !canTransitionQuoteStatus(current.status, status) ||
-                (status !== current.status && !canSetQuoteStatusManually(status))
+                (status !== current.status && (!canSetQuoteStatusManually(status) || (status === "ACCEPTED" && !current.clientId)))
               }
             >
               {getQuoteStatusLabel(status)}
@@ -180,13 +199,14 @@ export function QuoteDetailActions({ quote, initialEditOpen, fromClientBoard, in
         </select>
       </label>
 
-      <Link href={`/dashboard/clientes/${current.clientId}`} className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-border px-4 text-sm font-semibold">
+      {clientHref && <Link href={clientHref} className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-border px-4 text-sm font-semibold">
         Ver cliente
-      </Link>
+      </Link>}
 
       <QuoteCreateModal
         open={isEditOpen && canEditQuote(current.status)}
         quote={current}
+        accounts={accounts}
         onClose={() => {
           setIsEditOpen(false);
           const url = new URL(window.location.href);
@@ -204,7 +224,7 @@ export function QuoteDetailActions({ quote, initialEditOpen, fromClientBoard, in
       />
 
       <ConfirmActionModal
-        open={isSendConfirmOpen}
+        open={sendConfirmOpen}
         title={current.status === "SENT" ? "Reenviar cotización" : "Enviar cotización"}
         description={`Se enviará ${current.number} a ${current.clientEmail || "el cliente"} con el PDF adjunto. Revisa que el contenido esté listo antes de confirmar.`}
         confirmLabel={current.status === "SENT" ? "Confirmar reenvío" : "Confirmar envío"}

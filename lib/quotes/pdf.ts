@@ -5,6 +5,7 @@ import PDFDocument from "pdfkit";
 
 import { formatCurrency, TAX_RATE } from "../orders/service";
 import { buildQuotePaymentUrls } from "./access";
+import { hasQuotePaymentRecipient } from "./checkout";
 import { formatQuoteDateLabel } from "./dates";
 import { PAYMENT_SETUP_NOTICE, proposalHasRenewal } from "./proposal";
 import { buildQuoteCommercialTerms } from "./terms";
@@ -79,7 +80,9 @@ export async function buildQuotePdf(quote: QuoteRecord): Promise<Buffer> {
   const done = collectPdf(doc);
   const contentWidth = PAGE.width - PAGE.margin * 2;
   const pageBottom = PAGE.height - FOOTER_HEIGHT - 18;
-  const paymentUrls = quote.agencyId === SMARTPRO_AGENCY_ID && !quote.proposal ? buildQuotePaymentUrls(quote.id) : null;
+  const onlinePaymentsSupported = quote.agencyId === SMARTPRO_AGENCY_ID && !quote.proposal;
+  const hasPaymentRecipient = hasQuotePaymentRecipient(quote);
+  const paymentUrls = onlinePaymentsSupported && hasPaymentRecipient ? buildQuotePaymentUrls(quote) : null;
   let y = PAGE.margin;
   const addContentPage = doc.addPage.bind(doc);
   let allowPageBreak = false;
@@ -142,7 +145,8 @@ export async function buildQuotePdf(quote: QuoteRecord): Promise<Buffer> {
     const label = title.toUpperCase();
     doc.font("Helvetica-Bold").fontSize(8);
     const height = doc.heightOfString(label, { width: contentWidth });
-    ensureSpace(height + 28);
+    // Keep the heading with at least the first line of the section.
+    ensureSpace(height + 45);
     y += 10;
     doc.fillColor(COLORS.violet).text(label, PAGE.margin, y, { width: contentWidth });
     y += Math.max(0, height - 9);
@@ -287,28 +291,35 @@ export async function buildQuotePdf(quote: QuoteRecord): Promise<Buffer> {
   const issuerBody = `${agency.brandName}\n${issuerLines.join("\n")}`;
   const clientTitle = quote.clientCompany || quote.clientName || "Cliente";
   const clientBody = `${clientTitle}\n${clientLines.join("\n")}`;
-  const cardInnerWidth = cardWidth - 24;
-  const issuerHeight = doc.heightOfString(issuerBody, { width: cardInnerWidth });
-  const clientHeight = doc.heightOfString(clientBody, { width: cardInnerWidth });
+  const hasRecipient = Boolean(quote.clientId || quote.businessId);
+  const issuerWidth = hasRecipient ? cardWidth : contentWidth;
+  const issuerInnerWidth = issuerWidth - 24;
+  const clientInnerWidth = cardWidth - 24;
+  const clientX = PAGE.margin + cardWidth + cardGap;
+  const issuerHeight = doc.heightOfString(issuerBody, { width: issuerInnerWidth });
+  const clientHeight = hasRecipient ? doc.heightOfString(clientBody, { width: clientInnerWidth }) : 0;
   const cardHeight = Math.max(issuerHeight, clientHeight) + 36;
 
   ensureSpace(cardHeight + 8);
-  doc.roundedRect(PAGE.margin, y, cardWidth, cardHeight, 10).fill(COLORS.surface);
-  doc.roundedRect(PAGE.margin + cardWidth + cardGap, y, cardWidth, cardHeight, 10).fill(COLORS.surface);
+  doc.roundedRect(PAGE.margin, y, issuerWidth, cardHeight, 10).fill(COLORS.surface);
   doc.fillColor(COLORS.violet).font("Helvetica-Bold").fontSize(7.5).text("EMITIDA POR", PAGE.margin + 12, y + 10);
-  doc.fillColor(COLORS.violet).text("CLIENTE", PAGE.margin + cardWidth + cardGap + 12, y + 10);
   doc.fillColor(COLORS.ink).font("Helvetica-Bold").fontSize(10).text(agency.brandName, PAGE.margin + 12, y + 24, {
-    width: cardInnerWidth,
+    width: issuerInnerWidth,
   });
-  doc
-    .font("Helvetica-Bold")
-    .text(clientTitle, PAGE.margin + cardWidth + cardGap + 12, y + 24, { width: cardInnerWidth });
   doc
     .fillColor(COLORS.muted)
     .font("Helvetica")
     .fontSize(8.5)
-    .text(issuerLines.join("\n"), PAGE.margin + 12, y + 40, { width: cardInnerWidth });
-  doc.text(clientLines.join("\n"), PAGE.margin + cardWidth + cardGap + 12, y + 40, { width: cardInnerWidth });
+    .text(issuerLines.join("\n"), PAGE.margin + 12, y + 40, { width: issuerInnerWidth });
+  if (hasRecipient) {
+    doc.roundedRect(clientX, y, cardWidth, cardHeight, 10).fill(COLORS.surface);
+    doc.fillColor(COLORS.violet).font("Helvetica-Bold").fontSize(7.5).text("CLIENTE", clientX + 12, y + 10);
+    doc.fillColor(COLORS.ink).fontSize(10).text(clientTitle, clientX + 12, y + 24, { width: clientInnerWidth });
+    if (clientLines.length) {
+      doc.fillColor(COLORS.muted).font("Helvetica").fontSize(8.5)
+        .text(clientLines.join("\n"), clientX + 12, y + 40, { width: clientInnerWidth });
+    }
+  }
   y += cardHeight + 18;
 
   const columns = [
@@ -417,6 +428,9 @@ export async function buildQuotePdf(quote: QuoteRecord): Promise<Buffer> {
   } else if (quote.proposal) {
     doc.fillColor(COLORS.navy).font("Helvetica-Bold").fontSize(11).text("Coordinación del pago", PAGE.margin + 16, y + 13, { width: contentWidth - 32 });
     doc.fillColor(COLORS.muted).font("Helvetica").fontSize(8.5).text(PAYMENT_SETUP_NOTICE, PAGE.margin + 16, y + 31, { width: contentWidth - 32 });
+  } else if (onlinePaymentsSupported && !hasPaymentRecipient) {
+    doc.fillColor(COLORS.navy).font("Helvetica-Bold").fontSize(11).text("Coordinación del pago", PAGE.margin + 16, y + 13, { width: contentWidth - 32 });
+    doc.fillColor(COLORS.muted).font("Helvetica").fontSize(8.5).text("Contacta a la agencia para coordinar el pago de esta cotización.", PAGE.margin + 16, y + 31, { width: contentWidth - 32 });
   } else {
     doc.fillColor(COLORS.navy).font("Helvetica-Bold").fontSize(11).text("Pago por transferencia bancaria", PAGE.margin + 16, y + 13, { width: contentWidth - 32 });
     doc.fillColor(COLORS.muted).font("Helvetica").fontSize(8.5).text(`Usa los datos bancarios de ${agency.brandName} incluidos en esta propuesta.`, PAGE.margin + 16, y + 31, { width: contentWidth - 32 });
@@ -433,7 +447,7 @@ export async function buildQuotePdf(quote: QuoteRecord): Promise<Buffer> {
     deliveryBusinessDays: quote.deliveryBusinessDays,
     initialPaymentPercent: quote.initialPaymentPercent,
     proposal: quote.proposal,
-    validUntilLabel: formatQuoteDateLabel(quote.validUntil),
+    validUntilLabel: quote.validUntil ? formatQuoteDateLabel(quote.validUntil) : null,
   });
 
   drawSectionTitle(terms.scopeTitle);

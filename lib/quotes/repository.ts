@@ -6,9 +6,11 @@ import { ensureAgencySchema } from "../agencies/schema";
 import { getSmartProFallback, parseAgencyIdentity, SMARTPRO_AGENCY_ID } from "../agencies/types";
 import { resolveCommercialRecipient } from "../clients/commercial-recipient";
 import { advanceCrmForQuote } from "../clients/quote-crm";
-import { commercialClientId, parseContactSnapshot, personName, type parseCommercialClientId } from "../clients/commercial-clients";
+import { commercialClientId, parseCommercialClientId, parseContactSnapshot, personName } from "../clients/commercial-clients";
 import { parseBusinessRecipient } from "../clients/business";
+import { visibleClientWhere } from "../clients/visibility";
 import { notifyQuoteCreated, notifyQuoteSent, notifyQuoteStatusChanged } from "../notifications/events";
+import { lockQuoteForPayment } from "../orders/quote-payment-lock";
 import { formatCurrency, TAX_RATE } from "../orders/service";
 import { getServicePlanById } from "../services/repository";
 import { QUOTE_DEFAULT_DELIVERY_DAYS, QUOTE_DEFAULT_INITIAL_PAYMENT_PERCENT, QUOTE_DEFAULT_VALIDITY_DAYS } from "./company";
@@ -25,6 +27,7 @@ import type {
   QuoteItemRecord,
   QuoteListFilters,
   QuoteRecord,
+  QuoteRecipientInput,
   QuoteStatus,
 } from "./types";
 import { isQuoteStatus } from "./types";
@@ -95,13 +98,14 @@ function toQuoteRecord(row: QuoteRow): QuoteRecord {
     businessId: row.businessId,
     contactId: row.contactId,
     contactSnapshot,
-    clientName: contactSnapshot?.name ?? `${row.client.contactFirstName} ${row.client.contactLastName}`.trim(),
+    clientName: contactSnapshot?.name ?? (row.client ? personName(row.client) : ""),
     businessRecipient,
-    clientCompany: businessRecipient?.name ?? (contactSnapshot ? contactSnapshot.legacyCompanyName ?? "" : row.client.companyName),
-    clientEmail: contactSnapshot?.email ?? row.client.email,
-    clientPhone: contactSnapshot?.phone ?? row.client.phone,
-    clientRut: businessRecipient?.rut ?? contactSnapshot?.rut ?? row.client.rut,
-    clientAddress: businessRecipient?.address ?? contactSnapshot?.address ?? formatClientAddress(row.client),
+    clientCompany: businessRecipient?.name ?? (contactSnapshot ? contactSnapshot.legacyCompanyName ?? "" : row.client?.companyName ?? ""),
+    clientEmail: contactSnapshot?.email ?? row.client?.email ?? "",
+    clientPhone: contactSnapshot?.phone ?? row.client?.phone ?? "",
+    clientRut: businessRecipient?.rut ?? contactSnapshot?.rut ?? row.client?.rut ?? "",
+    clientAddress: businessRecipient?.address ?? contactSnapshot?.address ?? (row.client ? formatClientAddress(row.client) : ""),
+    publicLinkVersion: row.publicLinkVersion,
     agencyId: row.agencyId || SMARTPRO_AGENCY_ID,
     agency: parseAgencyIdentity(row.agencySnapshot, getSmartProFallback()),
     createdByEmail: row.createdByEmail,
@@ -335,7 +339,8 @@ export async function listContactedClientsWithUnsentQuotes(): Promise<string[]> 
     select: { clientId: true, businessId: true },
     distinct: ["clientId", "businessId"],
   });
-  return [...new Set(quotes.map(({ clientId, businessId }) => commercialClientId(clientId, businessId)))];
+  const keys = quotes.map(({ clientId, businessId }) => commercialClientId(clientId, businessId));
+  return [...new Set(keys.filter((key) => key !== null))];
 }
 
 export async function listQuotesForDecision(client: QuoteDecisionClient) {
@@ -344,7 +349,7 @@ export async function listQuotesForDecision(client: QuoteDecisionClient) {
   const quotes = await db.quote.findMany({
     where: { OR: quoteDecisionFilters(client, true) },
     select: {
-      id: true, number: true, createdAt: true, validUntil: true, total: true, status: true,
+      id: true, clientId: true, number: true, createdAt: true, validUntil: true, total: true, status: true,
       items: { select: { planName: true }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }], take: 1 },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -382,9 +387,57 @@ function validateVisibleFields(
   if (proposal?.showDeposit) parseInitialPaymentPercent(input.initialPaymentPercent);
 }
 
-export async function createQuoteRecord(input: {
-  clientId: string;
-  accountId?: string;
+async function resolveQuoteRecipient({ clientId, accountId }: QuoteRecipientInput) {
+  const account = accountId ? parseCommercialClientId(accountId) : null;
+  if (accountId && !account) throw new Error("Selecciona un cliente válido.");
+
+  let contactId = clientId;
+  if (!contactId && account?.kind === "person") contactId = account.id;
+  if (!contactId && account?.kind === "business") {
+    const business = await getPrisma().business.findFirst({
+      where: { id: account.id, deletedAt: null },
+      select: {
+        id: true, name: true, rut: true, address: true,
+        clients: { where: { deletedAt: null }, select: { id: true }, take: 2 },
+      },
+    });
+    if (!business) throw new Error("El cliente no existe.");
+    if (business.clients.length > 1) throw new Error("Selecciona el contacto de la empresa.");
+    contactId = business.clients[0]?.id;
+    if (!contactId) {
+      return {
+        clientId: null,
+        contactId: null,
+        businessId: business.id,
+        businessRecipient: parseBusinessRecipient(business) ?? Prisma.DbNull,
+        contactSnapshot: Prisma.DbNull,
+      };
+    }
+  }
+
+  if (!contactId) {
+    return { clientId: null, contactId: null, businessId: null, businessRecipient: Prisma.DbNull, contactSnapshot: Prisma.DbNull };
+  }
+
+  const visible = await getPrisma().client.findFirst({
+    where: { id: contactId, ...visibleClientWhere },
+    select: { id: true },
+  });
+  if (!visible) throw new Error("El contacto no existe.");
+
+  const { client, business, contactSnapshot } = await resolveCommercialRecipient(contactId, accountId ?? undefined, {
+    allowIncompleteContact: true,
+  });
+  return {
+    clientId: client.id,
+    contactId: client.contactId ?? null,
+    businessId: business?.id ?? null,
+    businessRecipient: business ?? Prisma.DbNull,
+    contactSnapshot,
+  };
+}
+
+export async function createQuoteRecord(input: QuoteRecipientInput & {
   agencyId?: string;
   items: QuoteItemInput[];
   notes?: string;
@@ -400,7 +453,7 @@ export async function createQuoteRecord(input: {
   const prisma = getPrisma();
   await ensureQuoteSchema(prisma);
   const agency = await getAgencySnapshot(input.agencyId || SMARTPRO_AGENCY_ID);
-  const { client, business: businessRecipient, contactSnapshot } = await resolveCommercialRecipient(input.clientId, input.accountId);
+  const recipient = await resolveQuoteRecipient(input);
   const status = input.status ?? "CREATED";
   if (status !== "DRAFT" && status !== "CREATED") {
     throw new Error("La cotización solo puede guardarse como borrador o creada.");
@@ -451,11 +504,7 @@ export async function createQuoteRecord(input: {
           data: {
             number,
             status,
-            clientId: client.id,
-            contactId: client.contactId,
-            businessRecipient: businessRecipient ?? undefined,
-            businessId: businessRecipient?.id,
-            contactSnapshot,
+            ...recipient,
             agencyId: agency.id,
             agencySnapshot: agency,
             createdByEmail,
@@ -504,7 +553,7 @@ export async function createQuoteRecord(input: {
 
 export async function updateQuoteRecord(
   id: string,
-  input: {
+  input: QuoteRecipientInput & {
     items: QuoteItemInput[];
     notes?: string;
     proposal?: unknown;
@@ -525,13 +574,16 @@ export async function updateQuoteRecord(
     throw new Error("Esta cotización ya no se puede modificar.");
   }
 
-  const sale = await getPrisma().sale.findUnique({
-    where: { quoteId: existing.id },
-    select: { id: true },
-  });
-  if (sale) {
-    throw new Error("No se puede modificar una cotización convertida en venta.");
-  }
+  const recipient = input.clientId !== undefined || input.accountId !== undefined
+    ? await resolveQuoteRecipient(input)
+    : null;
+  const recipientChanged = recipient !== null && (
+    recipient.clientId !== existing.clientId
+    || recipient.businessId !== (existing.businessId ?? null)
+    || recipient.contactId !== (existing.contactId ?? null)
+  );
+  const accountChanged = recipientChanged && commercialClientId(recipient.clientId, recipient.businessId)
+    !== commercialClientId(existing.clientId, existing.businessId);
 
   if (existing.proposal && input.proposal === undefined) {
     throw new Error("Incluye la configuración de los pagos al editar esta cotización.");
@@ -572,7 +624,19 @@ export async function updateQuoteRecord(
   validateVisibleFields(input, proposal);
 
   const updated = await getPrisma().$transaction(async (tx) => {
-    const contact = existing.status === "DRAFT"
+    await lockQuoteForPayment(tx, id);
+    const sale = await tx.sale.findUnique({ where: { quoteId: existing.id }, select: { id: true } });
+    if (sale) throw new Error("No se puede modificar una cotización convertida en venta.");
+
+    if (recipientChanged) {
+      const order = await tx.order.findFirst({
+        where: { quoteId: id, paymentStatus: { in: ["pending", "paid"] } },
+        select: { id: true },
+      });
+      if (order) throw new Error("No se puede cambiar el destinatario de una cotización con un pago pendiente o confirmado.");
+    }
+
+    const contact = !recipientChanged && existing.status === "DRAFT" && existing.clientId
       ? await tx.client.findUnique({ where: { id: existing.clientId } })
       : null;
     const contactSnapshot = contact && contact.businessId === (existing.businessId ?? null) ? {
@@ -588,12 +652,15 @@ export async function updateQuoteRecord(
     await tx.quoteItem.deleteMany({ where: { quoteId: existing.id } });
 
     const quote = await tx.quote.update({
-      where: { id: existing.id, status: existing.status, updatedAt: new Date(existing.updatedAt) },
+      where: {
+        id: existing.id, status: existing.status, updatedAt: new Date(existing.updatedAt),
+        publicLinkVersion: existing.publicLinkVersion ?? 0,
+      },
       data: {
+        ...(recipientChanged ? { ...recipient, publicLinkVersion: { increment: 1 } } : { contactSnapshot }),
         status,
         notes,
         proposal,
-        contactSnapshot,
         validUntil,
         deliveryBusinessDays,
         initialPaymentPercent,
@@ -610,7 +677,7 @@ export async function updateQuoteRecord(
       },
       include: quoteInclude,
     });
-    if (existing.status === "DRAFT" && status === "CREATED" && !quote.crmAdvanceOnSendOnly) {
+    if ((existing.status === "DRAFT" || accountChanged) && status === "CREATED" && !quote.crmAdvanceOnSendOnly) {
       await advanceCrmForQuote(tx, quote, "FINALIZED", input.actorEmail ?? quote.createdByEmail);
     }
     return quote;
@@ -632,13 +699,19 @@ export async function updateQuoteStatus(id: string, status: QuoteStatus, actorEm
   }
 
   const nextStatus = parseQuoteStatus(status);
+  if (nextStatus === "ACCEPTED" && !existing.clientId) {
+    throw new Error("Vincula un cliente y un contacto antes de aceptar la cotización.");
+  }
   if (decisionClient && existing.status === nextStatus) return toQuoteRecord(existing);
   assertQuoteStatusTransition(existing.status, nextStatus);
 
   const decisionScope = decisionClient ? { OR: quoteDecisionFilters(decisionClient), updatedAt: existing.updatedAt } : undefined;
   const updated = await db.$transaction(async (tx) => {
     const quote = await tx.quote.update({
-      where: { id, status: existing.status, AND: decisionScope ? [decisionScope] : undefined },
+      where: {
+        id, status: existing.status, publicLinkVersion: existing.publicLinkVersion,
+        AND: decisionScope ? [decisionScope] : undefined,
+      },
       data: { status: nextStatus },
       include: quoteInclude,
     });
@@ -661,17 +734,24 @@ export async function updateQuoteStatus(id: string, status: QuoteStatus, actorEm
   return record;
 }
 
-export async function markQuoteSent(id: string, senderEmail: string): Promise<QuoteRecord> {
+export async function markQuoteSent(id: string, senderEmail: string, expectedPublicLinkVersion?: number): Promise<QuoteRecord> {
   const existing = await getQuoteById(id);
   if (!existing) {
     throw new Error("La cotización no existe.");
+  }
+  if (!existing.clientId || !existing.clientEmail) {
+    throw new Error("Selecciona un contacto con correo antes de enviar la cotización.");
+  }
+  const publicLinkVersion = existing.publicLinkVersion ?? 0;
+  if (expectedPublicLinkVersion !== undefined && expectedPublicLinkVersion !== publicLinkVersion) {
+    throw new Error("El destinatario de la cotización cambió. Vuelve a abrirla para confirmar el envío.");
   }
 
   assertQuoteStatusTransition(existing.status, "SENT");
 
   const updated = await getPrisma().$transaction(async (tx) => {
     const quote = await tx.quote.update({
-      where: { id, status: existing.status },
+      where: { id, status: existing.status, publicLinkVersion },
       data: { status: "SENT", sentAt: new Date() },
       include: quoteInclude,
     });

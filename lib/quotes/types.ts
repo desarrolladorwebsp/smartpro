@@ -53,7 +53,7 @@ export type QuoteRecord = {
   id: string;
   number: string;
   status: QuoteStatus;
-  clientId: string;
+  clientId: string | null;
   clientName: string;
   businessId?: string | null;
   contactId?: string | null;
@@ -64,6 +64,7 @@ export type QuoteRecord = {
   clientPhone: string;
   clientRut: string;
   clientAddress: string;
+  publicLinkVersion?: number;
   agencyId: string;
   agency: AgencyIdentity;
   createdByEmail: string;
@@ -83,6 +84,26 @@ export type QuoteRecord = {
   updatedAt: string;
   items: QuoteItemRecord[];
 };
+
+export type QuoteRecipientInput = {
+  clientId?: string | null;
+  accountId?: string | null;
+};
+
+export function parseQuoteRecipientInput(input: { clientId?: unknown; accountId?: unknown }): QuoteRecipientInput {
+  function parseId(value: unknown, maxLength: number): string | null | undefined {
+    if (value === undefined || value === null) return value;
+    if (typeof value !== "string" || value.trim().length > maxLength) {
+      throw new Error("El destinatario de la cotización no es válido.");
+    }
+    return value.trim() || null;
+  }
+
+  return {
+    clientId: parseId(input.clientId, 191),
+    accountId: parseId(input.accountId, 200),
+  };
+}
 
 export type QuoteListFilters = {
   businessId?: string;
