@@ -142,6 +142,34 @@ async function ensureOptionalQuoteRecipientSchema() {
   console.log(`[smartpro:crm] Migración aplicada: ${folder}`);
 }
 
+async function hasDefaultCollectionEmailReminderSchema() {
+  const fields = await connection.query(`
+    SELECT COLUMN_NAME AS name, IS_NULLABLE AS nullable, COLUMN_TYPE AS type, COLUMN_DEFAULT AS defaultValue
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'SaleCollectionEmailPreference'
+      AND COLUMN_NAME IN ('recipient', 'disabled')
+  `);
+  const recipient = fields.find(({ name }) => name === "recipient");
+  const disabled = fields.find(({ name }) => name === "disabled");
+  return recipient?.nullable === "YES" && recipient.type === "varchar(191)"
+    && disabled?.nullable === "NO" && disabled.type === "tinyint(1)"
+    && ["0", "'0'"].includes(String(disabled.defaultValue));
+}
+
+async function ensureDefaultCollectionEmailReminderSchema() {
+  if (await hasDefaultCollectionEmailReminderSchema()) return;
+
+  const folder = "20261204180000_default_collection_email_reminders";
+  const sql = await readFile(new URL(`./${folder}/migration.sql`, import.meta.url), "utf8");
+  for (const statement of sql.split(/;\s*(?:\r?\n|$)/).filter((part) => part.trim())) {
+    await connection.query(statement);
+  }
+  if (!await hasDefaultCollectionEmailReminderSchema()) {
+    throw new Error("La migración de recordatorios de cobro por defecto quedó incompleta.");
+  }
+  console.log(`[smartpro:crm] Migración aplicada: ${folder}`);
+}
+
 async function assertNoDemos() {
   const tables = await connection.query("SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Business'");
   const queries = ["SELECT COUNT(*) AS count FROM Client WHERE id LIKE 'crm-scroll-demo-%' OR companyName LIKE 'Demo CRM%'"];
@@ -263,6 +291,7 @@ try {
     console.log(`[smartpro:crm] Migración aplicada: ${folder}`);
   }
 
+  await ensureDefaultCollectionEmailReminderSchema();
   await ensureOptionalQuoteRecipientSchema();
   await ensureClientSoftDeleteSchema();
   await ensureClientOriginSchema();

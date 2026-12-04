@@ -2,7 +2,6 @@ import type { Prisma } from "@prisma/client";
 
 import { getSmartProFallback, SMARTPRO_AGENCY_ID } from "../agencies/types";
 import { getAppUrl } from "../app-url";
-import { parseContactSnapshot } from "../clients/commercial-clients";
 import { prisma } from "../db";
 import { corporateEmailAgencyBrand } from "../email/brand";
 import { sendEmail } from "../email/resend";
@@ -23,6 +22,16 @@ export function isSaleCollectionReminderRecipient(value: string) {
   return value.length <= 191 && recipientPattern.test(value);
 }
 
+type ReminderPreference = { recipient: string | null; disabled: boolean; recipientManuallyConfirmed: boolean };
+
+export function resolveSaleCollectionReminderRecipient(currentRecipient: string | null, preference: ReminderPreference | null) {
+  if (preference?.disabled) return null;
+  if (!preference?.recipientManuallyConfirmed) return currentRecipient;
+  const manuallyConfirmed = preference.recipient;
+  if (!manuallyConfirmed || !isSaleCollectionReminderRecipient(manuallyConfirmed)) return null;
+  return currentRecipient && currentRecipient !== manuallyConfirmed ? null : manuallyConfirmed;
+}
+
 function database() {
   if (!prisma) throw new Error("No hay conexión a la base de datos.");
   return prisma;
@@ -33,14 +42,24 @@ export async function getSaleCollectionReminderRecipient(saleId: string, client:
     where: { id: saleId },
     select: {
       agencyId: true,
-      contact: { select: { email: true } },
-      contactSnapshot: true,
-      client: { select: { email: true } },
+      businessId: true,
+      contactId: true,
+      client: { select: {
+        email: true,
+        businessId: true,
+        commercialContact: { select: { accountId: true, contactId: true, contact: { select: { email: true } } } },
+      } },
     },
   });
   if (sale?.agencyId !== SMARTPRO_AGENCY_ID) return null;
-  const addresses = [sale.contact?.email, parseContactSnapshot(sale.contactSnapshot)?.email, sale.client.email];
-  return addresses.map((value) => value?.trim().toLowerCase() ?? "").find(isSaleCollectionReminderRecipient) ?? null;
+  if (sale.businessId && sale.businessId !== sale.client.businessId) return null;
+  const link = sale.client.commercialContact;
+  if (link && link.accountId !== sale.client.businessId) return null;
+  if (sale.contactId && link?.contactId !== sale.contactId) return null;
+
+  // The current CRM record is authoritative. The sale's snapshot can contain a removed email.
+  const address = (link ? link.contact.email : sale.client.email).trim().toLowerCase();
+  return isSaleCollectionReminderRecipient(address) ? address : null;
 }
 
 type ReminderEmail = { saleNumber: string; clientName: string; dueOn: Date; amount: number };
@@ -67,20 +86,18 @@ export function buildSaleCollectionReminderEmail(reminder: ReminderEmail, appUrl
   };
 }
 
-async function claimReminder(candidate: CalendarCollectionDue, now: Date) {
+async function claimReminder(candidate: CalendarCollectionDue, now: Date, expectedRecipient?: string) {
   return database().$transaction(async (tx) => {
     // Schedule changes also take this lock. A retry must inspect the current balance and due date.
     await tx.$queryRaw`SELECT id FROM \`Sale\` WHERE id = ${candidate.saleId} FOR UPDATE`;
     const preference = await tx.saleCollectionEmailPreference.findUnique({
       where: { saleId: candidate.saleId },
-      include: { sale: { select: { agencyId: true } } },
+      select: { recipient: true, disabled: true, recipientManuallyConfirmed: true, sale: { select: { agencyId: true } } },
     });
-    if (preference?.sale.agencyId !== SMARTPRO_AGENCY_ID || !isSaleCollectionReminderRecipient(preference.recipient)) {
-      return null;
-    }
-    const recipient = preference.recipient;
+    if (preference && (preference.disabled || preference.sale.agencyId !== SMARTPRO_AGENCY_ID)) return null;
     const currentAddress = await getSaleCollectionReminderRecipient(candidate.saleId, tx);
-    if (currentAddress ? currentAddress !== recipient : !preference.recipientManuallyConfirmed) return null;
+    const recipient = resolveSaleCollectionReminderRecipient(currentAddress, preference);
+    if (!recipient || (expectedRecipient && recipient !== expectedRecipient)) return null;
 
     const sale = await getSaleCollection(candidate.saleId, collectionSession, tx);
     const due = sale?.installments.find((entry) => entry.sequence === candidate.sequence && entry.dueOn === candidate.dueOn);
@@ -108,27 +125,30 @@ async function claimReminder(candidate: CalendarCollectionDue, now: Date) {
   });
 }
 
-type DispatchOptions = { saleId?: string; now?: Date; send?: typeof sendEmail };
+type DispatchOptions = {
+  saleId?: string;
+  expectedRecipient?: string;
+  expectedDueOn?: string;
+  now?: Date;
+  send?: typeof sendEmail;
+};
 
 export async function dispatchSaleCollectionReminders(options: DispatchOptions = {}): Promise<SaleCollectionReminderResult> {
   const db = database();
   const result: SaleCollectionReminderResult = { sent: 0, skipped: 0, failed: 0 };
   const tomorrow = collectionAlertDates(options.now ?? new Date()).tomorrow;
-  const preferences = await db.saleCollectionEmailPreference.findMany({
-    ...(options.saleId ? { where: { saleId: options.saleId } } : {}),
-    select: { saleId: true },
+  if (options.expectedDueOn && options.expectedDueOn !== tomorrow) return result;
+  const candidates = await listCollectionDues(collectionSession, {
+    dueOn: [tomorrow], agencyId: SMARTPRO_AGENCY_ID, saleId: options.saleId,
   });
-  if (preferences.length === 0) return result;
-
-  const enabledSales = new Set(preferences.map(({ saleId }) => saleId));
-  const candidates = (await listCollectionDues(collectionSession, { dueOn: [tomorrow] }))
-    .filter((entry) => enabledSales.has(entry.saleId));
   const send = options.send ?? sendEmail;
 
   for (const candidate of candidates) {
     try {
       const now = options.now ?? new Date();
-      const claimed = collectionAlertDates(now).tomorrow === candidate.dueOn ? await claimReminder(candidate, now) : null;
+      const claimed = collectionAlertDates(now).tomorrow === candidate.dueOn
+        ? await claimReminder(candidate, now, options.expectedRecipient)
+        : null;
       if (!claimed || collectionAlertDates(options.now ?? new Date()).tomorrow !== candidate.dueOn) {
         result.skipped++;
         continue;

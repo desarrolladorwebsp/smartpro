@@ -7,6 +7,7 @@ import {
   dispatchSaleCollectionReminders,
   getSaleCollectionReminderRecipient,
   isSaleCollectionReminderRecipient,
+  resolveSaleCollectionReminderRecipient,
 } from "@/lib/sales/collection-reminder-delivery";
 import type { CollectionReminderView } from "@/lib/sales/collection-reminder-view";
 
@@ -47,40 +48,46 @@ async function withReminders(context: Context, action?: Action) {
 
     const { tomorrow } = collectionAlertDates(new Date());
     const pendingDues = collection.installments.filter(({ remaining }) => remaining > 0);
-    const [recipient, preference] = await Promise.all([
+    const [registeredRecipient, savedPreference] = await Promise.all([
       getSaleCollectionReminderRecipient(saleId),
-      db.saleCollectionEmailPreference.findUnique({ where: { saleId }, select: { recipient: true, recipientManuallyConfirmed: true } }),
+      db.saleCollectionEmailPreference.findUnique({
+        where: { saleId },
+        select: { recipient: true, disabled: true, recipientManuallyConfirmed: true },
+      }),
     ]);
 
-    let configuredRecipient = preference?.recipient ?? null;
-    let active = Boolean(configuredRecipient && isSaleCollectionReminderRecipient(configuredRecipient) &&
-      (recipient ? recipient === configuredRecipient : preference?.recipientManuallyConfirmed));
+    let preference = savedPreference;
     let message: string | undefined;
     if (action?.action === "enable") {
-      if (recipient && action.recipient !== recipient) {
+      if (registeredRecipient && action.recipient !== registeredRecipient) {
         return reply({ error: "El correo del contacto cambió. Actualiza la página antes de activar." }, 409);
       }
-      if (!pendingDues.length) return reply({ error: "Programa una cuota pendiente antes de activar los recordatorios." }, 409);
-      const updates = { recipient: action.recipient, recipientManuallyConfirmed: !recipient };
-      await db.saleCollectionEmailPreference.upsert({
-        where: { saleId }, create: { saleId, ...updates }, update: updates,
-      });
-      configuredRecipient = action.recipient;
-      active = true;
+      if (registeredRecipient && !(preference?.recipientManuallyConfirmed && preference.recipient === registeredRecipient)) {
+        await db.saleCollectionEmailPreference.deleteMany({ where: { saleId } });
+        preference = null;
+      } else {
+        const updates = { recipient: action.recipient, recipientManuallyConfirmed: true, disabled: false };
+        preference = await db.saleCollectionEmailPreference.upsert({
+          where: { saleId }, create: { saleId, ...updates }, update: updates,
+        });
+      }
       message = "Recordatorios por correo activados.";
     } else if (action?.action === "disable") {
-      await db.saleCollectionEmailPreference.deleteMany({ where: { saleId } });
-      configuredRecipient = null;
-      active = false;
-      message = "Recordatorios por correo desactivados.";
+      const updates = { disabled: true };
+      preference = await db.saleCollectionEmailPreference.upsert({
+        where: { saleId }, create: { saleId, ...updates }, update: updates,
+      });
+      message = "Recordatorios por correo desactivados para esta venta.";
     } else if (action?.action === "send") {
-      if (!active || action.recipient !== configuredRecipient) {
-        return reply({ error: "Confirma el correo de cobranza y activa los recordatorios antes de enviar." }, 409);
+      if (action.recipient !== resolveSaleCollectionReminderRecipient(registeredRecipient, preference)) {
+        return reply({ error: "Revisa el correo de cobranza y el estado de los recordatorios antes de enviar." }, 409);
       }
       if (action.dueOn !== tomorrow || !pendingDues.some(({ dueOn }) => dueOn === tomorrow)) {
         return reply({ error: "La cuota cambió o ya no vence mañana. Actualiza la página antes de enviar." }, 409);
       }
-      const result = await dispatchSaleCollectionReminders({ saleId });
+      const result = await dispatchSaleCollectionReminders({
+        saleId, expectedRecipient: action.recipient, expectedDueOn: action.dueOn,
+      });
       if (result.failed > 0) message = "Hay recordatorios sin confirmación del proveedor. Revisa el historial.";
       else if (result.sent > 0) message = "El proveedor de correo aceptó el recordatorio.";
       else message = "No se inició otro envío. Revisa el historial y los datos del próximo cobro.";
@@ -93,10 +100,10 @@ async function withReminders(context: Context, action?: Action) {
       select: { id: true, sequence: true, dueOn: true, amount: true, recipient: true, attemptedAt: true, sentAt: true, lastError: true },
     });
     const reminder: CollectionReminderView = {
-      active,
-      recipient,
-      configuredRecipient,
-      hasPendingDues: pendingDues.length > 0,
+      registeredRecipient,
+      activeRecipient: resolveSaleCollectionReminderRecipient(registeredRecipient, preference),
+      savedManualRecipient: preference?.recipientManuallyConfirmed ? preference.recipient : null,
+      disabled: preference?.disabled ?? false,
       tomorrow,
       tomorrowPendingAmounts: pendingDues.filter(({ dueOn, sequence }) =>
         dueOn === tomorrow && !records.some((entry) =>

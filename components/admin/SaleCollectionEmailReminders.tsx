@@ -22,10 +22,11 @@ export function SaleCollectionEmailReminders({ saleId }: { saleId: string }) {
   const [reminder, setReminder] = useState<CollectionReminderView | null>(null);
   const [busy, setBusy] = useState<Action | null>(null);
   const [confirmSend, setConfirmSend] = useState(false);
-  const [manualAddress, setManualAddress] = useState("");
+  const [manualAddress, setManualAddress] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [requestVersion, setRequestVersion] = useState(0);
+  const proposedManualAddress = manualAddress ?? reminder?.savedManualRecipient ?? "";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -53,7 +54,7 @@ export function SaleCollectionEmailReminders({ saleId }: { saleId: string }) {
       const data = await response.json() as ReminderResponse;
       if (!response.ok || !data.reminder) throw new Error(data.error ?? "No se pudo actualizar el recordatorio.");
       setReminder(data.reminder);
-      setManualAddress("");
+      setManualAddress(null);
       setMessage(data.message ?? "");
       setConfirmSend(false);
     } catch (failure) {
@@ -67,38 +68,42 @@ export function SaleCollectionEmailReminders({ saleId }: { saleId: string }) {
     <section aria-labelledby={headingId} className="mt-5 space-y-3 border-t border-border pt-4">
       <div>
         <h3 id={headingId} className="font-semibold">Recordatorios por correo</h3>
-        <p className="mt-1 text-sm text-muted">Se envían un día antes de cada cuota pendiente cuando están activados.</p>
+        <p className="mt-1 text-sm text-muted">Se envían automáticamente un día antes de cada cuota pendiente.</p>
       </div>
       {!reminder && !error && <p role="status" className="text-sm text-muted">Cargando recordatorios…</p>}
       {reminder && (
         <>
-          {reminder.active && <p className="text-sm">Activados para <strong className="break-all">{reminder.configuredRecipient}</strong>.</p>}
-          {!reminder.active && reminder.configuredRecipient && (
-            <p className="text-sm text-muted">Los envíos están pausados hasta confirmar el correo de cobranza.</p>
+          {reminder.activeRecipient && <p className="text-sm">Activos para <strong className="break-all">{reminder.activeRecipient}</strong>.</p>}
+          {reminder.disabled && <p className="text-sm text-muted">Recordatorios desactivados para esta venta.</p>}
+          {!reminder.disabled && !reminder.activeRecipient && (
+            <p className="text-sm text-muted">
+              {reminder.registeredRecipient
+                ? "El correo de cobranza guardado cambió. Confirma el correo registrado para reanudar los envíos."
+                : "En espera de un correo de cobranza válido."}
+            </p>
           )}
-          {!reminder.active && !reminder.configuredRecipient && <p className="text-sm text-muted">Recordatorios desactivados.</p>}
-          {reminder.hasPendingDues && !reminder.active && (
+          {!reminder.activeRecipient && (
             <form className="space-y-2" onSubmit={(event) => {
               event.preventDefault();
-              void update("enable", reminder.recipient ?? manualAddress);
+              void update("enable", reminder.registeredRecipient ?? proposedManualAddress);
             }}>
-              {reminder.recipient ? (
-                <p className="text-sm">Correo registrado en la venta <strong className="break-all">{reminder.recipient}</strong></p>
+              {reminder.registeredRecipient ? (
+                <p className="text-sm">Correo registrado en la venta <strong className="break-all">{reminder.registeredRecipient}</strong></p>
               ) : (
                 <div className="max-w-sm space-y-1">
                   <label htmlFor={inputId} className="block text-sm font-semibold">Correo de cobranza del cliente</label>
-                  <input id={inputId} type="email" autoComplete="off" maxLength={191} required value={manualAddress}
+                  <input id={inputId} type="email" autoComplete="off" maxLength={191} required value={proposedManualAddress}
                     onChange={(event) => setManualAddress(event.target.value)} disabled={busy !== null}
                     aria-describedby={`${inputId}-help`} className="min-h-10 w-full rounded-xl border border-border bg-white px-3 text-sm" />
-                  <p id={`${inputId}-help`} className="text-xs text-muted">La venta no tiene un correo registrado. Ingresa el correo de cobranza que confirmaste con el cliente.</p>
+                  <p id={`${inputId}-help`} className="text-xs text-muted">Ingresa el correo de cobranza que confirmaste con el cliente.</p>
                 </div>
               )}
               <button className={buttonClass} type="submit" disabled={busy !== null}>
-                {busy === "enable" ? "Activando…" : "Confirmar correo y activar"}
+                {busy === "enable" ? "Activando…" : reminder.disabled && (reminder.registeredRecipient || proposedManualAddress) ? "Reactivar recordatorios" : "Confirmar correo y activar"}
               </button>
             </form>
           )}
-          {reminder.active && reminder.tomorrowPendingAmounts.length > 0 && (
+          {reminder.activeRecipient && reminder.tomorrowPendingAmounts.length > 0 && (
             <div className="space-y-2">
               <p className="text-sm text-muted">
                 {formatCollectionDate(reminder.tomorrow)} · {reminder.tomorrowPendingAmounts.map(formatCurrency).join(" · ")}
@@ -111,7 +116,7 @@ export function SaleCollectionEmailReminders({ saleId }: { saleId: string }) {
               </button>
             </div>
           )}
-          {reminder.configuredRecipient && (
+          {!reminder.disabled && (
             <button className={buttonClass} type="button" disabled={busy !== null} onClick={() => void update("disable")}>
               {busy === "disable" ? "Desactivando…" : "Desactivar recordatorios"}
             </button>
@@ -146,16 +151,16 @@ export function SaleCollectionEmailReminders({ saleId }: { saleId: string }) {
           setRequestVersion((version) => version + 1);
         }}>Reintentar</button>
       )}
-      {reminder?.configuredRecipient && (
+      {reminder?.activeRecipient && (
         <ConfirmActionModal
           open={confirmSend}
           title="Enviar recordatorio de pago"
-          description={`Se enviará a ${reminder.configuredRecipient} por el vencimiento del ${formatCollectionDate(reminder.tomorrow)} (${reminder.tomorrowPendingAmounts.map(formatCurrency).join(" · ")}).`}
+          description={`Se enviará a ${reminder.activeRecipient} por el vencimiento del ${formatCollectionDate(reminder.tomorrow)} (${reminder.tomorrowPendingAmounts.map(formatCurrency).join(" · ")}).`}
           confirmLabel="Enviar correo"
           busyLabel="Enviando…"
           isBusy={busy === "send"}
           error={error}
-          onConfirm={() => void update("send", reminder.configuredRecipient ?? undefined)}
+          onConfirm={() => void update("send", reminder.activeRecipient ?? undefined)}
           onCancel={() => {
             setError("");
             setConfirmSend(false);

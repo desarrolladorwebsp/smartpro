@@ -862,8 +862,9 @@ model SaleCollectionDue {
 model SaleCollectionEmailPreference {
   saleId                     String  @id
   sale                       Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
-  recipient                  String  @db.VarChar(191)
+  recipient                  String? @db.VarChar(191)
   recipientManuallyConfirmed Boolean @default(false)
+  disabled                   Boolean @default(false)
 }
 
 model SaleCollectionEmailDelivery {

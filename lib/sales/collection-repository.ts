@@ -248,13 +248,18 @@ export async function listSaleCollectionSummaries(session: CollectionSession): P
     : []));
 }
 
-export async function listCollectionDues(session: CollectionSession, options?: { dueOn?: string[] }): Promise<CalendarCollectionDue[]> {
+export async function listCollectionDues(
+  session: CollectionSession,
+  options?: { dueOn?: string[]; saleId?: string; agencyId?: string },
+): Promise<CalendarCollectionDue[]> {
   const dates = options?.dueOn;
   if (dates?.length === 0) return [];
   const dateScope = dates ? new Set(dates) : null;
   const rows = await db().sale.findMany({
     where: {
       ...activeSaleFilter(session),
+      id: options?.saleId,
+      agencyId: options?.agencyId,
       collectionDues: { some: dateScope ? { dueOn: { in: Array.from(dateScope, (date) => new Date(`${date}T00:00:00Z`)) } } : {} },
     },
     select: collectionSelect,
