@@ -16,5 +16,6 @@ export default async function SalePage({ params, searchParams }: SalePageProps) 
   const paymentAvailable = collection?.canSchedule && sale.balanceDue > 0 && !sale.archivedAt && sale.status !== "CANCELLED";
   const openPaymentOnLoad = abono === "1" && Boolean(paymentAvailable);
   return <SaleDetail key={id} initialSale={sale} collection={collection} openPaymentOnLoad={openPaymentOnLoad}
+    canManageCollectionReminders={session.role === "ADMIN"}
     openCollectionOnLoad={!openPaymentOnLoad && cobro === "1" && Boolean(paymentAvailable) && !collection?.mode} fromCalendar={origen === "calendario"} />;
 }
