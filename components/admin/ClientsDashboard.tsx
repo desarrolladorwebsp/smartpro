@@ -16,7 +16,7 @@ import { useClientBoardPreferences } from "@/components/admin/useClientBoardPref
 import { defaultBoardDisplay, moveClientCardInOrder, orderClientCards, type BoardDisplay, type ClientBoardPreferences } from "@/lib/clients/board-preferences";
 import type { BusinessProfile } from "@/lib/clients/business";
 import { listCommercialClients, parseCommercialClientId, personName, type CommercialClient } from "@/lib/clients/commercial-clients";
-import { crmArchiveLabel } from "@/lib/clients/crm-archive";
+import { crmArchiveLabel, isManualCrmArchiveState } from "@/lib/clients/crm-archive";
 import type { CrmQuoteIndicator } from "@/lib/clients/quote-crm";
 import { CLIENT_SERVICE_INTERESTS, clientServiceInterestFromName } from "@/lib/clients/service-interests";
 import { CLIENT_STATUSES, CRM_COLUMNS, CRM_STAGES, getAssignedExecutiveName, getClientStatusLabel, type ClientAssignedExecutive, type ClientCrmStage, type ClientRecord, type ClientStatus, type CrmColumn } from "@/lib/clients/types";
@@ -187,7 +187,7 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
 
   function selectArchivedDestination(client: CommercialClient, destination: CrmColumn) {
     const stage = CRM_STAGES.find(({ id }) => id === destination);
-    if (!stage || client.crmArchiveState !== "ARCHIVED") return;
+    if (!stage || !isManualCrmArchiveState(client.crmArchiveState)) return;
     archiveMoveTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSuccessMessage("");
     setArchiveMoveError("");
@@ -338,7 +338,7 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
                 <p className="text-sm text-muted">{account.contacts.length} {account.contacts.length === 1 ? "contacto" : "contactos"}{account.rut && ` · ${account.rut}`}</p></div>
               <span className={`shrink-0 rounded-full px-2.5 py-1 text-xs ${statusStyles[account.status]}`}>{crmArchiveLabel(account.crmArchiveState) ?? getClientStatusLabel(account.status)}</span>
             </button>
-            {account.crmArchiveState === "ARCHIVED" && <div className="px-4 py-2">
+            {isManualCrmArchiveState(account.crmArchiveState) && <div className="px-4 py-2">
               <ClientStageSelect name={account.name} currentStage={account.crmArchiveState} onSelect={(stage) => selectArchivedDestination(account, stage)} />
             </div>}
           </div>)}

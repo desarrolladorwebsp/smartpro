@@ -18,6 +18,8 @@ import {
   LogOut,
   Menu,
   Package,
+  PanelLeftClose,
+  PanelLeftOpen,
   Server,
   ShoppingBag,
   UserCog,
@@ -44,7 +46,8 @@ const NAV_ITEMS = [
 ] as const;
 
 const sidebarSurfaceStyle = "bg-[linear-gradient(180deg,_#14142c_0%,_#101024_58%,_#0c0c1c_100%)] text-white";
-const desktopSidebarStyle = `hidden w-52 shrink-0 flex-col lg:sticky lg:top-0 lg:flex lg:h-screen xl:w-56 2xl:w-64 ${sidebarSurfaceStyle}`;
+const desktopSidebarFrameStyle = "hidden shrink-0 lg:sticky lg:top-0 lg:block lg:h-screen";
+const desktopSidebarExpandedStyle = `w-52 xl:w-56 2xl:w-64 ${sidebarSurfaceStyle}`;
 const mobileHeaderStyle = "sticky top-0 z-40 flex h-16 items-center justify-between border-b border-border bg-navy px-4 lg:hidden";
 const sidebarPanelStyle = "flex h-full min-h-0 flex-1 flex-col px-3 pb-4 pt-4 2xl:px-4";
 const sidebarBrandStyle = "mb-4 px-1";
@@ -98,7 +101,10 @@ export function DashboardSidebar({ adminEmail, role = "ADMIN" }: DashboardSideba
   const pathname = usePathname();
   const router = useRouter();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const [isDesktopOpen, setIsDesktopOpen] = useState(true);
   const drawerId = useId();
+  const desktopSidebarId = useId();
+  const desktopToggleLabel = isDesktopOpen ? "Ocultar menú" : "Mostrar menú";
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -152,15 +158,31 @@ export function DashboardSidebar({ adminEmail, role = "ADMIN" }: DashboardSideba
         </button>
       </header>
 
-      <aside className={desktopSidebarStyle}>
-        <SidebarPanel
-          adminEmail={adminEmail}
-          role={role}
-          pathname={pathname}
-          onLogout={handleLogout}
-          onNavigate={() => setIsMobileOpen(false)}
-        />
-      </aside>
+      <div className={`${desktopSidebarFrameStyle} ${isDesktopOpen ? desktopSidebarExpandedStyle : "w-14"}`}>
+        <button
+          type="button"
+          aria-label={desktopToggleLabel}
+          title={desktopToggleLabel}
+          aria-expanded={isDesktopOpen}
+          aria-controls={desktopSidebarId}
+          onClick={() => setIsDesktopOpen((current) => !current)}
+          className={`absolute top-4 inline-flex size-11 items-center justify-center rounded-xl border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 ${isDesktopOpen
+            ? "right-3 border-white/15 bg-white/5 text-white hover:bg-white/10 2xl:right-4"
+            : "right-1.5 border-border bg-white text-primary shadow-sm hover:bg-primary/5"}`}
+        >
+          {isDesktopOpen ? <PanelLeftClose size={18} aria-hidden="true" /> : <PanelLeftOpen size={18} aria-hidden="true" />}
+        </button>
+        <aside id={desktopSidebarId} hidden={!isDesktopOpen} className="h-full">
+          <SidebarPanel
+            adminEmail={adminEmail}
+            role={role}
+            pathname={pathname}
+            onLogout={handleLogout}
+            onNavigate={() => setIsMobileOpen(false)}
+            desktop
+          />
+        </aside>
+      </div>
 
       <AnimatePresence>
         {isMobileOpen && (
@@ -219,12 +241,14 @@ function SidebarPanel({
   pathname,
   onLogout,
   onNavigate,
+  desktop = false,
 }: {
   adminEmail: string;
   role: "ADMIN" | "EXECUTIVE";
   pathname: string;
   onLogout: () => void;
   onNavigate: () => void;
+  desktop?: boolean;
 }) {
   const initials = getEmailInitials(adminEmail);
   const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || role === "ADMIN");
@@ -233,7 +257,7 @@ function SidebarPanel({
   return (
     <div className={sidebarPanelStyle}>
       <div className={sidebarBrandStyle}>
-        <Link href="/dashboard" prefetch onClick={onNavigate} aria-label="Ir al resumen del dashboard" className="block">
+        <Link href="/dashboard" prefetch onClick={onNavigate} aria-label="Ir al resumen del dashboard" className={desktop ? "block pr-12" : "block"}>
           <SidebarBrand />
         </Link>
         <p className="mt-3 text-[10px] font-semibold uppercase tracking-[0.22em] text-white/45">
@@ -333,7 +357,7 @@ export function DashboardSidebarFallback() {
         <div className="h-11 w-11 animate-pulse rounded-2xl bg-white/10" />
       </header>
 
-      <aside className={desktopSidebarStyle}>
+      <aside className={`${desktopSidebarFrameStyle} ${desktopSidebarExpandedStyle}`}>
         <div className={sidebarPanelStyle}>
           <div className={sidebarBrandStyle}>
             <div className="h-9 w-32 animate-pulse rounded-xl bg-white/10" />

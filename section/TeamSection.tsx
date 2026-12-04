@@ -54,10 +54,10 @@ const TEAM_MEMBERS = [
   },
   {
     id: 5,
-    name: "Javier Sanhueza",
+    name: "Nicolás Maureira",
     role: "Productor Audiovisual",
     description: "Encargado de la producción de videos y fotografía para redes sociales y campañas publicitarias.",
-    image: "/images/team/javier-sanhueza.png",
+    image: "/images/team/nicolas-maureira.webp",
   },
   {
     id: 6,
