@@ -209,6 +209,31 @@ async function ensureSendpulseStage() {
   console.log(`[smartpro:crm] Migración aplicada: ${folder}`);
 }
 
+async function ensureDefaultCompletedProjectColumn() {
+  const folder = "20261204140000_default_completed_project_column";
+  const [applied] = await connection.query("SELECT 1 FROM CrmDataMigration WHERE name = ?", [folder]);
+  if (applied) return;
+
+  const sql = await readFile(new URL(`./${folder}/migration.sql`, import.meta.url), "utf8");
+  const statements = sql.split(/;\s*(?:\r?\n|$)/).map((part) => part.trim()).filter(Boolean);
+  const [begin, insert, capture, update, commit] = statements;
+  if (statements.length !== 5 || begin !== "START TRANSACTION" || commit !== "COMMIT") {
+    throw new Error("Migración de la columna Proyectos finalizados incompleta.");
+  }
+
+  await connection.beginTransaction();
+  try {
+    await connection.query(insert);
+    await connection.query(capture);
+    const { affectedRows } = await connection.query(update);
+    await connection.commit();
+    console.log(`[smartpro:crm] Proyectos finalizados visible por defecto: ${affectedRows} preferencias actualizadas (${folder}).`);
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  }
+}
+
 try {
   const [{ name }] = await connection.query("SELECT DATABASE() AS name");
   if (name !== database) throw new Error("La conexión del CRM apunta a una base inesperada.");
@@ -276,6 +301,7 @@ try {
   await ensureBusinessCreationDateSchema();
   // The SendPulse migration intentionally changes the stage of qualifying cards.
   await ensureSendpulseStage();
+  await ensureDefaultCompletedProjectColumn();
 } catch (error) {
   if (error.sqlMessage) throw new Error(`Falló la migración CRM (${error.code}).`);
   throw error;
