@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getCurrentAdminSession } from "@/lib/auth";
+import { isManualCrmArchiveState } from "@/lib/clients/crm-archive";
 import { updateClientCrmStage } from "@/lib/clients/repository";
 import { isClientCrmStage } from "@/lib/clients/types";
 
@@ -11,8 +12,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
   const body = await request.json().catch(() => null);
   const stage: unknown = body?.crmStage;
-  const from: unknown = body?.reactivateFrom ?? null;
-  if (from !== null && from !== "ARCHIVED") return NextResponse.json({ error: "El estado de origen no es válido." }, { status: 400 });
+  const from: unknown = body?.reactivateFrom ?? (body?.reactivateLost === true ? "LOST" : null);
+  if (from !== null && !isManualCrmArchiveState(from)) return NextResponse.json({ error: "El estado de origen no es válido." }, { status: 400 });
   if (!isClientCrmStage(stage)) {
     return NextResponse.json({ error: "La etapa del CRM no es válida." }, { status: 400 });
   }

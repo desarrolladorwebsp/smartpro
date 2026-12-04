@@ -5,12 +5,15 @@ export const CRM_ARCHIVE_STATES = [
 ] as const;
 
 export type CrmArchiveState = (typeof CRM_ARCHIVE_STATES)[number]["id"];
-export type ManualCrmArchiveState = Extract<CrmArchiveState, "ARCHIVED">;
+export type ManualCrmArchiveState = Exclude<CrmArchiveState, "PAUSED">;
 
 export function isCrmArchiveState(value: unknown): value is CrmArchiveState {
   return CRM_ARCHIVE_STATES.some(({ id }) => id === value);
 }
 
+export function isManualCrmArchiveState(value: unknown): value is ManualCrmArchiveState {
+  return value === "LOST" || value === "ARCHIVED";
+}
 
 export function crmArchiveLabel(state?: CrmArchiveState | null) {
   return CRM_ARCHIVE_STATES.find(({ id }) => id === state)?.label;

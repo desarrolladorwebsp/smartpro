@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { crmArchiveLabel, crmToday, isCrmArchiveState, parseReactivationDate, type CrmArchiveState } from "@/lib/clients/crm-archive";
+import { crmArchiveLabel, crmToday, isCrmArchiveState, isManualCrmArchiveState, parseReactivationDate, type CrmArchiveState } from "@/lib/clients/crm-archive";
 import { orderClientCards, type BoardCardOrder } from "@/lib/clients/board-preferences";
 import { parseCommercialClientId, personName, type CommercialClient } from "@/lib/clients/commercial-clients";
 import { useId, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
@@ -23,6 +23,7 @@ const colors: Record<CrmColumn, { accent: string; dot: string }> = {
   CONTACTED: { accent: "border-t-amber-500", dot: "bg-amber-500" },
   QUOTED: { accent: "border-t-violet-600", dot: "bg-violet-600" },
   NEGOTIATION: { accent: "border-t-emerald-600", dot: "bg-emerald-600" },
+  PROJECT_COMPLETED: { accent: "border-t-teal-700", dot: "bg-teal-700" },
   PROPOSAL_REJECTED: { accent: "border-t-rose-600", dot: "bg-rose-600" },
   LOST: { accent: "border-t-slate-500", dot: "bg-slate-500" },
   PAUSED: { accent: "border-t-sky-600", dot: "bg-sky-600" },
@@ -346,7 +347,7 @@ export function ClientCrmBoard({ clients, columns, cardOrder, onReorder, quoteIn
                         </div>
                         </>}
                       </div>
-                      {stage.id === "ARCHIVED" && <div className="px-2.5 pb-2.5">
+                      {isManualCrmArchiveState(stage.id) && <div className="px-2.5 pb-2.5">
                         <ClientStageSelect name={client.name} currentStage={stage.id} onSelect={(nextStage) => onReactivateArchived(client, nextStage)} />
                       </div>}
                       {!compact && <div className="grid grid-cols-2 gap-2 rounded-b-xl border-t border-border/70 p-2.5">

@@ -1,6 +1,6 @@
 "use client";
 
-import { FileCheck2 } from "lucide-react";
+import { FileCheck2, Info } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import type { AuthorizationDocument } from "@/lib/authorizations/document";
 import { AuthorizationDocumentView } from "./AuthorizationDocumentView";
@@ -101,7 +101,13 @@ export function SignAuthorization() {
               </button>}
               {codeSent && (
                 <div className="space-y-3">
-                  <p role="status" className="text-sm text-muted">Enviamos un código a {invitation.email}. Vence en 10 minutos.</p>
+                  <div role="status" className="flex items-start gap-3 rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-sm">
+                    <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                    <div className="space-y-1">
+                      <p className="font-medium">El código puede tardar unos minutos en llegar.</p>
+                      <p className="text-muted">Lo enviamos a {invitation.email} y vence en 10 minutos.</p>
+                    </div>
+                  </div>
                   <label className="flex flex-col gap-1 text-sm font-medium">
                     Código de 6 dígitos
                     <input autoComplete="one-time-code" inputMode="numeric" maxLength={6} pattern="[0-9]{6}" required

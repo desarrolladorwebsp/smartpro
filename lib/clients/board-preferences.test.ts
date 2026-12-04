@@ -6,6 +6,12 @@ test("restaura las preferencias predeterminadas cuando la cuenta aún no tiene c
   assert.deepEqual(resolveClientBoardPreferences(null), { display: defaultBoardDisplay, collapsed: null, cardOrder: {} });
 });
 
+test("incluye Proyectos finalizados por defecto y respeta las columnas guardadas", () => {
+  assert.ok(resolveClientBoardPreferences(null).display.columns.includes("PROJECT_COMPLETED"));
+  const previous = ["NEW", "CONTACTED", "QUOTED", "NEGOTIATION"];
+  assert.deepEqual(resolveClientBoardPreferences({ display: { columns: previous } }).display.columns, previous);
+  assert.deepEqual(resolveClientBoardPreferences({ display: { columns: ["PROJECT_COMPLETED"] } }).display.columns, ["PROJECT_COMPLETED"]);
+});
 
 test("muestra SendPulse antes de Nuevo en el tablero predeterminado y en preferencias guardadas", () => {
   assert.deepEqual(resolveClientBoardPreferences(null).display.columns.slice(0, 2), ["SENDPULSE", "NEW"]);

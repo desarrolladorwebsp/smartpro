@@ -7,6 +7,7 @@ export const DEFAULT_CRM_STAGES = [
   { id: "CONTACTED", label: "contactado o en reunion" },
   { id: "QUOTED", label: "cotizacion enviada" },
   { id: "NEGOTIATION", label: "negociacion o listo" },
+  { id: "PROJECT_COMPLETED", label: "Proyectos finalizados" },
 ] as const;
 
 export const CRM_STAGES = [...DEFAULT_CRM_STAGES, { id: "PROPOSAL_REJECTED", label: "Propuesta rechazada" }] as const;
