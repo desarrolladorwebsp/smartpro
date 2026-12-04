@@ -177,7 +177,34 @@ async function ensureSendpulseStage() {
     await connection.query(statement);
   }
 
-  console.log("[smartpro:crm] Esquema SendPulse preparado para el traslado posterior a la publicación.");
+  const cardStages = "SELECT id, crmStage, crmPosition, origin, crmArchiveState, deletedAt IS NULL AS visible FROM Business";
+  await connection.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+  await connection.beginTransaction();
+  try {
+    const before = await connection.query(`${cardStages} FOR UPDATE`);
+    for (const statement of statements.slice(start + 1, -1)) await connection.query(statement);
+    const after = new Map((await connection.query(cardStages)).map((card) => [card.id, card]));
+    if (after.size !== before.length) throw new Error("Cambió el número de clientes durante la migración SendPulse.");
+
+    let moved = 0;
+    for (const card of before) {
+      const eligible = card.origin === "SENDPULSE" && card.crmStage === "NEW"
+        && card.crmArchiveState === null && Number(card.visible) === 1;
+      const updated = after.get(card.id);
+      if (updated?.crmStage !== (eligible ? "SENDPULSE" : card.crmStage) ||
+          updated.crmPosition !== (eligible ? null : card.crmPosition)) {
+        throw new Error("La migración SendPulse no respetó las etapas de los clientes.");
+      }
+      if (eligible) moved++;
+    }
+
+    await connection.commit();
+    console.log(`[smartpro:crm] SendPulse: ${moved} clientes elegibles movidos desde Nuevo; ${before.length - moved} fuera de alcance con etapa y posición conservadas.`);
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  }
+  console.log(`[smartpro:crm] Migración aplicada: ${folder}`);
 }
 
 try {
@@ -245,6 +272,7 @@ try {
   }
   console.log(`[smartpro:crm] Contactos: ${contacts}. Vínculos: ${linked}. Demo CRM: 0.`);
   await ensureBusinessCreationDateSchema();
+  // The SendPulse migration intentionally changes the stage of qualifying cards.
   await ensureSendpulseStage();
 } catch (error) {
   if (error.sqlMessage) throw new Error(`Falló la migración CRM (${error.code}).`);
