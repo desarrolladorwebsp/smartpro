@@ -56,8 +56,9 @@ async function CalendarContent({ searchParams }: CalendarPageProps) {
   const participants = executives.map(({ id, firstName, lastName }) => ({
     id, name: [firstName, lastName].filter(Boolean).join(" "),
   }));
-  const clients = listCommercialClients(records, businesses).map(({ id, name, contacts }) => ({
-    id, name, contacts: contacts.map((contact) => ({ id: contact.id, name: personName(contact) || "Contacto sin nombre", email: contact.email })),
+  const clients = listCommercialClients(records, businesses).map(({ id, name, contacts, serviceInterests }) => ({
+    id, name, serviceInterests,
+    contacts: contacts.map((contact) => ({ id: contact.id, name: personName(contact) || "Contacto sin nombre", email: contact.email })),
   }));
   const initialClientKey = clients.find((client) => client.id === cliente)?.id ?? "";
   return <DashboardCalendar key={initialClientKey} initialClientKey={initialClientKey} initialToday={calendarToday()} zoomConfigured={Boolean(zoomCalendarConfig())} clients={clients} participants={participants}

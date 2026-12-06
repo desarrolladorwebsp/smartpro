@@ -8,6 +8,7 @@ import { deleteCalendarActivity } from "@/app/dashboard/calendario/actions";
 import { calendarTimeSlots, formatCalendarTime } from "@/lib/calendar-slots";
 import type { CalendarCollectionDue } from "@/lib/sales/collections";
 import { CalendarCollectionRow } from "./CalendarCollectionRow";
+import { ClientServiceIcons } from "./ClientServiceInterests";
 import { CalendarSlotDialog } from "./CalendarSlotDialog";
 import { activityNoticeMessage, CalendarNotificationFields } from "./CalendarNotificationFields";
 import { DashboardFormFooter, DashboardFormModal } from "./dashboard-form";
@@ -80,11 +81,10 @@ function ActivityRow({ activity, clients, onEdit, onDelete }: {
   const Icon = isMeeting ? Video : Bell;
   const deleteLabel = isMeeting ? "Eliminar reunión de Zoom" : "Eliminar recordatorio";
   const editLabel = isMeeting ? "Editar reunión de Zoom" : "Editar recordatorio";
-  const details = [
-    isMeeting ? "Reunión por Zoom" : "Recordatorio",
-    isMeeting && `${activity.duration} min`,
-    ...activityPeople(clients, activity),
-  ].filter(Boolean).join(" · ");
+  const servicesDescriptionId = useId();
+  const client = clients.find(({ id }) => id === activity.clientKey);
+  const contact = client?.contacts.find(({ id }) => id === activity.contactId);
+  const services = client?.serviceInterests ?? [];
 
   async function copyInvitation() {
     try {
@@ -96,14 +96,24 @@ function ActivityRow({ activity, clients, onEdit, onDelete }: {
   }
 
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-white px-3 py-2.5 text-sm">
+    <li aria-describedby={services.length ? servicesDescriptionId : undefined}
+      className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-border bg-white px-3 py-2.5 text-sm">
       <span className={`grid size-8 shrink-0 place-items-center rounded-lg ${isMeeting ? "bg-primary/10 text-primary" : "bg-amber-50 text-amber-700"}`}>
         <Icon size={16} aria-hidden="true" />
       </span>
       <div className="min-w-0 flex-1">
         <p className="text-xs font-medium tabular-nums text-muted">{activity.time ?? "Sin hora"}</p>
         <p className="whitespace-pre-wrap break-words font-semibold">{isMeeting ? activity.title : activity.note}</p>
-        <p className="mt-0.5 break-words text-xs text-muted">{details}</p>
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-1 break-words text-xs text-muted">
+          <span>{isMeeting ? `Reunión por Zoom · ${activity.duration} min` : "Recordatorio"}</span>
+          {client && (
+            <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
+              <span className="min-w-0">· {client.name}</span>
+              <ClientServiceIcons services={services} descriptionId={servicesDescriptionId} />
+            </span>
+          )}
+          {contact && <span className="min-w-0">· {contact.name}</span>}
+        </p>
       </div>
       <div className={`flex flex-wrap items-center justify-end gap-x-2 gap-y-1 ${isMeeting && activity.clientInvitationStatus ? "w-full sm:w-auto" : ""}`}>
         {isMeeting && (
@@ -275,7 +285,11 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialRemin
   meetingScope?: MeetingScope;
   collectionDues: CalendarCollectionDue[];
 }) {
-  const [clients, setClients] = useState(initialClients);
+  const [addedContacts, setAddedContacts] = useState<Record<string, CalendarClient["contacts"]>>({});
+  const clients = useMemo(() => initialClients.map((client) => {
+    const newContacts = addedContacts[client.id]?.filter(({ id }) => !client.contacts.some((contact) => contact.id === id));
+    return newContacts?.length ? { ...client, contacts: [...client.contacts, ...newContacts] } : client;
+  }), [initialClients, addedContacts]);
   const router = useRouter();
   const [meetingChanges, setMeetingChanges] = useState<{ source: CalendarZoomMeeting[]; meetings: CalendarZoomMeeting[] }>(
     { source: initialMeetings, meetings: initialMeetings },
@@ -514,8 +528,9 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialRemin
         startTime={slot ?? undefined} today={initialToday} editing={activityToEdit ?? undefined}
         zoomConfigured={zoomConfigured} clients={clients} participants={participants} initialClientKey={initialClientKey}
         onClose={closeEditor}
-        onContactAdded={(clientKey, contact) => setClients((current) => current.map((client) =>
-          client.id === clientKey ? { ...client, contacts: [...client.contacts, contact] } : client))}
+        onContactAdded={(clientKey, contact) => setAddedContacts((current) => ({
+          ...current, [clientKey]: [...(current[clientKey] ?? []), contact],
+        }))}
         onMeetingSaved={savedMeeting} onSaved={savedReminder} />}
     </div>
   );
