@@ -1,4 +1,7 @@
-import { AppWindow, ChevronDown, ListChecks, Megaphone, Mic, type LucideIcon } from "lucide-react";
+import {
+  AppWindow, ChevronDown, Clapperboard, CodeXml, ContactRound, FileBadge, Layers3,
+  ListChecks, Megaphone, Mic, Share2, Workflow, type LucideIcon,
+} from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { CLIENT_SERVICE_INTERESTS, CLIENT_SERVICE_INTEREST_KEYS, type ClientServiceInterest } from "@/lib/clients/service-interests";
 
@@ -6,6 +9,13 @@ const serviceIcons: Record<ClientServiceInterest, { icon: LucideIcon; color: str
   ADVERTISING: { icon: Megaphone, color: "bg-violet-100 text-violet-800" },
   WEB_DEVELOPMENT: { icon: AppWindow, color: "bg-blue-100 text-blue-800" },
   PODCAST: { icon: Mic, color: "bg-teal-100 text-teal-800" },
+  SOCIAL_CONTENT: { icon: Share2, color: "bg-pink-100 text-pink-800" },
+  AUDIOVISUAL_PRODUCTION: { icon: Clapperboard, color: "bg-rose-100 text-rose-800" },
+  AUTOMATION_CONVERSION: { icon: Workflow, color: "bg-indigo-100 text-indigo-800" },
+  MEMBERSHIPS_BUSINESS: { icon: ContactRound, color: "bg-emerald-100 text-emerald-800" },
+  COMPLETE_BUSINESS: { icon: Layers3, color: "bg-orange-100 text-orange-800" },
+  SYSTEMS_DEVELOPMENT: { icon: CodeXml, color: "bg-cyan-100 text-cyan-800" },
+  BRAND_REGISTRATION: { icon: FileBadge, color: "bg-amber-100 text-amber-800" },
 };
 
 function ServiceIcon({ service }: { service: ClientServiceInterest }) {
@@ -19,7 +29,7 @@ function ServiceIcon({ service }: { service: ClientServiceInterest }) {
 export function ClientServiceIcons({ services, descriptionId }: { services: ClientServiceInterest[]; descriptionId: string }) {
   if (!services.length) return null;
   return <>
-    <span className="inline-flex shrink-0 items-center gap-0.5">
+    <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-0.5">
       {services.map((service) => <ServiceIcon key={service} service={service} />)}
     </span>
     <span hidden id={descriptionId}>{services.map((service) => CLIENT_SERVICE_INTERESTS[service]).join(", ")}</span>
@@ -101,22 +111,24 @@ export function ClientServiceInterestSelector({ clientKey, services, onSaved }: 
       <ChevronDown size={14} aria-hidden="true" className="hidden sm:block" />
     </button>
     <form id={id} hidden={!open} onSubmit={save}
-      className="absolute -right-8 top-full z-30 mt-2 max-h-[min(18rem,50dvh)] w-60 max-w-[calc(100dvw-5.5rem)] space-y-2 overflow-y-auto overscroll-contain rounded-2xl border border-border bg-white p-3 shadow-xl sm:right-0">
-      <fieldset disabled={saving} className="space-y-1">
-        <legend className="mb-1 text-sm font-bold text-foreground">Servicios de interés</legend>
-        {CLIENT_SERVICE_INTEREST_KEYS.map((service) => <label key={service}
-          className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-1.5 text-sm text-foreground hover:bg-slate-50">
-          <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={draft.includes(service)}
-            onChange={(event) => {
-              const checked = event.currentTarget.checked;
-              setDraft((current) => checked ? [...current, service] : current.filter((entry) => entry !== service));
-            }} />
-          <ServiceIcon service={service} />
-          <span>{CLIENT_SERVICE_INTERESTS[service]}</span>
-        </label>)}
-      </fieldset>
+      className={`absolute -right-8 top-full z-30 mt-2 max-h-[min(22rem,60dvh)] w-60 max-w-[calc(100dvw-5.5rem)] flex-col gap-2 rounded-2xl border border-border bg-white p-3 shadow-xl sm:right-0 ${open ? "flex" : "hidden"}`}>
+      <div className="min-h-0 overflow-y-auto overscroll-contain">
+        <fieldset disabled={saving} className="min-w-0 space-y-1">
+          <legend className="mb-1 text-sm font-bold text-foreground">Servicios de interés</legend>
+          {CLIENT_SERVICE_INTEREST_KEYS.map((service) => <label key={service}
+            className="flex min-h-9 cursor-pointer items-center gap-2 rounded-lg px-1.5 text-sm text-foreground hover:bg-slate-50">
+            <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={draft.includes(service)}
+              onChange={(event) => {
+                const checked = event.currentTarget.checked;
+                setDraft((current) => checked ? [...current, service] : current.filter((entry) => entry !== service));
+              }} />
+            <ServiceIcon service={service} />
+            <span>{CLIENT_SERVICE_INTERESTS[service]}</span>
+          </label>)}
+        </fieldset>
+      </div>
       {error && <p role="alert" className="text-xs text-red-700">{error}</p>}
-      <div className="flex justify-end gap-2 border-t border-border pt-2">
+      <div className="flex shrink-0 justify-end gap-2 border-t border-border pt-2">
         <button type="button" onClick={close} disabled={saving} className="min-h-9 rounded-lg px-2.5 text-xs font-semibold text-muted hover:bg-slate-50 focus-visible:outline-primary">Cancelar</button>
         <button type="submit" disabled={saving} className="min-h-9 rounded-lg bg-primary px-3 text-xs font-semibold text-white hover:bg-primary/90 focus-visible:outline-primary disabled:opacity-60">
           {saving ? "Guardando…" : "Guardar"}

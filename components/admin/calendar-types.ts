@@ -1,9 +1,11 @@
 import type { CalendarInvitationDelivery } from "@prisma/client";
 import type { CalendarNotificationTargets } from "@/lib/calendar-notification-targets";
+import type { ClientServiceInterest } from "@/lib/clients/service-interests";
 
 export type CalendarClient = {
   id: string;
   name: string;
+  serviceInterests?: ClientServiceInterest[];
   contacts: { id: string; name: string; email: string }[];
 };
 
