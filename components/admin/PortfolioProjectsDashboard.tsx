@@ -313,15 +313,7 @@ export function PortfolioProjectsDashboard({ category, initialProjects }: Portfo
         eyebrow="Portafolio"
         title={category.name}
         action={{ label: "Nuevo proyecto", onClick: openCreate, icon: "plus" }}
-        trailing={
-          <button
-            type="button"
-            onClick={() => router.push("/dashboard/portafolios")}
-            className="inline-flex min-h-11 items-center justify-center rounded-full border border-border bg-white px-4 text-sm font-semibold text-foreground"
-          >
-            Volver
-          </button>
-        }
+        secondaryAction={{ label: "Volver", onClick: () => router.push("/dashboard/portafolios"), icon: "back", variant: "secondary" }}
       />
 
       {successMessage ? (

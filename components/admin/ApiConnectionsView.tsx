@@ -3,8 +3,7 @@ import Link from "next/link";
 import type { ApiClientRecord } from "@/lib/api/v1/types";
 import type { ConnectionReport } from "@/lib/api/v1/site-health";
 
-import { DashboardPageHeader } from "./DashboardPageHeader";
-import { RecheckButton } from "./RecheckButton";
+import { ApiConnectionsHeader } from "./ApiConnectionsHeader";
 
 export type ApiConnectionItem = {
   client: ApiClientRecord;
@@ -36,7 +35,7 @@ function formatWhen(value: string | null) {
 export function ApiConnectionsList({ items }: { items: ApiConnectionItem[] }) {
   return (
     <div>
-      <DashboardPageHeader icon="apis" eyebrow="Conexiones" title="APIs" trailing={<RecheckButton />} />
+      <ApiConnectionsHeader eyebrow="Conexiones" title="APIs" />
 
       <div className="mt-6 grid gap-4">
         {items.length === 0 ? (
@@ -79,13 +78,7 @@ export function ApiConnectionDetail({
 }) {
   return (
     <div>
-      <DashboardPageHeader
-        icon="apis"
-        eyebrow={client.slug}
-        title={client.name}
-        action={{ label: "Volver", href: "/dashboard/apis", icon: "back", variant: "secondary" }}
-        trailing={<RecheckButton />}
-      />
+      <ApiConnectionsHeader eyebrow={client.slug} title={client.name} showBack />
 
       <section className="mt-6 rounded-3xl border border-border bg-white px-5 py-5 shadow-[0_12px_30px_rgba(16,16,36,0.04)]">
         <div className="flex flex-wrap items-center justify-between gap-3">

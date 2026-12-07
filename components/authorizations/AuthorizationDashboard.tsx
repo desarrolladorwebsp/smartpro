@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, FileCheck2, PenLine, Plus, Send } from "lucide-react";
+import { Download, FileCheck2, PenLine, Send } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
@@ -21,6 +21,7 @@ type Props = {
   records: AuthorizationListItem[];
   copyOptions: { name: string; email: string }[];
   clientKey: string;
+  dashboardUrl: string;
   isNew: boolean;
   selected: { id: string; document: AuthorizationDocument; copyRecipients: string[] } | null;
 };
@@ -34,7 +35,7 @@ async function postAuthorization<T>(path: string, input: object): Promise<T> {
   return body as T;
 }
 
-export function AuthorizationDashboard({ clients, agencies, records, copyOptions, clientKey, isNew, selected }: Props) {
+export function AuthorizationDashboard({ clients, agencies, records, copyOptions, clientKey, dashboardUrl, isNew, selected }: Props) {
   const router = useRouter();
   const initialClient = clients.find(({ key }) => key === clientKey);
   const [formClientKey, setFormClientKey] = useState(initialClient?.key ?? "");
@@ -53,7 +54,6 @@ export function AuthorizationDashboard({ clients, agencies, records, copyOptions
   const isOpen = awaitingFirstEmail || awaitingEmailSignature;
   const manualOnly = status === "manual" ||
     ((status === "signed" || status === "canceled") && active?.manual);
-  const dashboardUrl = clientKey ? `/dashboard/autorizaciones?cliente=${encodeURIComponent(clientKey)}` : "/dashboard/autorizaciones";
   const addParam = (param: string) => `${dashboardUrl}${clientKey ? "&" : "?"}${param}`;
 
   function chooseClient(key: string) {
@@ -103,17 +103,10 @@ export function AuthorizationDashboard({ clients, agencies, records, copyOptions
   }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl font-bold tracking-tight">Autorizaciones</h1>
-        {!isNew && <Link href={addParam("nuevo=1")} className={primaryClass}><Plus size={16} aria-hidden="true" /> Nueva autorización</Link>}
-      </header>
+    <div className="space-y-5">
       {isNew && (
         <section className={panelClass}>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-lg font-semibold">Nueva autorización</h2>
-            <Link href={dashboardUrl} className="text-sm font-semibold text-primary">Volver</Link>
-          </div>
+          <h2 className="text-lg font-semibold">Nueva autorización</h2>
           <form onSubmit={createDraft} className="grid gap-4 sm:grid-cols-2">
             <label className="grid gap-1 text-sm font-medium">
               Cliente

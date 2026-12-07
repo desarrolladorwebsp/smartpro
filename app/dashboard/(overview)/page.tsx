@@ -117,9 +117,9 @@ async function DashboardOverview({ searchParams }: { searchParams: DashboardSear
         icon="dashboard"
         eyebrow="Gestión operativa"
         title="Resumen"
-        wrapDesktop
+        action={{ label: "Ver periodo", icon: "calendario", type: "submit", form: "dashboard-summary-period" }}
         trailing={
-          <form method="get" action="/dashboard" aria-label="Filtrar resumen por mes y año" className="flex flex-wrap items-end gap-2">
+          <form id="dashboard-summary-period" method="get" action="/dashboard" aria-label="Filtrar resumen por mes y año" className="flex flex-wrap items-end gap-2">
             <label className="block">
               <span className="mb-1 block text-[11px] font-semibold text-muted">Mes</span>
               <select name="month" defaultValue={String(month)} className="dashboard-field min-w-32 py-2 text-sm">
@@ -136,9 +136,6 @@ async function DashboardOverview({ searchParams }: { searchParams: DashboardSear
                 ))}
               </select>
             </label>
-            <button type="submit" className="min-h-10 rounded-full bg-gradient-to-r from-primary to-magenta px-4 text-sm font-semibold text-white">
-              Ver periodo
-            </button>
           </form>
         }
       />

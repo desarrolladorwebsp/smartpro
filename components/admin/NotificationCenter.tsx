@@ -23,21 +23,22 @@ export function NotificationCenter() {
   const [inbox, setInbox] = useState<InboxPayload>({ notifications: [], unreadCount: 0 });
   const [loading, setLoading] = useState(false);
 
-  const loadInbox = useCallback(async () => {
-    setLoading(true);
-    try {
-      const response = await fetch("/api/notifications?limit=8", { cache: "no-store" });
-      if (!response.ok) return;
-      const payload = (await response.json()) as InboxPayload;
-      setInbox({
-        notifications: Array.isArray(payload.notifications) ? payload.notifications : [],
-        unreadCount: Number(payload.unreadCount) || 0,
+  const loadInbox = useCallback(() => {
+    return fetch("/api/notifications?limit=8", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const payload = (await response.json()) as InboxPayload;
+        setInbox({
+          notifications: Array.isArray(payload.notifications) ? payload.notifications : [],
+          unreadCount: Number(payload.unreadCount) || 0,
+        });
+      })
+      .catch(() => {
+        // El botón permanece usable aunque falle el refresco.
+      })
+      .finally(() => {
+        setLoading(false);
       });
-    } catch {
-      // El botón permanece usable aunque falle el refresco.
-    } finally {
-      setLoading(false);
-    }
   }, []);
 
   useEffect(() => {
@@ -98,7 +99,10 @@ export function NotificationCenter() {
         aria-controls={panelId}
         onClick={() => {
           setOpen((current) => !current);
-          if (!open) void loadInbox();
+          if (!open) {
+            setLoading(true);
+            void loadInbox();
+          }
         }}
         className="relative inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-border bg-white text-navy transition hover:border-primary/25 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
       >
@@ -115,7 +119,7 @@ export function NotificationCenter() {
           id={panelId}
           role="dialog"
           aria-label="Centro de notificaciones"
-          className="absolute right-0 z-50 mt-2 w-[min(22.5rem,calc(100vw-2rem))] overflow-hidden rounded-[22px] border border-border bg-white shadow-[0_24px_60px_rgba(16,16,36,0.16)]"
+          className="absolute right-0 z-50 mt-2 w-[min(22.5rem,calc(100vw-2rem))] overflow-hidden rounded-[22px] border border-border bg-white shadow-[0_24px_60px_rgba(16,16,36,0.16)] max-lg:fixed max-lg:inset-x-4 max-lg:w-auto max-lg:max-w-[22.5rem]"
         >
           <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
             <div>

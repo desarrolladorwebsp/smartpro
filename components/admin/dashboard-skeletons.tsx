@@ -2,28 +2,6 @@ function Pulse({ className }: { className: string }) {
   return <div className={`dashboard-skeleton ${className}`} />;
 }
 
-function DashboardPageHeaderSkeleton({ withAction = true }: { withAction?: boolean }) {
-  return (
-    <header className="-mx-4 -mt-4 rounded-none border-x-0 border-t-0 border-border bg-white px-4 py-4 shadow-[0_12px_30px_rgba(16,16,36,0.04)] sm:-mx-6 sm:-mt-6 sm:px-6 lg:-mx-8 lg:-mt-8 lg:px-8">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex min-w-0 items-start gap-3 sm:items-center">
-          <Pulse className="h-12 w-12 shrink-0 rounded-2xl" />
-          <div className="min-w-0 space-y-2">
-            <Pulse className="h-2.5 w-28 rounded-full" />
-            <Pulse className="h-7 w-40 rounded-full sm:w-52" />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 sm:gap-3 lg:shrink-0 lg:justify-end">
-          <Pulse className="h-11 w-11 rounded-2xl" />
-          <Pulse className="h-11 w-40 rounded-2xl" />
-          {withAction ? <Pulse className="h-11 w-36 rounded-full" /> : null}
-        </div>
-      </div>
-    </header>
-  );
-}
-
 function FilterBarSkeleton() {
   return (
     <div className="rounded-[24px] border border-border bg-white p-4 shadow-[0_18px_46px_rgba(16,16,36,0.04)] sm:p-5">
@@ -96,7 +74,6 @@ function TableSkeleton({
 export function OverviewPageSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
-      <DashboardPageHeaderSkeleton withAction={false} />
       <div className="grid gap-4 md:grid-cols-3">
         {Array.from({ length: 3 }, (_, index) => (
           <div
@@ -115,7 +92,6 @@ export function OverviewPageSkeleton() {
 export function ClientsPageSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
-      <DashboardPageHeaderSkeleton />
       <FilterBarSkeleton />
       <TableSkeleton columns={8} />
     </div>
@@ -125,7 +101,6 @@ export function ClientsPageSkeleton() {
 export function ServicesPageSkeleton() {
   return (
     <div className="space-y-4" aria-busy="true" aria-live="polite">
-      <DashboardPageHeaderSkeleton />
       <div className="rounded-[24px] border border-border bg-white p-3 shadow-[0_18px_46px_rgba(16,16,36,0.04)] sm:p-4">
         <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
           <Pulse className="h-14 w-full rounded-2xl xl:w-80" />
@@ -141,7 +116,6 @@ export function ServicesPageSkeleton() {
 export function QuotesPageSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
-      <DashboardPageHeaderSkeleton />
       <FilterBarSkeleton />
       <TableSkeleton columns={7} />
     </div>
@@ -151,7 +125,6 @@ export function QuotesPageSkeleton() {
 export function QuoteDetailPageSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
-      <DashboardPageHeaderSkeleton />
       <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
         <section className="rounded-[26px] border border-border bg-white p-5 shadow-[0_18px_46px_rgba(16,16,36,0.04)]">
           <Pulse className="h-6 w-48 rounded-full" />
@@ -176,7 +149,6 @@ export function QuoteDetailPageSkeleton() {
 export function PurchasesPageSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
-      <DashboardPageHeaderSkeleton withAction={false} />
       <TableSkeleton columns={6} />
     </div>
   );
@@ -185,7 +157,6 @@ export function PurchasesPageSkeleton() {
 export function NotificationsPageSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
-      <DashboardPageHeaderSkeleton />
       <FilterBarSkeleton />
       <TableSkeleton columns={4} rows={6} />
     </div>
@@ -195,7 +166,6 @@ export function NotificationsPageSkeleton() {
 export function SalesPageSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
-      <DashboardPageHeaderSkeleton />
       <div className="grid gap-3 sm:grid-cols-3">
         {Array.from({ length: 3 }, (_, index) => (
           <div key={index} className="rounded-[20px] border border-border bg-white p-4">
@@ -213,7 +183,6 @@ export function SalesPageSkeleton() {
 export function SaleDetailPageSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
-      <DashboardPageHeaderSkeleton />
       <section className="rounded-[24px] border border-border bg-white p-5 sm:p-6">
         <div className="flex flex-wrap justify-between gap-4">
           <div className="space-y-3">
@@ -239,7 +208,6 @@ export function SaleDetailPageSkeleton() {
 export function ApiConnectionsPageSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
-      <DashboardPageHeaderSkeleton />
       <div className="grid gap-4 xl:grid-cols-2">
         {Array.from({ length: 2 }, (_, index) => (
           <section key={index} className="rounded-[24px] border border-border bg-white p-5 sm:p-6">
@@ -256,7 +224,6 @@ export function ApiConnectionsPageSkeleton() {
 export function ApiConnectionDetailPageSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
-      <DashboardPageHeaderSkeleton />
       <div className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
         <section className="rounded-[24px] border border-border bg-white p-5 sm:p-6"><Pulse className="h-2.5 w-28 rounded-full" /><Pulse className="mt-3 h-7 w-52 rounded-full" /><Pulse className="mt-4 h-4 w-3/4 rounded-full" /><div className="mt-6 grid gap-3 sm:grid-cols-2">{Array.from({ length: 6 }, (_, index) => <Pulse key={index} className="h-12 w-full rounded-xl" />)}</div></section>
         <section className="rounded-[24px] border border-border bg-white p-5 sm:p-6"><Pulse className="h-5 w-36 rounded-full" /><div className="mt-5 space-y-3">{Array.from({ length: 5 }, (_, index) => <Pulse key={index} className="h-12 w-full rounded-xl" />)}</div></section>
@@ -269,7 +236,6 @@ export function ApiConnectionDetailPageSkeleton() {
 export function ExecutivesPageSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
-      <DashboardPageHeaderSkeleton />
       <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
         <TableSkeleton columns={4} rows={5} />
         <div className="rounded-[24px] border border-border bg-white p-5 shadow-[0_18px_46px_rgba(16,16,36,0.04)]">
@@ -342,7 +308,6 @@ export function ClientDetailPageSkeleton() {
 export function PurchaseDetailPageSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
-      <DashboardPageHeaderSkeleton />
       <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr]">
         <section className="rounded-[26px] border border-border bg-white p-5 shadow-[0_18px_46px_rgba(16,16,36,0.04)]">
           <Pulse className="h-6 w-48 rounded-full" />
@@ -366,7 +331,6 @@ export function PurchaseDetailPageSkeleton() {
 export function PortfolioPageSkeleton() {
   return (
     <div className="space-y-6" aria-busy="true" aria-live="polite">
-      <DashboardPageHeaderSkeleton />
       <FilterBarSkeleton />
       <TableSkeleton columns={6} rows={6} />
     </div>

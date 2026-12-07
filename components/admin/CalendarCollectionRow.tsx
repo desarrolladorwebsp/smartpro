@@ -23,7 +23,7 @@ export function CalendarCollectionRow({ due, showExecutive }: { due: CalendarCol
       </span>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <Link href={`${salePath}?origen=calendario`} prefetch={false}
+          <Link href={`${salePath}?vista=cobros&origen=calendario`} prefetch={false}
             className="min-w-0 break-words font-semibold hover:text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary">
             {due.clientName}
           </Link>
@@ -36,7 +36,7 @@ export function CalendarCollectionRow({ due, showExecutive }: { due: CalendarCol
       </div>
       <div className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 pl-11 sm:w-auto sm:justify-end sm:pl-0">
         <p className="font-semibold tabular-nums">{formatCurrency(due.remaining)} <span className="text-xs font-normal text-muted">por cobrar</span></p>
-        <Link href={`${salePath}?abono=1&origen=calendario`} prefetch={false}
+        <Link href={`${salePath}?vista=cobros&abono=1&origen=calendario`} prefetch={false}
           className="inline-flex min-h-9 shrink-0 items-center rounded-lg border border-teal-200 bg-teal-50 px-2.5 text-xs font-semibold text-teal-900 hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-teal-700">
           Registrar abono
         </Link>

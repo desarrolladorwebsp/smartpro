@@ -77,8 +77,10 @@ async function CalendarContent({ searchParams }: CalendarPageProps) {
 
 export default function CalendarPage({ searchParams }: CalendarPageProps) {
   return (
-    <Suspense fallback={<p role="status" className="text-sm text-muted">Cargando calendario…</p>}>
-      <CalendarContent searchParams={searchParams} />
-    </Suspense>
+    <div className="min-w-0 space-y-5">
+      <Suspense fallback={<p role="status" className="text-sm text-muted">Cargando calendario…</p>}>
+        <CalendarContent searchParams={searchParams} />
+      </Suspense>
+    </div>
   );
 }

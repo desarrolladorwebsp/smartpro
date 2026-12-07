@@ -62,6 +62,9 @@ const steps = [
   ["20261203120000_use_authorization_manual_signature", "UseAuthorization", "signatureMode"],
   ["20261204160000_collection_email_reminders", "SaleCollectionEmailPreference", "recipientManuallyConfirmed"],
   ["20261204160000_collection_email_reminders", "SaleCollectionEmailDelivery", "providerMessageId"],
+  ["20261206190000_sale_project_deliveries", "SaleProjectDelivery", "nextReminderAt"],
+  ["20261206190000_sale_project_deliveries", "SaleProjectDeliveryItem", "quoteItemId"],
+  ["20261206190000_sale_project_deliveries", "SaleProjectDeliveryAttachment", "content"],
 ];
 
 const protectedTables = ["Business", "Client", "ClientNote", "Contact", "ClientContact", "ClientCrmHistory", "Quote", "QuoteItem", "Sale", "SalePayment", "SaleInternalComment"];

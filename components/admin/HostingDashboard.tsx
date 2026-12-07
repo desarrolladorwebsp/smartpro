@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, List, Package, Pencil, RotateCw, Search, Server } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, List, Package, Pencil, RotateCw, Search } from "lucide-react";
 
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import type { HostingClientOption, HostingExecutiveOption, HostingPlanOption, HostingRecord } from "@/lib/hosting/types";
@@ -288,8 +288,7 @@ export function HostingDashboard({ today, hostings, plans, clients, executives, 
   }
 
   return <div className="min-w-0 space-y-5">
-    <DashboardPageHeader title="Hosting" eyebrow="Panel administrativo"
-      leading={<span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-primary/15 to-magenta/15 text-primary ring-1 ring-primary/10"><Server size={21} aria-hidden="true" /></span>}
+    <DashboardPageHeader icon="hosting" title="Hosting" eyebrow="Panel administrativo"
       action={view === "Planes"
         ? { label: "Nuevo plan", onClick: () => setDialog({ kind: "plan" }) }
         : { label: "Nuevo hosting", onClick: () => setDialog({ kind: "hosting" }) }} />

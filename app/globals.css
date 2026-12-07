@@ -6,6 +6,10 @@ html {
   scroll-padding-top: 5.25rem;
 }
 
+html:has([data-dashboard-shell]) {
+  scrollbar-gutter: stable;
+}
+
 body {
   overflow-x: clip;
   background-color: var(--background);
@@ -185,6 +189,15 @@ body {
   }
   to {
     background-position: -120% 0;
+  }
+}
+
+@keyframes dashboard-header-reveal {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
   }
 }
 

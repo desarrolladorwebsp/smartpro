@@ -6,7 +6,6 @@ import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
-  Bell,
   Building2,
   CalendarClock,
   CalendarDays,
@@ -27,10 +26,12 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { useDashboardHeaderNavigation, useDashboardHeaderPendingPath } from "./DashboardPageHeader";
+
+type HeaderNavigation = ReturnType<typeof useDashboardHeaderNavigation>;
 
 const NAV_ITEMS = [
   { label: "Resumen", href: "/dashboard", icon: LayoutDashboard, adminOnly: false },
-  { label: "Notificaciones", href: "/dashboard/notificaciones", icon: Bell, adminOnly: false },
   { label: "Clientes", href: "/dashboard/clientes", icon: Users, adminOnly: false },
   { label: "Calendario", href: "/dashboard/calendario", icon: CalendarDays, adminOnly: false },
   { label: "Actividades", href: "/dashboard/actividades", icon: CalendarClock, adminOnly: false },
@@ -100,6 +101,7 @@ type DashboardSidebarProps = {
 export function DashboardSidebar({ adminEmail, role = "ADMIN" }: DashboardSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
+  const prepareHeader = useDashboardHeaderNavigation();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isDesktopOpen, setIsDesktopOpen] = useState(true);
   const drawerId = useId();
@@ -107,6 +109,10 @@ export function DashboardSidebar({ adminEmail, role = "ADMIN" }: DashboardSideba
   const desktopToggleLabel = isDesktopOpen ? "Ocultar menú" : "Mostrar menú";
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+
+  function closeMobileMenu() {
+    setIsMobileOpen(false);
+  }
 
   async function handleLogout() {
     await fetch("/api/admin/logout", { method: "POST" });
@@ -141,7 +147,7 @@ export function DashboardSidebar({ adminEmail, role = "ADMIN" }: DashboardSideba
   return (
     <>
       <header className={mobileHeaderStyle}>
-        <Link href="/dashboard" prefetch onClick={() => setIsMobileOpen(false)} aria-label="Ir al resumen del dashboard" className="flex min-w-0 items-center">
+        <Link href="/dashboard" prefetch onClick={closeMobileMenu} onNavigate={(event) => prepareHeader("/dashboard", event)} aria-label="Ir al resumen del dashboard" className="flex min-w-0 items-center">
           <SidebarBrand />
         </Link>
 
@@ -178,7 +184,8 @@ export function DashboardSidebar({ adminEmail, role = "ADMIN" }: DashboardSideba
             role={role}
             pathname={pathname}
             onLogout={handleLogout}
-            onNavigate={() => setIsMobileOpen(false)}
+            onCloseMenu={closeMobileMenu}
+            onNavigate={prepareHeader}
             desktop
           />
         </aside>
@@ -225,7 +232,8 @@ export function DashboardSidebar({ adminEmail, role = "ADMIN" }: DashboardSideba
                 role={role}
                 pathname={pathname}
                 onLogout={handleLogout}
-                onNavigate={() => setIsMobileOpen(false)}
+                onCloseMenu={closeMobileMenu}
+                onNavigate={prepareHeader}
               />
             </motion.aside>
           </>
@@ -240,6 +248,7 @@ function SidebarPanel({
   role,
   pathname,
   onLogout,
+  onCloseMenu,
   onNavigate,
   desktop = false,
 }: {
@@ -247,7 +256,8 @@ function SidebarPanel({
   role: "ADMIN" | "EXECUTIVE";
   pathname: string;
   onLogout: () => void;
-  onNavigate: () => void;
+  onCloseMenu: () => void;
+  onNavigate: HeaderNavigation;
   desktop?: boolean;
 }) {
   const initials = getEmailInitials(adminEmail);
@@ -257,7 +267,7 @@ function SidebarPanel({
   return (
     <div className={sidebarPanelStyle}>
       <div className={sidebarBrandStyle}>
-        <Link href="/dashboard" prefetch onClick={onNavigate} aria-label="Ir al resumen del dashboard" className={desktop ? "block pr-12" : "block"}>
+        <Link href="/dashboard" prefetch onClick={onCloseMenu} onNavigate={(event) => onNavigate("/dashboard", event)} aria-label="Ir al resumen del dashboard" className={desktop ? "block pr-12" : "block"}>
           <SidebarBrand />
         </Link>
         <p className="mt-3 text-[10px] font-semibold uppercase tracking-[0.22em] text-white/45">
@@ -271,6 +281,7 @@ function SidebarPanel({
             key={item.href}
             item={item}
             active={isNavItemActive(pathname, item.href)}
+            onCloseMenu={onCloseMenu}
             onNavigate={onNavigate}
           />
         ))}
@@ -303,17 +314,20 @@ function SidebarPanel({
 function NavLink({
   item,
   active,
+  onCloseMenu,
   onNavigate,
 }: {
   item: { label: string; href: string; icon: LucideIcon };
   active: boolean;
-  onNavigate: () => void;
+  onCloseMenu: () => void;
+  onNavigate: HeaderNavigation;
 }) {
   return (
     <Link
       href={item.href}
       prefetch
-      onClick={onNavigate}
+      onClick={onCloseMenu}
+      onNavigate={(event) => onNavigate(item.href, event)}
       aria-current={active ? "page" : undefined}
       className={`${sidebarNavItemStyle} group text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/70 focus-visible:ring-inset 2xl:text-[15px] ${
         active ? "bg-gradient-to-r from-primary to-[#8543cb] text-white" : "text-white/70 transition-colors hover:bg-white/10 hover:text-white motion-reduce:transition-none"
@@ -332,6 +346,8 @@ function NavLinkInner({
   active: boolean;
 }) {
   const { pending } = useLinkStatus();
+  const pendingPath = useDashboardHeaderPendingPath();
+  const navigating = pending || pendingPath === item.href;
   const Icon = item.icon;
 
   return (
@@ -343,7 +359,7 @@ function NavLinkInner({
       />
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
       <span aria-hidden="true" className="h-1 w-4 shrink-0 overflow-hidden rounded-full">
-        <span className={`block h-full w-1/2 rounded-full bg-current transition-opacity duration-150 ${pending && !active ? "dashboard-nav-pending opacity-100" : "opacity-0"}`} />
+        <span className={`block h-full w-1/2 rounded-full bg-current transition-opacity duration-150 motion-reduce:animate-none ${navigating && !active ? "dashboard-nav-pending opacity-100" : "opacity-0"}`} />
       </span>
     </>
   );

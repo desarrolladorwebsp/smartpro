@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Search, SlidersHorizontal } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ClientAccountForm } from "@/components/admin/ClientAccountForms";
@@ -9,9 +9,9 @@ import { CalendarSlotDialog } from "@/components/admin/CalendarSlotDialog";
 import { ClientQuickView } from "@/components/admin/ClientQuickView";
 import { ClientServiceIcons } from "@/components/admin/ClientServiceInterests";
 import { ClientStageSelect } from "@/components/admin/ClientStageSelect";
+import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import { DashboardSuccessToast } from "@/components/admin/DashboardSuccessToast";
 import { DashboardFormActions, DashboardFormFooter, DashboardFormModal } from "@/components/admin/dashboard-form";
-import { NotificationCenter } from "@/components/admin/NotificationCenter";
 import { useClientBoardPreferences } from "@/components/admin/useClientBoardPreferences";
 import { defaultBoardDisplay, moveClientCardInOrder, orderClientCards, type BoardDisplay, type ClientBoardPreferences } from "@/lib/clients/board-preferences";
 import type { BusinessProfile } from "@/lib/clients/business";
@@ -235,89 +235,81 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
   }
 
   return (
-    <div className={`flex min-w-0 flex-col gap-4 ${view === "board" ? "lg:h-[max(36rem,calc(100dvh-4rem))]" : ""}`}>
+    <div className={`flex min-w-0 flex-col gap-4 ${view === "board" ? "lg:h-[max(27rem,calc(100dvh-3.25rem-var(--dashboard-header-height,5.625rem)))]" : ""}`}>
       {quoteMessage && <DashboardSuccessToast message={quoteMessage} onDismiss={dismissQuoteMessage} />}
-      <header className="sticky top-16 z-20 -mx-4 grid min-h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2.5 bg-[#f7f7fb] px-4 py-1.5 sm:-mx-6 sm:px-6 lg:top-0 lg:mx-0 lg:px-0 xl:grid-cols-[auto_minmax(0,1fr)_auto] xl:gap-3 2xl:min-h-15 2xl:gap-4">
-        <h1 className="min-w-0 text-3xl font-bold tracking-[-0.05em] text-navy sm:text-4xl 2xl:text-[2.65rem]">Clientes</h1>
-        <div role="group" aria-label="Controles de clientes" className="relative z-10 order-last col-span-2 flex min-w-0 flex-wrap items-center gap-2 rounded-2xl border border-border bg-white p-2 shadow-sm xl:order-none xl:col-span-1 xl:flex-nowrap">
-          <div className="relative min-w-36 flex-1 xl:min-w-28">
-            <Search size={17} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-            <input aria-label="Buscar cliente" placeholder="Buscar cliente, contacto o RUT" className="dashboard-field h-10 rounded-xl pl-9 2xl:h-11 2xl:text-base"
-              value={search} onChange={(event) => setSearch(event.target.value)} />
-          </div>
-
-          <div ref={filtersMenu} className="relative shrink-0 max-sm:ml-auto" onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) setFiltersOpen(false);
-          }} onKeyDown={(event) => {
-            if (event.key !== "Escape" || !filtersOpen) return;
-            event.stopPropagation();
-            setFiltersOpen(false);
-            filtersTrigger.current?.focus();
-          }}>
-            <button ref={filtersTrigger} type="button" aria-expanded={filtersOpen} aria-controls={filtersId}
-              onClick={() => setFiltersOpen((value) => !value)}
-              className={`inline-flex h-10 items-center gap-1.5 rounded-xl border border-border px-2.5 text-sm font-semibold hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary sm:px-3 2xl:h-11 ${filtersOpen || activeFilterCount ? "bg-primary/10 text-primary" : "bg-white text-foreground"}`}>
-              <SlidersHorizontal size={16} aria-hidden="true" /> Filtros
-              {activeFilterCount > 0 && <span className="tabular-nums">({activeFilterCount})</span>}
-              <ChevronDown size={14} aria-hidden="true" />
-            </button>
-            <div id={filtersId} hidden={!filtersOpen} className="absolute right-0 top-full z-30 mt-2 max-h-[min(36rem,55dvh)] w-[min(17rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-border bg-white p-3 shadow-lg sm:left-0 sm:right-auto">
-              <div className="space-y-2.5">
-                <ClientFilterGroup label="Estado" options={CLIENT_STATUSES.map((entry) => [entry, getClientStatusLabel(entry)])} selected={statuses}
-                  onToggle={(entry) => setDisplay({ statuses: toggleFilter(current.current.display.statuses, entry) })} />
-                <ClientFilterGroup label="Ejecutivo" options={[...executives]} selected={selectedExecutives}
-                  onToggle={(entry) => setDisplay({ executives: toggleFilter(current.current.display.executives, entry) })} />
-                <ClientFilterGroup label="Servicio" options={services.map((entry) => [entry, entry])} selected={selectedServices}
-                  onToggle={(entry) => setDisplay({ services: toggleFilter(selectedServices, entry) })} />
-                {view === "board" && <fieldset className="border-t border-border pt-1.5">
-                  <legend className="pr-2 text-xs font-semibold text-muted">Columnas visibles</legend>
-                  <button type="button" className="min-h-8 text-xs font-semibold text-primary hover:underline"
-                    onClick={() => setDisplay({ columns: selectedColumns.size === CRM_COLUMNS.length ? defaultColumns : CRM_COLUMNS.map(({ id }) => id) })}>
-                    {selectedColumns.size === CRM_COLUMNS.length ? "Restaurar columnas predeterminadas" : "Mostrar todas las columnas"}
-                  </button>
-                  {CRM_COLUMNS.map(({ id, label }) => <label key={id} className="flex min-h-8 items-center gap-2 text-sm">
-                    <input type="checkbox" className="size-4 accent-primary" checked={selectedColumns.has(id)}
-                      onChange={(event) => {
-                        const next = new Set(current.current.display.columns);
-                        if (event.target.checked) next.add(id);
-                        else next.delete(id);
-                        setDisplay({ columns: [...next] });
-                      }} />
-                    {label}
-                  </label>)}
-                </fieldset>}
-                {activeFilterCount > 0 && <button type="button" className="min-h-9 text-sm font-semibold text-primary hover:underline"
-                  onClick={() => { setDisplay({ statuses: [], executives: [], services: [], ...(view === "board" ? { columns: defaultColumns } : {}) }); filtersTrigger.current?.focus(); }}>Limpiar filtros</button>}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex basis-full items-center gap-1.5 sm:basis-auto xl:shrink-0">
-            <div role="group" aria-label="Vista de clientes" className="flex min-w-0 flex-1 items-center rounded-xl border border-border p-0.5 sm:flex-none">
-              {(["board", "list", "archived"] as const).map((entry) => <button key={entry} type="button" aria-pressed={view === entry}
-                onClick={() => setDisplay({ view: entry })} className={`min-h-9 flex-1 rounded-lg px-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary sm:flex-none sm:px-3 2xl:min-h-10 ${view === entry ? "bg-primary/10 text-primary" : "text-muted hover:bg-slate-50 hover:text-foreground"}`}>
-                {entry === "board" ? "Tablero" : entry === "list" ? "Lista" : "Archivados"}
-              </button>)}
-            </div>
-            {view === "board" && <button type="button" disabled={!collapsible.length}
-              onClick={() => setCardsCollapsed(collapsible.map(({ id }) => id), !allCollapsed)}
-              aria-label={allCollapsed ? "Expandir todo el tablero" : "Minimizar todo el tablero"}
-              title={allCollapsed ? "Expandir todo" : "Minimizar todo"}
-              className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2.5 text-sm font-semibold text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">
-              {allCollapsed ? <ChevronsUpDown size={17} aria-hidden="true" /> : <ChevronsDownUp size={17} aria-hidden="true" />}
-              <span className="hidden whitespace-nowrap sm:max-xl:inline min-[1400px]:inline">{allCollapsed ? "Expandir todo" : "Minimizar todo"}</span>
-            </button>}
-          </div>
+      <DashboardPageHeader icon="clientes" eyebrow="Gestión de clientes" title="Clientes"
+        action={{ label: "Nuevo cliente", onClick: () => setCreating(true) }} />
+      <div role="group" aria-label="Controles de clientes" className="sticky top-16 z-20 flex min-w-0 shrink-0 flex-wrap items-center gap-2 rounded-2xl border border-border bg-white p-2 shadow-sm lg:top-0 xl:flex-nowrap">
+        <span className="sr-only">{accounts.length} {accounts.length === 1 ? "cliente" : "clientes"}</span>
+        <div className="relative min-w-36 flex-1 xl:min-w-28">
+          <Search size={17} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+          <input aria-label="Buscar cliente" placeholder="Buscar cliente, contacto o RUT" className="dashboard-field h-10 rounded-xl pl-9 2xl:h-11 2xl:text-base"
+            value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
-        <div className="relative z-20 flex items-center gap-2 sm:gap-3">
-          <span className="sr-only">{accounts.length} {accounts.length === 1 ? "cliente" : "clientes"}</span>
-          <NotificationCenter />
-          <button type="button" onClick={() => setCreating(true)}
-            className="inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-primary to-[#7b25d1] px-3 text-sm font-semibold text-white hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:px-4">
-            <Plus size={16} aria-hidden="true" /> Nuevo cliente
+
+        <div ref={filtersMenu} className="relative shrink-0 max-sm:ml-auto" onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFiltersOpen(false);
+        }} onKeyDown={(event) => {
+          if (event.key !== "Escape" || !filtersOpen) return;
+          event.stopPropagation();
+          setFiltersOpen(false);
+          filtersTrigger.current?.focus();
+        }}>
+          <button ref={filtersTrigger} type="button" aria-expanded={filtersOpen} aria-controls={filtersId}
+            onClick={() => setFiltersOpen((value) => !value)}
+            className={`inline-flex h-10 items-center gap-1.5 rounded-xl border border-border px-2.5 text-sm font-semibold hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary sm:px-3 2xl:h-11 ${filtersOpen || activeFilterCount ? "bg-primary/10 text-primary" : "bg-white text-foreground"}`}>
+            <SlidersHorizontal size={16} aria-hidden="true" /> Filtros
+            {activeFilterCount > 0 && <span className="tabular-nums">({activeFilterCount})</span>}
+            <ChevronDown size={14} aria-hidden="true" />
           </button>
+          <div id={filtersId} hidden={!filtersOpen} className="absolute right-0 top-full z-30 mt-2 max-h-[min(36rem,55dvh)] w-[min(17rem,calc(100vw-2rem))] overflow-y-auto rounded-2xl border border-border bg-white p-3 shadow-lg sm:left-0 sm:right-auto">
+            <div className="space-y-2.5">
+              <ClientFilterGroup label="Estado" options={CLIENT_STATUSES.map((entry) => [entry, getClientStatusLabel(entry)])} selected={statuses}
+                onToggle={(entry) => setDisplay({ statuses: toggleFilter(current.current.display.statuses, entry) })} />
+              <ClientFilterGroup label="Ejecutivo" options={[...executives]} selected={selectedExecutives}
+                onToggle={(entry) => setDisplay({ executives: toggleFilter(current.current.display.executives, entry) })} />
+              <ClientFilterGroup label="Servicio" options={services.map((entry) => [entry, entry])} selected={selectedServices}
+                onToggle={(entry) => setDisplay({ services: toggleFilter(selectedServices, entry) })} />
+              {view === "board" && <fieldset className="border-t border-border pt-1.5">
+                <legend className="pr-2 text-xs font-semibold text-muted">Columnas visibles</legend>
+                <button type="button" className="min-h-8 text-xs font-semibold text-primary hover:underline"
+                  onClick={() => setDisplay({ columns: selectedColumns.size === CRM_COLUMNS.length ? defaultColumns : CRM_COLUMNS.map(({ id }) => id) })}>
+                  {selectedColumns.size === CRM_COLUMNS.length ? "Restaurar columnas predeterminadas" : "Mostrar todas las columnas"}
+                </button>
+                {CRM_COLUMNS.map(({ id, label }) => <label key={id} className="flex min-h-8 items-center gap-2 text-sm">
+                  <input type="checkbox" className="size-4 accent-primary" checked={selectedColumns.has(id)}
+                    onChange={(event) => {
+                      const next = new Set(current.current.display.columns);
+                      if (event.target.checked) next.add(id);
+                      else next.delete(id);
+                      setDisplay({ columns: [...next] });
+                    }} />
+                  {label}
+                </label>)}
+              </fieldset>}
+              {activeFilterCount > 0 && <button type="button" className="min-h-9 text-sm font-semibold text-primary hover:underline"
+                onClick={() => { setDisplay({ statuses: [], executives: [], services: [], ...(view === "board" ? { columns: defaultColumns } : {}) }); filtersTrigger.current?.focus(); }}>Limpiar filtros</button>}
+            </div>
+          </div>
         </div>
-      </header>
+
+        <div className="flex basis-full items-center gap-1.5 sm:basis-auto xl:shrink-0">
+          <div role="group" aria-label="Vista de clientes" className="flex min-w-0 flex-1 items-center rounded-xl border border-border p-0.5 sm:flex-none">
+            {(["board", "list", "archived"] as const).map((entry) => <button key={entry} type="button" aria-pressed={view === entry}
+              onClick={() => setDisplay({ view: entry })} className={`min-h-9 flex-1 rounded-lg px-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-primary sm:flex-none sm:px-3 2xl:min-h-10 ${view === entry ? "bg-primary/10 text-primary" : "text-muted hover:bg-slate-50 hover:text-foreground"}`}>
+              {entry === "board" ? "Tablero" : entry === "list" ? "Lista" : "Archivados"}
+            </button>)}
+          </div>
+          {view === "board" && <button type="button" disabled={!collapsible.length}
+            onClick={() => setCardsCollapsed(collapsible.map(({ id }) => id), !allCollapsed)}
+            aria-label={allCollapsed ? "Expandir todo el tablero" : "Minimizar todo el tablero"}
+            title={allCollapsed ? "Expandir todo" : "Minimizar todo"}
+            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2.5 text-sm font-semibold text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-50">
+            {allCollapsed ? <ChevronsUpDown size={17} aria-hidden="true" /> : <ChevronsDownUp size={17} aria-hidden="true" />}
+            <span className="hidden whitespace-nowrap sm:max-xl:inline min-[1400px]:inline">{allCollapsed ? "Expandir todo" : "Minimizar todo"}</span>
+          </button>}
+        </div>
+      </div>
       {successMessage && <p role="status" className="shrink-0 text-sm font-medium text-emerald-700">{successMessage}</p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {saveFailed && <p role="alert" className="text-sm text-red-700">No se pudo guardar tu configuración.{" "}

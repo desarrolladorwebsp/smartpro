@@ -720,6 +720,7 @@ model QuoteItem {
   tax             Decimal      @db.Decimal(12, 2)
   total           Decimal      @db.Decimal(12, 2)
   sortOrder       Int          @default(0)
+  projectDeliveryItem SaleProjectDeliveryItem?
 
   @@index([quoteId])
   @@index([planId])
@@ -798,6 +799,7 @@ model Sale {
   collectionDues   SaleCollectionDue[]
   collectionEmailPreference SaleCollectionEmailPreference?
   collectionEmailDeliveries SaleCollectionEmailDelivery[]
+  projectDeliveries SaleProjectDelivery[]
   internalComments SaleInternalComment[]
 
   @@index([clientId])
@@ -882,6 +884,55 @@ model SaleCollectionEmailDelivery {
 
   @@unique([saleId, sequence, dueOn], map: "SaleCollectionEmailDelivery_installment_key")
   @@index([saleId, dueOn])
+}
+
+model SaleProjectDelivery {
+  id               String   @id @default(cuid())
+  saleId           String
+  sale             Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  recipientName    String   @db.VarChar(191)
+  recipientEmail   String   @db.VarChar(191)
+  createdByEmail   String   @db.VarChar(191)
+  notes            String   @db.Text
+  resources        Json
+  afterSales       Json?
+  createdAt        DateTime @default(now())
+  sentAt           DateTime?
+  lastSentAt       DateTime?
+  receivedAt       DateTime?
+  lastError        String   @default("") @db.VarChar(191)
+  lastAttemptAt    DateTime?
+  attemptStartedAt DateTime?
+  attemptCount     Int      @default(0)
+  nextReminderAt   DateTime?
+  items            SaleProjectDeliveryItem[]
+  attachments      SaleProjectDeliveryAttachment[]
+
+  @@index([saleId, createdAt])
+  @@index([receivedAt, nextReminderAt])
+}
+
+model SaleProjectDeliveryItem {
+  id          String              @id @default(cuid())
+  deliveryId  String
+  delivery    SaleProjectDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  quoteItemId String              @unique
+  quoteItem   QuoteItem           @relation(fields: [quoteItemId], references: [id], onDelete: Restrict)
+  name        String              @db.VarChar(191)
+  quantity    Int
+
+  @@index([deliveryId])
+}
+
+model SaleProjectDeliveryAttachment {
+  id          String              @id @default(cuid())
+  deliveryId  String
+  delivery    SaleProjectDelivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  name        String              @db.VarChar(191)
+  mimeType    String              @db.VarChar(127)
+  content     Bytes               @db.MediumBlob
+
+  @@index([deliveryId])
 }
 
 model SalePayment {

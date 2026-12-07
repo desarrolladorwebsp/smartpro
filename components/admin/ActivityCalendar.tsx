@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CalendarClock, ChevronLeft, ChevronRight, SlidersHorizontal, Trash2, Video, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, SlidersHorizontal, Trash2, Video, X } from "lucide-react";
 
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import { ActivityEditor, activityEndpoint, eventTimeLabel, updateActivityArchive } from "@/components/admin/ActivityEditor";
@@ -215,8 +215,7 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
   }) : days.map((day) => ({ key: day, day, label: dayLabel.format(parseCalendarDate(day)!), intervals: activityIntervals(visible, day, startHour * 60, endHour * 60) }));
 
   return <div className="min-w-0 space-y-5">
-    <DashboardPageHeader title="Actividades" eyebrow="Agenda del equipo"
-      leading={<CalendarClock size={22} />}
+    <DashboardPageHeader icon="actividades" title="Actividades" eyebrow="Agenda del equipo"
       action={{ label: "Nueva actividad", onClick: () => setEditing({ start: selected + "T09:00" }) }} />
     <section aria-label="Calendario de actividades" className="min-w-0 rounded-[24px] border border-border bg-white shadow-sm">
       <div className="space-y-2 border-b border-border p-3 sm:p-4">

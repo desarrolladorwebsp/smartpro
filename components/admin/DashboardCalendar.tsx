@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Copy, Pencil, Trash2, Video, Wallet } from "lucide-react";
+import { Bell, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Copy, Pencil, Trash2, Video, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useState, useTransition, type FormEvent } from "react";
@@ -11,11 +11,13 @@ import { CalendarCollectionRow } from "./CalendarCollectionRow";
 import { ClientServiceIcons } from "./ClientServiceInterests";
 import { CalendarSlotDialog } from "./CalendarSlotDialog";
 import { activityNoticeMessage, CalendarNotificationFields } from "./CalendarNotificationFields";
+import { DashboardPageHeader } from "./DashboardPageHeader";
 import { DashboardFormFooter, DashboardFormModal } from "./dashboard-form";
 import type { CalendarActivity, CalendarClient, CalendarParticipant, CalendarReminder, CalendarZoomMeeting } from "./calendar-types";
 
 const views = ["Día", "Semana", "Mes"] as const;
 type CalendarView = (typeof views)[number];
+type CalendarEditor = { kind: "create"; time?: string } | { kind: "edit"; activity: CalendarActivity };
 const meetingScopes = [{ value: "mine", label: "Mis reuniones" }, { value: "all", label: "Todas las reuniones" }] as const;
 type MeetingScope = (typeof meetingScopes)[number]["value"];
 
@@ -296,7 +298,9 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialRemin
   );
   const [deletedMeetingIds, setDeletedMeetingIds] = useState<Set<string>>(() => new Set());
   const [activityToDelete, setActivityToDelete] = useState<CalendarActivity | null>(null);
-  const [activityToEdit, setActivityToEdit] = useState<CalendarActivity | null>(null);
+  const [editor, setEditor] = useState<CalendarEditor | null>(null);
+  const activityToEdit = editor?.kind === "edit" ? editor.activity : null;
+  const timeToCreate = editor?.kind === "create" ? editor.time : undefined;
   const [feedback, setFeedback] = useState("");
   const [showCollections, setShowCollections] = useState(true);
   const meetings = (meetingChanges.source === initialMeetings ? meetingChanges.meetings : initialMeetings)
@@ -315,7 +319,6 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialRemin
     };
   }, [hasPendingInvitations, router, showCollections]);
   const [reminders, setReminders] = useState(initialReminders);
-  const [slot, setSlot] = useState<string | null>(null);
   const [view, setView] = useState<CalendarView>(initialClientKey ? "Día" : "Semana");
   const [selected, setSelected] = useState(() => new Date(`${initialToday}T00:00:00Z`));
   const selectedDate = selected.toISOString().slice(0, 10);
@@ -372,8 +375,7 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialRemin
   }
 
   function closeEditor() {
-    setActivityToEdit(null);
-    setSlot(null);
+    setEditor(null);
   }
 
   const deleteContact = activityToDelete && clients.find(({ id }) => id === activityToDelete.clientKey)
@@ -389,19 +391,15 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialRemin
     setView("Día");
   }
 
-  return (
+  return <>
+    <DashboardPageHeader icon="calendario" eyebrow="Agenda comercial" title="Calendario"
+      action={{ label: "Agendar actividad", onClick: () => setEditor({ kind: "create" }) }} />
     <div className="mx-auto w-full min-w-0 max-w-6xl space-y-5">
-      <header className="flex items-center gap-3">
-        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
-          <CalendarDays size={22} aria-hidden="true" />
-        </span>
-        <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Calendario</h1>
-      </header>
       {feedback && <p role="status" className="rounded-xl bg-slate-50 px-4 py-2 text-sm">{feedback}</p>}
 
       {initialClientKey && (
         <p className="rounded-xl bg-primary/10 px-4 py-3 text-sm text-foreground">
-          Elige un horario para agendar con <strong>{clients.find(({ id }) => id === initialClientKey)?.name}</strong>.
+          Agenda con <strong>{clients.find(({ id }) => id === initialClientKey)?.name}</strong>.
         </p>
       )}
       <section aria-label="Calendario" className="overflow-hidden rounded-2xl border border-border bg-white shadow-sm">
@@ -455,7 +453,7 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialRemin
           <ul aria-label="Horarios del día" className="grid grid-cols-2 gap-2 border-t border-border p-3 sm:grid-cols-4 sm:p-5">
             {calendarTimeSlots.map((time) => (
               <CalendarTimeButton key={time} time={time} activities={dayActivities.filter((activity) => activity.time === time)}
-                clients={clients} onClick={() => setSlot(time)} />
+                clients={clients} onClick={() => setEditor({ kind: "create", time })} />
             ))}
           </ul>
         ) : (
@@ -511,7 +509,7 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialRemin
                       {collections.map((due) => <CalendarCollectionRow key={`collection:${due.id}`} due={due} showExecutive={Boolean(meetingScope)} />)}
                       {activities.map((activity) => (
                         <ActivityRow key={`${"joinUrl" in activity ? "meeting" : "reminder"}:${activity.id}`}
-                          activity={activity} clients={clients} onEdit={() => setActivityToEdit(activity)} onDelete={() => setActivityToDelete(activity)} />
+                          activity={activity} clients={clients} onEdit={() => setEditor({ kind: "edit", activity })} onDelete={() => setActivityToDelete(activity)} />
                       ))}
                     </ul>
                   </div>
@@ -524,8 +522,8 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialRemin
       {activityToDelete && <DeleteActivityDialog activity={activityToDelete} participants={participants}
         clientEmail={activityToDelete.notificationTargets?.clientEmail || deleteContact?.email || ""}
         onClose={() => setActivityToDelete(null)} onDeleted={removeDeletedActivity} />}
-      {(slot || activityToEdit) && <CalendarSlotDialog key={activityToEdit?.id ?? slot} date={activityToEdit?.date ?? selectedDate}
-        startTime={slot ?? undefined} today={initialToday} editing={activityToEdit ?? undefined}
+      {editor && <CalendarSlotDialog key={activityToEdit?.id ?? timeToCreate ?? selectedDate} date={activityToEdit?.date ?? selectedDate}
+        startTime={timeToCreate} today={initialToday} editing={activityToEdit ?? undefined}
         zoomConfigured={zoomConfigured} clients={clients} participants={participants} initialClientKey={initialClientKey}
         onClose={closeEditor}
         onContactAdded={(clientKey, contact) => setAddedContacts((current) => ({
@@ -533,5 +531,5 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialRemin
         }))}
         onMeetingSaved={savedMeeting} onSaved={savedReminder} />}
     </div>
-  );
+  </>;
 }

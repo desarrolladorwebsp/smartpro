@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import Link from "next/link";
 
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import { DashboardDataError } from "@/components/admin/DashboardDataError";
@@ -44,12 +43,16 @@ async function PurchaseDetailContent({ params }: { params: Promise<{ id: string 
 
   if (!order) {
     return (
-      <div className="rounded-[26px] border border-dashed border-border bg-white p-8 text-center shadow-[0_18px_46px_rgba(16,16,36,0.04)]">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.28em] text-primary">Compra</p>
-        <h1 className="mt-2 text-2xl font-bold tracking-[-0.05em] text-foreground">No se encontró la orden</h1>
-        <Link href="/dashboard/ventas" className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-gradient-to-r from-primary to-magenta px-5 text-sm font-semibold text-white">
-          Volver a ventas
-        </Link>
+      <div className="space-y-6">
+        <DashboardPageHeader
+          icon="compras"
+          eyebrow="Compra"
+          title="Detalle de compra"
+          action={{ label: "Volver a ventas", href: "/dashboard/ventas", icon: "back", variant: "secondary" }}
+        />
+        <p role="status" className="rounded-[26px] border border-dashed border-border bg-white p-8 text-center text-sm text-muted">
+          No se encontró la orden.
+        </p>
       </div>
     );
   }

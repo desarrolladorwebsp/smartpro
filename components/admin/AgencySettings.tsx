@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Plus, Save } from "lucide-react";
+import { Save } from "lucide-react";
 
+import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import type { AgencyProfile } from "@/lib/agencies/types";
 
 const FIELDS: Array<{ key: keyof AgencyProfile; label: string; group: string; placeholder?: string }> = [
@@ -52,6 +53,13 @@ export function AgencySettings({ initialAgencies }: { initialAgencies: AgencyPro
     setMessage("");
   }
 
+  function startNewAgency() {
+    setDraft(blankAgency());
+    setSelectedId("");
+    setIsNew(true);
+    setMessage("");
+  }
+
   async function save() {
     setSaving(true);
     setMessage("");
@@ -76,55 +84,56 @@ export function AgencySettings({ initialAgencies }: { initialAgencies: AgencyPro
   }
 
   return (
-    <div className="space-y-5">
-      <section className="rounded-3xl border border-border bg-white p-5 sm:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-sm text-muted">Cada cotización guarda una copia de estos datos al crearla.</p>
-            <label className="mt-4 block max-w-sm">
-              <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted">Agencia</span>
-              <select value={isNew ? "" : selectedId} onChange={(event) => selectAgency(event.target.value)} className="dashboard-field">
-                {agencies.map((agency) => <option key={agency.id} value={agency.id}>{agency.brandName}</option>)}
-                {isNew ? <option value="">Nueva agencia</option> : null}
-              </select>
-            </label>
-          </div>
-          <button type="button" onClick={() => { setDraft(blankAgency()); setSelectedId(""); setIsNew(true); setMessage(""); }} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-border px-4 text-sm font-semibold hover:border-primary/40 hover:text-primary">
-            <Plus size={16} /> Agregar agencia
+    <>
+      <DashboardPageHeader
+        icon="agencias"
+        eyebrow="Gestión comercial"
+        title="Agencias"
+        action={{ label: "Agregar agencia", onClick: startNewAgency }}
+      />
+      <div className="mx-auto mt-6 max-w-5xl space-y-5">
+        <section className="rounded-3xl border border-border bg-white p-5 sm:p-6">
+          <p className="max-w-2xl text-sm leading-6 text-muted">Administra la identidad, los datos de contacto y las cuentas bancarias que se usarán en nuevas cotizaciones. Cada cotización guarda una copia de estos datos al crearla.</p>
+          <label className="mt-4 block max-w-sm">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-muted">Agencia</span>
+            <select value={isNew ? "" : selectedId} onChange={(event) => selectAgency(event.target.value)} className="dashboard-field">
+              {agencies.map((agency) => <option key={agency.id} value={agency.id}>{agency.brandName}</option>)}
+              {isNew ? <option value="">Nueva agencia</option> : null}
+            </select>
+          </label>
+        </section>
+
+        {(["Identidad", "Contacto", "Datos bancarios"] as const).map((group) => (
+          <section key={group} className="rounded-3xl border border-border bg-white p-5 sm:p-6">
+            <h2 className="text-lg font-bold">{group}</h2>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              {FIELDS.filter((field) => field.group === group).map((field) => (
+                <label key={field.key} className="block">
+                  <span className="mb-1.5 block text-sm font-semibold">{field.label}</span>
+                  <input
+                    value={String(draft[field.key])}
+                    onChange={(event) => setDraft((current) => ({ ...current, [field.key]: event.target.value }))}
+                    className="dashboard-field"
+                    placeholder={field.placeholder}
+                  />
+                </label>
+              ))}
+            </div>
+          </section>
+        ))}
+
+        <label className="flex items-center gap-3 rounded-2xl border border-border bg-white px-4 py-3 text-sm">
+          <input type="checkbox" checked={draft.active} onChange={(event) => setDraft((current) => ({ ...current, active: event.target.checked }))} />
+          Disponible para nuevas cotizaciones
+        </label>
+
+        {message ? <p className="rounded-2xl border border-border bg-white p-4 text-sm" role="status">{message}</p> : null}
+        <div className="flex justify-end">
+          <button type="button" onClick={() => void save()} disabled={saving} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-gradient-to-r from-primary to-magenta px-5 text-sm font-semibold text-white disabled:opacity-60">
+            <Save size={16} /> {saving ? "Guardando..." : "Guardar configuración"}
           </button>
         </div>
-      </section>
-
-      {(["Identidad", "Contacto", "Datos bancarios"] as const).map((group) => (
-        <section key={group} className="rounded-3xl border border-border bg-white p-5 sm:p-6">
-          <h2 className="text-lg font-bold">{group}</h2>
-          <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            {FIELDS.filter((field) => field.group === group).map((field) => (
-              <label key={field.key} className="block">
-                <span className="mb-1.5 block text-sm font-semibold">{field.label}</span>
-                <input
-                  value={String(draft[field.key])}
-                  onChange={(event) => setDraft((current) => ({ ...current, [field.key]: event.target.value }))}
-                  className="dashboard-field"
-                  placeholder={field.placeholder}
-                />
-              </label>
-            ))}
-          </div>
-        </section>
-      ))}
-
-      <label className="flex items-center gap-3 rounded-2xl border border-border bg-white px-4 py-3 text-sm">
-        <input type="checkbox" checked={draft.active} onChange={(event) => setDraft((current) => ({ ...current, active: event.target.checked }))} />
-        Disponible para nuevas cotizaciones
-      </label>
-
-      {message ? <p className="rounded-2xl border border-border bg-white p-4 text-sm" role="status">{message}</p> : null}
-      <div className="flex justify-end">
-        <button type="button" onClick={() => void save()} disabled={saving} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-gradient-to-r from-primary to-magenta px-5 text-sm font-semibold text-white disabled:opacity-60">
-          <Save size={16} /> {saving ? "Guardando..." : "Guardar configuración"}
-        </button>
       </div>
-    </div>
+    </>
   );
 }

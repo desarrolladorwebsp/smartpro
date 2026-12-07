@@ -333,7 +333,7 @@ export function SalesDashboard({ initialSales, initialCollections, accounts, ini
         onCreated={(sale) => {
           if (initialQuote) {
             const saleUrl = `/dashboard/ventas/${encodeURIComponent(sale.id)}`;
-            router.replace(sale.balanceDue > 0 ? `${saleUrl}?cobro=1` : saleUrl);
+            router.replace(sale.balanceDue > 0 ? `${saleUrl}?vista=cobros&cobro=1` : saleUrl);
             return;
           }
           setSales((current) => [sale, ...current.filter((entry) => entry.id !== sale.id)]);

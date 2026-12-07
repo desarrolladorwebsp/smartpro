@@ -16,6 +16,8 @@ import { formatCurrency } from "@/lib/orders/service";
 import { hasQuotePaymentRecipient } from "@/lib/quotes/checkout";
 import { getQuoteById } from "@/lib/quotes/repository";
 import { getQuoteStatusLabel, type QuoteRecord, type QuoteStatus } from "@/lib/quotes/types";
+import { getSaleCollection } from "@/lib/sales/collection-repository";
+import { getSaleByQuoteId } from "@/lib/sales/repository";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +55,7 @@ export default function QuoteDetailPage({ params, searchParams }: QuoteDetailPag
 }
 
 async function QuoteDetailContent({ params, searchParams }: QuoteDetailPageProps) {
-  await requireAdminSession();
+  const session = await requireAdminSession();
 
   const { editar, enviar, origen } = await searchParams;
   const fromClientBoard = origen === "clientes";
@@ -87,17 +89,32 @@ async function QuoteDetailContent({ params, searchParams }: QuoteDetailPageProps
 
   if (!quote) {
     return (
-      <div className="rounded-[26px] border border-dashed border-border bg-white p-8 text-center shadow-[0_18px_46px_rgba(16,16,36,0.04)]">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.28em] text-primary">Cotización</p>
-        <h1 className="mt-2 text-2xl font-bold tracking-[-0.05em] text-foreground">No se encontró la cotización</h1>
-        <Link
-          href="/dashboard/cotizaciones"
-          className="mt-6 inline-flex min-h-11 items-center justify-center rounded-full bg-gradient-to-r from-primary to-magenta px-5 text-sm font-semibold text-white"
-        >
-          Volver a cotizaciones
-        </Link>
+      <div className="space-y-6">
+        <DashboardPageHeader
+          icon="cotizaciones"
+          eyebrow="Cotización"
+          title="Detalle de cotización"
+          action={{ label: "Volver a cotizaciones", href: "/dashboard/cotizaciones", icon: "back", variant: "secondary" }}
+        />
+        <p role="status" className="rounded-[26px] border border-dashed border-border bg-white p-8 text-center text-sm text-muted">
+          No se encontró la cotización.
+        </p>
       </div>
     );
+  }
+
+  let deliveryAction: { href: string; label: string } | null = null;
+  if (quote.status === "ACCEPTED" && quote.clientId) {
+    try {
+      const sale = await getSaleByQuoteId(quote.id);
+      if (sale && await getSaleCollection(sale.id, session)) {
+        deliveryAction = { href: `/dashboard/ventas/${encodeURIComponent(sale.id)}?vista=entregas`, label: "Ver entregas" };
+      } else if (!sale && session.role === "ADMIN") {
+        deliveryAction = { href: `/dashboard/ventas?cotizacion=${encodeURIComponent(quote.id)}`, label: "Registrar venta" };
+      }
+    } catch (error) {
+      console.error("[smartpro:dashboard:cotizaciones:entregas] Error al consultar la venta vinculada", error);
+    }
   }
 
   return (
@@ -116,9 +133,16 @@ async function QuoteDetailContent({ params, searchParams }: QuoteDetailPageProps
               <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-primary">Detalle comercial</p>
               <h2 className="mt-2 text-xl font-bold tracking-[-0.05em] text-foreground">Servicios cotizados</h2>
             </div>
-            <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusStyles[quote.status]}`}>
-              {getQuoteStatusLabel(quote.status)}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`inline-flex rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusStyles[quote.status]}`}>
+                {getQuoteStatusLabel(quote.status)}
+              </span>
+              {deliveryAction && (
+                <Link href={deliveryAction.href} className="inline-flex min-h-9 items-center rounded-full border border-border px-3 text-sm font-semibold text-primary hover:bg-primary/5">
+                  {deliveryAction.label}
+                </Link>
+              )}
+            </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">

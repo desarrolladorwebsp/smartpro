@@ -78,7 +78,7 @@ async function SalesPageContent({ searchParams }: SalesPageProps) {
     } else {
       const accountId = commercialClientId(requestedQuote.clientId, requestedQuote.businessId);
       const account = accounts.find((entry) => entry.id === accountId);
-      if (existingSale) redirect(`/dashboard/ventas/${encodeURIComponent(existingSale.id)}?cobro=1`);
+      if (existingSale) redirect(`/dashboard/ventas/${encodeURIComponent(existingSale.id)}?vista=cobros&cobro=1`);
       if (!account?.contacts.some((contact) => contact.id === requestedQuote.clientId)) {
         quoteError = "El cliente o el contacto de esta cotización ya no está disponible.";
       } else {
