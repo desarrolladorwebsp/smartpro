@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
+import type { PrismaClient } from "@prisma/client";
+import { notifyCalendarActivity, planCalendarNotifications } from "../calendar-activity-notifications";
 import { sendEmail, sendPlainTextEmail } from "./resend";
 import { buildZoomInvitationEmail } from "./zoom-invitation";
 
@@ -166,4 +168,83 @@ test("la invitación de Zoom añade enlaces y un adjunto de calendario válido e
       assert.equal(outlook.searchParams.get("body"), `Unirse por Zoom: ${joinUrl}`);
     }
   }
+});
+
+test("el motivo interno de Zoom se reserva para los ejecutivos y queda fuera de la invitación compartida", async (t) => {
+  const requests: Array<{
+    to: string[];
+    bcc?: string[];
+    subject: string;
+    text: string;
+    html: string;
+    attachments: Array<{ content: string }>;
+  }> = [];
+  const previous = { apiKey: process.env.RESEND_API_KEY, appUrl: process.env.APP_URL };
+  process.env.RESEND_API_KEY = "re_test";
+  process.env.APP_URL = "https://smartpro.cl";
+  t.after(() => {
+    if (previous.apiKey === undefined) delete process.env.RESEND_API_KEY;
+    else process.env.RESEND_API_KEY = previous.apiKey;
+    if (previous.appUrl === undefined) delete process.env.APP_URL;
+    else process.env.APP_URL = previous.appUrl;
+  });
+  t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    assert.equal(String(input), "https://api.resend.com/emails");
+    requests.push(JSON.parse(String(init?.body)));
+    return Response.json({ id: "email-test" });
+  });
+
+  const client = "cliente@example.test";
+  const savedClient = "cliente-anterior@example.test";
+  const contactEmail = "contacto-cliente@example.test";
+  const executive = "ejecutivo@example.test";
+  const copy = "contacto@smartpro.cl";
+  const reason = "MOTIVO_PRIVADO_QA <revisar>";
+  const meeting = {
+    id: "qa-meeting", date: "2026-12-15", time: "11:30", title: "Reunión SmartPro", duration: 30,
+    joinUrl: "https://zoom.us/j/123456789", reason, clientKey: "business:qa", contactId: "qa-contact",
+  };
+  const db = {
+    client: {
+      findUnique: async ({ where }: { where: { id: string; deletedAt: null } }) => {
+        assert.deepEqual(where, { id: meeting.contactId, deletedAt: null });
+        return { email: ` ${contactEmail.toUpperCase()} ` };
+      },
+    },
+  } as unknown as PrismaClient;
+  const form = new FormData();
+  form.set("sendInvitation", "on");
+  form.set("invitationEmail", client);
+  form.set("notifyParticipants", "on");
+  const plan = await planCalendarNotifications(db, form, meeting, true, savedClient.toUpperCase());
+  assert.equal(plan.recipient, client);
+  assert.equal(plan.targets.clientEmail, client);
+  plan.executiveEmails = [client, executive, savedClient, contactEmail];
+  const delivered = await notifyCalendarActivity(meeting, "updated", plan);
+  assert.deepEqual(delivered, { client: "sent", internal: "sent" });
+  assert.equal(requests.length, 3);
+
+  const generalCopy = requests.find(({ to }) => to.includes(copy));
+  assert.deepEqual(generalCopy?.bcc, [savedClient, contactEmail]);
+  const privateCopy = requests.find(({ to }) => to.includes(executive));
+  assert.ok(privateCopy);
+  assert.match(privateCopy.html, /MOTIVO_PRIVADO_QA &lt;revisar&gt;/);
+  assert.ok(privateCopy.text.includes(reason));
+  for (const message of requests) {
+    const hasReason: boolean = message === privateCopy;
+    const destinations = [...message.to, ...(message.bcc ?? [])];
+    assert.equal(destinations.some((email) => [client, savedClient, contactEmail, copy].includes(email)), !hasReason);
+    assert.equal(message.text.includes("MOTIVO_PRIVADO_QA"), hasReason);
+    assert.equal(message.html.includes("MOTIVO_PRIVADO_QA"), hasReason);
+    assert.ok(!message.subject.includes("MOTIVO_PRIVADO_QA"));
+    assert.ok(message.attachments.every(({ content }) => !Buffer.from(content, "base64").includes("MOTIVO_PRIVADO_QA")));
+    const calendarLinks = message.text.match(/^.+: https:\/\/(?:calendar\.google\.com|outlook\.).+$/gm) ?? [];
+    assert.equal(calendarLinks.length, 3);
+    assert.ok(calendarLinks.every((link) => !link.includes("MOTIVO_PRIVADO_QA")));
+  }
+
+  requests.length = 0;
+  await notifyCalendarActivity(meeting, "updated", plan, { notifyClient: false });
+  assert.equal(requests.length, 2);
+  assert.ok(requests.every(({ to, bcc }) => ![...to, ...(bcc ?? [])].includes(client)));
 });

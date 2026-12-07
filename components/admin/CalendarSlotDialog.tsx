@@ -3,7 +3,7 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Bell, Plus, Video } from "lucide-react";
 
-import type { CalendarActivity, CalendarClient, CalendarParticipant, CalendarReminder, CalendarZoomMeeting } from "./calendar-types";
+import { CALENDAR_MEETING_REASON_MAX_LENGTH, type CalendarActivity, type CalendarClient, type CalendarParticipant, type CalendarReminder, type CalendarZoomMeeting } from "./calendar-types";
 import { createCalendarReminder, bookCalendarZoomMeeting, updateCalendarReminder, updateCalendarZoomMeeting } from "@/app/dashboard/calendario/actions";
 import { formatCalendarTime } from "@/lib/calendar-slots";
 import { parseCommercialClientId } from "@/lib/clients/commercial-clients";
@@ -42,6 +42,7 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
   const searchInput = useRef<HTMLInputElement>(null);
   const searchResults = useRef<HTMLDivElement>(null);
   const searchResultsId = useId();
+  const reasonDescriptionId = useId();
   const [contactId, setContactId] = useState(editing?.contactId ?? "");
   const [addedContacts, setAddedContacts] = useState<Record<string, CalendarClient["contacts"]>>({});
   const [addingContact, setAddingContact] = useState(false);
@@ -261,6 +262,7 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
         <div className="space-y-3 p-4">
           <p role="status" className="font-medium text-emerald-700">Reunión agendada en Zoom.</p>
           <p className="text-sm">{meeting.title} · {meeting.date.split("-").reverse().join("/")} · {formatCalendarTime(meeting.time)} · {meeting.duration} min</p>
+          {meeting.reason && <p className="whitespace-pre-wrap wrap-anywhere text-sm text-muted">Motivo: {meeting.reason}</p>}
           {meeting.clientInvitationStatus === "PENDING" && (
             <p role="status" className="text-sm text-amber-800">Invitación al cliente pendiente de entrega.</p>
           )}
@@ -305,6 +307,14 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
               Título
               <input name="title" required maxLength={191} defaultValue={editingMeeting?.title ?? "Reunión SmartPro"} className="dashboard-field mt-1.5" />
             </label>
+            <div>
+              <label className="block text-sm font-medium">
+                Motivo de la reunión
+                <textarea name="reason" rows={2} maxLength={CALENDAR_MEETING_REASON_MAX_LENGTH} defaultValue={editingMeeting?.reason ?? ""}
+                  aria-describedby={reasonDescriptionId} className="dashboard-field mt-1.5 resize-y" />
+              </label>
+              <p id={reasonDescriptionId} className="mt-1 text-xs text-muted">Opcional. Se incluye en el correo a los ejecutivos seleccionados.</p>
+            </div>
             <label className="block text-sm font-medium">
               Duración
               <select aria-label="Duración" name="duration" defaultValue={editingMeeting?.duration ?? 15} className="dashboard-field mt-1.5">

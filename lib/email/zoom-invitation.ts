@@ -43,7 +43,9 @@ function foldCalendarLine(line: string) {
   return folded;
 }
 
-export function buildZoomInvitationEmail(meeting: ZoomInvitationMeeting, appUrl = getAppUrl(), updated = false) {
+export function buildZoomInvitationEmail(
+  meeting: ZoomInvitationMeeting, appUrl = getAppUrl(), updated = false, internalReason?: string | null,
+) {
   const subject = (updated ? "Reunión de Zoom actualizada · " : "Invitación a Zoom · ") + meeting.title.replace(/\s+/g, " ").trim();
   const date = dateFormatter.format(new Date(meeting.date + "T00:00:00Z"));
   const localTime = `${meeting.date}T${meeting.time}:00`;
@@ -102,6 +104,7 @@ export function buildZoomInvitationEmail(meeting: ZoomInvitationMeeting, appUrl 
         { label: "Fecha", value: date },
         { label: "Hora de Chile", value: meeting.time },
         { label: "Duración", value: meeting.duration + " minutos" },
+        ...(internalReason ? [{ label: "Motivo interno", value: internalReason }] : []),
       ],
       cta: { href: meeting.joinUrl, label: "Unirse a la reunión" },
       linkSection: {

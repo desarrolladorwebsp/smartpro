@@ -115,6 +115,9 @@ function ActivityRow({ activity, clients, onEdit, onDelete }: {
             </span>
           )}
           {contact && <span className="min-w-0">· {contact.name}</span>}
+          {isMeeting && activity.reason && (
+            <span className="min-w-0 max-w-full whitespace-pre-wrap wrap-anywhere">· <span className="font-semibold">Motivo:</span> {activity.reason}</span>
+          )}
         </p>
       </div>
       <div className={`flex flex-wrap items-center justify-end gap-x-2 gap-y-1 ${isMeeting && activity.clientInvitationStatus ? "w-full sm:w-auto" : ""}`}>
@@ -241,6 +244,7 @@ function CalendarTimeButton({ time, activities, clients, onClick }: {
               <p className="font-semibold">{isMeeting ? "Reunión por Zoom" : "Recordatorio"}</p>
               <p className="whitespace-pre-wrap">{isMeeting ? activity.title : activity.note}</p>
               <p className="text-white/75">{[isMeeting && `${activity.duration} min`, ...activityPeople(clients, activity)].filter(Boolean).join(" · ")}</p>
+              {isMeeting && activity.reason && <p className="whitespace-pre-wrap wrap-anywhere text-white/75">Motivo: {activity.reason}</p>}
             </div>;
           })}
         </div>

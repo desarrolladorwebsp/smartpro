@@ -1059,6 +1059,7 @@ model CalendarZoomMeeting {
   date DateTime @db.Date
   time String @db.VarChar(5)
   title String
+  reason String? @db.Text
   duration Int
   clientKey String?
   contactId String?

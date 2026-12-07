@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
@@ -8,7 +8,7 @@ import { ConfirmActionModal } from "@/components/admin/ConfirmActionModal";
 import { QuoteCreateModal, type QuoteRecipientAccount } from "@/components/admin/QuoteCreateModal";
 import { commercialClientId } from "@/lib/clients/commercial-clients";
 import { formatCurrency } from "@/lib/orders/service";
-import { canEditQuote, canSendQuote, canSetQuoteStatusManually, canTransitionQuoteStatus } from "@/lib/quotes/status";
+import { canEditQuote, canSendQuote, canSetQuoteStatusManually, canTransitionQuoteStatus, isQuoteExpired } from "@/lib/quotes/status";
 import {
   QUOTE_STATUSES,
   getQuoteStatusLabel,
@@ -25,6 +25,13 @@ type QuoteDetailActionsProps = {
   initialSendOpen: boolean;
 };
 
+async function requestQuoteSend(id: string) {
+  const response = await fetch(`/api/quotes/${encodeURIComponent(id)}/send`, { method: "POST" }).catch(() => null);
+  const data = (await response?.json().catch(() => ({}))) as { quote?: QuoteRecord; error?: string } | undefined;
+  if (!response?.ok || !data?.quote) throw new Error(data?.error ?? "No se pudo enviar la cotización.");
+  return data.quote;
+}
+
 export function QuoteDetailActions({ quote, accounts, paymentRecipientReady, initialEditOpen, fromClientBoard, initialSendOpen }: QuoteDetailActionsProps) {
   const router = useRouter();
   const [localUpdate, setLocalUpdate] = useState<{ source: QuoteRecord; value: QuoteRecord } | null>(null);
@@ -35,9 +42,17 @@ export function QuoteDetailActions({ quote, accounts, paymentRecipientReady, ini
   const [isUpdating, setIsUpdating] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(initialEditOpen && canEditQuote(quote.status));
   const [isSendConfirmOpen, setIsSendConfirmOpen] = useState(initialSendOpen && Boolean(quote.clientId && quote.clientEmail.trim()) && canSendQuote(quote.status));
+  const reactivationDialog = useRef<HTMLDialogElement>(null);
+  const reactivating = useRef(false);
+  const reactivationId = useId();
+  const [reactivationOpen, setReactivationOpen] = useState(false);
+  const [reactivationMode, setReactivationMode] = useState<"pending" | "send">("pending");
+  const [isReactivating, setIsReactivating] = useState(false);
   const hasEmailRecipient = Boolean(current.clientId && current.clientEmail.trim());
   const canSend = hasEmailRecipient && canSendQuote(current.status);
   const sendConfirmOpen = isSendConfirmOpen && canSend;
+  const isRejected = current.status === "REJECTED";
+  const sendOnReactivation = hasEmailRecipient && !isQuoteExpired(current.validUntil);
   const accountKey = commercialClientId(current.clientId, current.businessId);
   const account = accounts.find(({ id }) => id === accountKey);
   const contactHref = current.clientId && accounts.some(({ contacts }) => contacts.some(({ id }) => id === current.clientId))
@@ -55,26 +70,74 @@ export function QuoteDetailActions({ quote, accounts, paymentRecipientReady, ini
     setMessage("");
 
     try {
-      const response = await fetch(`/api/quotes/${current.id}/send`, { method: "POST" });
-      const data = (await response.json().catch(() => ({}))) as { quote?: QuoteRecord; error?: string };
-
-      if (!response.ok || !data.quote) {
-        setError(data.error ?? "No se pudo enviar la cotización.");
-        return;
-      }
-
-      setCurrent(data.quote);
+      const sent = await requestQuoteSend(current.id);
+      setCurrent(sent);
       setIsSendConfirmOpen(false);
       if (fromClientBoard) {
         router.replace("/dashboard/clientes?cotizacion=enviada");
         return;
       }
-      setMessage(`Cotización enviada a ${data.quote.clientEmail}.`);
+      setMessage(`Cotización enviada a ${sent.clientEmail}.`);
       router.refresh();
-    } catch {
-      setError("No se pudo enviar la cotización.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "No se pudo enviar la cotización.");
     } finally {
       setIsSending(false);
+    }
+  }
+
+  function openReactivation() {
+    setError("");
+    setMessage("");
+    setReactivationMode("pending");
+    setReactivationOpen(true);
+    reactivationDialog.current?.showModal();
+  }
+
+  async function reactivateQuote() {
+    const send = reactivationMode === "send";
+    if (reactivating.current || !isRejected || (send && !sendOnReactivation)) return;
+    reactivating.current = true;
+    setIsReactivating(true);
+    setError("");
+
+    try {
+      const response = await fetch(`/api/quotes/${encodeURIComponent(current.id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "reactivate" }),
+      });
+      const data = (await response.json().catch(() => ({}))) as { quote?: QuoteRecord; error?: string };
+      if (!response.ok || !data.quote) {
+        setError(data.error ?? "No se pudo reactivar la cotización.");
+        return;
+      }
+
+      let nextQuote = data.quote;
+      let sendError = "";
+      if (send) {
+        try {
+          nextQuote = await requestQuoteSend(nextQuote.id);
+        } catch (reason) {
+          sendError = reason instanceof Error ? reason.message : "No se pudo enviar el correo.";
+        }
+      }
+
+      reactivationDialog.current?.close();
+      setCurrent(nextQuote);
+      if (sendError) {
+        setError(`La cotización se reactivó y quedó pendiente de envío. ${sendError}`);
+      } else if (send) {
+        setMessage(`Cotización reactivada y enviada a ${nextQuote.clientEmail}.`);
+      } else {
+        setMessage("Cotización reactivada. Quedó en estado Creada, pendiente de envío.");
+      }
+      router.refresh();
+    } catch {
+      setError("No se pudo reactivar la cotización.");
+    } finally {
+      reactivating.current = false;
+      setIsReactivating(false);
     }
   }
 
@@ -135,7 +198,7 @@ export function QuoteDetailActions({ quote, accounts, paymentRecipientReady, ini
       </div>
 
       {message ? <p className="rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700" role="status">{message}</p> : null}
-      {error && !sendConfirmOpen ? <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</p> : null}
+      {error && !sendConfirmOpen && !reactivationOpen ? <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{error}</p> : null}
 
       <div className="rounded-[20px] border border-border bg-slate-50/80 p-4">
         <p className="text-xs text-muted">Total</p>
@@ -161,14 +224,20 @@ export function QuoteDetailActions({ quote, accounts, paymentRecipientReady, ini
         Descargar PDF
       </a>
 
-      <button
+      {isRejected ? <button
+        type="button"
+        onClick={openReactivation}
+        className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-gradient-to-r from-primary to-magenta px-4 text-sm font-semibold text-white"
+      >
+        Reactivar cotización
+      </button> : <button
         type="button"
         onClick={() => { setError(""); setIsSendConfirmOpen(true); }}
         disabled={sendDisabled}
         className="inline-flex min-h-11 w-full items-center justify-center rounded-full bg-gradient-to-r from-primary to-magenta px-4 text-sm font-semibold text-white disabled:opacity-60"
       >
         {sendLabel}
-      </button>
+      </button>}
       {canSendQuote(current.status) && <p className="text-xs leading-5 text-muted">
         {hasEmailRecipient ? "Confirma el envío para mandar el PDF por correo." : "Asigna un contacto con correo para enviar la cotización."}
       </p>}
@@ -176,7 +245,7 @@ export function QuoteDetailActions({ quote, accounts, paymentRecipientReady, ini
         Para habilitar el pago en línea, asigna un contacto con nombre, correo y teléfono.
       </p>}
 
-      <label className="block">
+      {!isRejected && <label className="block">
         <span className="mb-1.5 block text-sm font-semibold text-foreground">Cambiar estado</span>
         <select
           value={current.status}
@@ -197,7 +266,7 @@ export function QuoteDetailActions({ quote, accounts, paymentRecipientReady, ini
             </option>
           ))}
         </select>
-      </label>
+      </label>}
 
       {clientHref && <Link href={clientHref} className="inline-flex min-h-11 w-full items-center justify-center rounded-full border border-border px-4 text-sm font-semibold">
         Ver cliente
@@ -242,6 +311,56 @@ export function QuoteDetailActions({ quote, accounts, paymentRecipientReady, ini
         }}
         onConfirm={() => void sendQuote()}
       />
+
+      <dialog
+        ref={reactivationDialog}
+        aria-labelledby={`${reactivationId}-title`}
+        aria-describedby={`${reactivationId}-description`}
+        onClose={() => setReactivationOpen(false)}
+        onCancel={(event) => { if (reactivating.current) event.preventDefault(); }}
+        className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-md overflow-y-auto rounded-[26px] border border-border bg-white p-5 text-foreground shadow-2xl backdrop:bg-navy/45 sm:p-6"
+      >
+        <h2 id={`${reactivationId}-title`} className="text-xl font-bold tracking-tight">Reactivar cotización</h2>
+        <p id={`${reactivationId}-description`} className="mt-2 text-sm leading-6 text-muted">
+          El enlace anterior quedará invalidado. El próximo envío incluirá un enlace nuevo.
+        </p>
+        <form className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); void reactivateQuote(); }}>
+          <fieldset disabled={isReactivating} className="grid gap-2">
+            <legend className="mb-2 text-sm font-semibold">Estado al reactivar</legend>
+            <label className="flex gap-3 rounded-xl border border-border p-3 text-sm">
+              <input type="radio" name="reactivationMode" checked={reactivationMode === "pending"} onChange={() => setReactivationMode("pending")}
+                aria-labelledby={`${reactivationId}-pending`} aria-describedby={`${reactivationId}-pending-description`} className="mt-1 self-start accent-primary" />
+              <span className="min-w-0">
+                <span id={`${reactivationId}-pending`} className="block font-semibold">Pendiente de envío</span>
+                <span id={`${reactivationId}-pending-description`} className="block text-muted">Queda en estado Creada. Puedes revisar y enviar más adelante.</span>
+              </span>
+            </label>
+            <label className="flex gap-3 rounded-xl border border-border p-3 text-sm">
+              <input type="radio" name="reactivationMode" checked={reactivationMode === "send"} onChange={() => setReactivationMode("send")} disabled={!sendOnReactivation}
+                aria-labelledby={`${reactivationId}-send`} aria-describedby={`${reactivationId}-send-description`} className="mt-1 self-start accent-primary" />
+              <span className="min-w-0">
+                <span id={`${reactivationId}-send`} className="block font-semibold">Enviada</span>
+                <span id={`${reactivationId}-send-description`} className="block break-words text-muted">
+                  {sendOnReactivation ? `Envía la cotización a ${current.clientEmail}.`
+                    : !hasEmailRecipient ? "Asigna un contacto con correo después de reactivar."
+                      : "Actualiza el vencimiento después de reactivar."}
+                </span>
+              </span>
+            </label>
+          </fieldset>
+          {reactivationOpen && error && <p role="alert" className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <button type="button" onClick={() => reactivationDialog.current?.close()} disabled={isReactivating}
+              className="min-h-11 rounded-full border border-border px-4 text-sm font-semibold disabled:opacity-50">
+              Cancelar
+            </button>
+            <button type="submit" disabled={isReactivating || (reactivationMode === "send" && !sendOnReactivation)}
+              className="min-h-11 rounded-full bg-primary px-4 text-sm font-semibold text-white disabled:opacity-60">
+              {isReactivating ? "Reactivando…" : reactivationMode === "send" ? "Reactivar y enviar" : "Reactivar cotización"}
+            </button>
+          </div>
+        </form>
+      </dialog>
     </aside>
   );
 }

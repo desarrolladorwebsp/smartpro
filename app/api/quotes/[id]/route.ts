@@ -5,7 +5,7 @@ import { getCurrentAdminSession, requireAdminSession } from "@/lib/auth";
 import { parseCommercialClientId } from "@/lib/clients/commercial-clients";
 import { parseQuoteItemInputs } from "@/lib/quotes/custom-item";
 import { parseQuoteDiscount } from "@/lib/quotes/pricing";
-import { getQuoteById, updateQuoteRecord, updateQuoteStatus } from "@/lib/quotes/repository";
+import { getQuoteById, reactivateQuote, updateQuoteRecord, updateQuoteStatus } from "@/lib/quotes/repository";
 import { canSetQuoteStatusManually } from "@/lib/quotes/status";
 import { isQuoteStatus, parseQuoteRecipientInput } from "@/lib/quotes/types";
 
@@ -75,9 +75,16 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const session = await getCurrentAdminSession();
     if (!session) return NextResponse.json({ error: "Inicia sesión para actualizar la cotización." }, { status: 401 });
     const { id } = await params;
-    const body = (await request.json().catch(() => ({}))) as { status?: unknown; clientKey?: unknown };
+    const body = (await request.json().catch(() => null)) as { action?: unknown; status?: unknown; clientKey?: unknown } | null;
 
-    if (!isQuoteStatus(body.status)) {
+    if (body?.action === "reactivate") {
+      const quote = await reactivateQuote(id);
+      revalidatePath("/dashboard/cotizaciones");
+      revalidatePath("/dashboard/clientes");
+      return NextResponse.json({ quote }, { status: 200, headers: { "Cache-Control": "no-store" } });
+    }
+
+    if (!isQuoteStatus(body?.status)) {
       return NextResponse.json({ error: "Estado de cotización inválido." }, { status: 400 });
     }
 

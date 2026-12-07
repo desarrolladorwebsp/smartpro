@@ -36,7 +36,7 @@ async function CalendarContent({ searchParams }: CalendarPageProps) {
       where,
       orderBy: [{ date: "asc" }, { time: "asc" }],
       select: {
-        id: true, ownerEmail: true, date: true, time: true, title: true, duration: true, joinUrl: true, clientKey: true, contactId: true,
+        id: true, ownerEmail: true, date: true, time: true, title: true, reason: true, duration: true, joinUrl: true, clientKey: true, contactId: true,
         clientInvitationStatus: true, clientInvitationFailure: true, clientInvitationEmail: true, notificationTargets: true,
       },
     });

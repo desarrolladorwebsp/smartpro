@@ -65,6 +65,7 @@ const steps = [
   ["20261206190000_sale_project_deliveries", "SaleProjectDelivery", "nextReminderAt"],
   ["20261206190000_sale_project_deliveries", "SaleProjectDeliveryItem", "quoteItemId"],
   ["20261206190000_sale_project_deliveries", "SaleProjectDeliveryAttachment", "content"],
+  ["20261207120000_calendar_zoom_meeting_reason", "CalendarZoomMeeting", "reason"],
 ];
 
 const protectedTables = ["Business", "Client", "ClientNote", "Contact", "ClientContact", "ClientCrmHistory", "Quote", "QuoteItem", "Sale", "SalePayment", "SaleInternalComment"];

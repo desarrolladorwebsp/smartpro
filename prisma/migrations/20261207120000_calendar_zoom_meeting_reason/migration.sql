@@ -1,0 +1,1 @@
+ALTER TABLE `CalendarZoomMeeting` ADD COLUMN IF NOT EXISTS `reason` TEXT NULL;

@@ -734,6 +734,36 @@ export async function updateQuoteStatus(id: string, status: QuoteStatus, actorEm
   return record;
 }
 
+export async function reactivateQuote(id: string): Promise<QuoteRecord> {
+  const db = getPrisma();
+  await ensureQuoteSchema(db);
+  await ensureAgencySchema(db);
+
+  const updated = await db.$transaction(async (tx) => {
+    if (!await lockQuoteForPayment(tx, id)) throw new Error("La cotización no existe.");
+
+    const quote = await tx.quote.findUniqueOrThrow({
+      where: { id },
+      select: {
+        status: true,
+        sale: { select: { id: true } },
+        orders: { where: { paymentStatus: { in: ["pending", "paid"] } }, select: { id: true }, take: 1 },
+      },
+    });
+    if (quote.status !== "REJECTED") throw new Error("Solo se pueden reactivar cotizaciones rechazadas.");
+    if (quote.sale) throw new Error("No se puede reactivar una cotización convertida en venta.");
+    if (quote.orders.length) throw new Error("No se puede reactivar una cotización con un pago en curso o confirmado.");
+
+    return tx.quote.update({
+      where: { id },
+      data: { status: "CREATED", sentAt: null, publicLinkVersion: { increment: 1 } },
+      include: quoteInclude,
+    });
+  });
+
+  return toQuoteRecord(updated);
+}
+
 export async function markQuoteSent(id: string, senderEmail: string, expectedPublicLinkVersion?: number): Promise<QuoteRecord> {
   const existing = await getQuoteById(id);
   if (!existing) {
