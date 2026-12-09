@@ -1,23 +1,30 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, SlidersHorizontal, Trash2, Video, X } from "lucide-react";
+import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import { ChevronDown, ChevronLeft, ChevronRight, Move, SlidersHorizontal, Trash2, Video, X } from "lucide-react";
 
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
-import { ActivityEditor, activityEndpoint, eventTimeLabel, updateActivityArchive } from "@/components/admin/ActivityEditor";
+import { ActivityConflictIcon, ActivityDetails, ActivityLegend, ActivityMonth, ActivityStatusIcon, activityCardAppearance, activityConflictLabel, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
+import { ActivityEditor, activityEndpoint, eventTimeLabel, updateActivityArchive, updateActivitySchedule } from "@/components/admin/ActivityEditor";
+import { ActivityAgendaEntry, ActivityMobileAgenda } from "@/components/admin/ActivityMobileAgenda";
+import { ActivityScheduleDialog, type ActivityScheduleChange } from "@/components/admin/ActivityScheduleDialog";
+import { useActivityScheduleGesture } from "@/components/admin/useActivityScheduleGesture";
 import { parseCalendarDate } from "@/lib/calendar-slots";
 import {
-  activityCalendarRange, activityIntervals, moveActivityCalendar, occupiedActivityMinutes, placeActivityBlocks,
-  type ActivityCalendarView, type ActivityChoice, type ActivityEvent,
+  activityCalendarRange, activityDisplayRange, activityIntervals, moveActivityCalendar, occupiedActivityMinutes, placeActivityBlocks,
+  type ActivityCalendarView, type ActivityChoice, type ActivityEvent, type ActivityTypeChoice,
 } from "@/lib/work-activities/calendar";
+import { type ActivityScheduleProposal } from "@/lib/work-activities/schedule-gesture";
 
 const views: ActivityCalendarView[] = ["Día", "Semana", "Mes"];
 const fullDate = new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const dayLabel = new Intl.DateTimeFormat("es-CL", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const monthDate = new Intl.DateTimeFormat("es-CL", { month: "long", year: "numeric", timeZone: "UTC" });
-const hourHeight = 56;
 const agendaStartHour = 7;
 const agendaEndHour = 20;
+const hourColumnWidth = 62;
+const weekColumnMinimum = 154;
+const readableCardWidth = 118;
 const hourLabel = (hour: number) => String(hour).padStart(2, "0") + ":00";
 const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-white px-3 text-sm font-semibold hover:border-primary/30 hover:bg-primary/5";
 const agendaChannel = "smartpro-work-activities";
@@ -37,84 +44,323 @@ function formatMinutes(minutes: number) {
 
 type Column = { key: string; day: string; label: string; executive?: string; occupied?: number; intervals: ReturnType<typeof activityIntervals> };
 type OpenEditor = { start: string; event?: ActivityEvent; executive?: string };
+type PendingScheduleChange = ActivityScheduleChange & { columnKey?: string; editEndOnly?: boolean };
 
-function Timeline({ columns, view, selected, ready, startHour, endHour, names, clientNames, onCreate, onEdit, onDay }: {
+type PlacedBlock = ReturnType<typeof placeActivityBlocks>[number];
+type TimelineGroup = { start: number; end: number; blocks: PlacedBlock[] };
+
+function groupTimelineBlocks(blocks: PlacedBlock[]) {
+  const groups: TimelineGroup[] = [];
+  for (const block of blocks) {
+    const group = groups.at(-1);
+    if (group && block.start < group.end) {
+      group.blocks.push(block);
+      group.end = Math.max(group.end, block.end);
+    } else {
+      groups.push({ start: block.start, end: block.end, blocks: [block] });
+    }
+  }
+  return groups;
+}
+
+function groupCaption(group: TimelineGroup) {
+  const count = group.blocks.length;
+  return group.blocks[0].columns === count ? `${count} actividades simultáneas` : `${count} actividades en este tramo`;
+}
+
+function minuteLabel(minutes: number) {
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+function stackCardPosition(block: PlacedBlock, group: TimelineGroup, hourHeight: number, offset: number) {
+  const minutesToPixels = hourHeight / 60;
+  const height = (block.end - block.start) * minutesToPixels;
+  return {
+    top: (block.start - group.start) * minutesToPixels + Math.min(offset, Math.max(0, height - 19)),
+    bottom: (group.end - block.end) * minutesToPixels,
+  };
+}
+
+function Timeline({ columns, view, selected, ready, startHour, endHour, names, clientNames, types, getConflictLabel,
+  pendingSchedule, onProposeSchedule, onEditSchedule, onCreate, onSelect, onDay }: {
   columns: Column[]; view: "Día" | "Semana"; selected: string; names: Map<string, string>; clientNames: Map<string, string>;
+  types: ReadonlyMap<string, ActivityTypeChoice>;
   ready: boolean; startHour: number; endHour: number;
-  onCreate: (start: string, executive?: string) => void; onEdit: (event: ActivityEvent) => void; onDay: (date: string) => void;
+  getConflictLabel: ActivityConflictLabel;
+  pendingSchedule: PendingScheduleChange | null;
+  onProposeSchedule: (proposal: ActivityScheduleProposal) => void;
+  onEditSchedule: (event: ActivityEvent, endOnly?: boolean) => void;
+  onCreate: (start: string, executive?: string) => void; onSelect: (event: ActivityEvent) => void; onDay: (date: string) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const scrolledPeriod = useRef("");
+  const [timelineWidth, setTimelineWidth] = useState(0);
+  const [openGroup, setOpenGroup] = useState<{ day: string; start: number } | null>(null);
+  const [frontSelection, setFrontSelection] = useState<{ day: string; eventId: string } | null>(null);
+  const groupTrigger = useRef<HTMLButtonElement | null>(null);
+  const groupHeading = useRef<HTMLHeadingElement>(null);
+  const groupPanelId = useId();
+  const hourHeight = view === "Día" ? 80 : 68;
+  const gesture = useActivityScheduleGesture({ scroller, view, startHour, endHour, hourHeight, onPropose: onProposeSchedule });
+  const preview = gesture.preview ?? (pendingSchedule?.columnKey ? pendingSchedule : null);
   const hours = Array.from({ length: endHour - startHour }, (_, index) => hourLabel(startHour + index));
   const availableMinutes = hours.length * 60;
   const firstStart = Math.min(...columns.map(({ intervals }) => intervals[0]?.start ?? Infinity));
+  const hasColumns = columns.length > 0;
+
+  useEffect(() => {
+    const viewport = scroller.current;
+    if (!viewport) return;
+    const measure = () => setTimelineWidth(viewport.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [hasColumns]);
+
   useEffect(() => {
     const period = `${view}-${selected}-${startHour}`;
     if (!ready || !scroller.current || scrolledPeriod.current === period) return;
     const scrollHour = startHour === 0 ? (Number.isFinite(firstStart) ? Math.max(0, Math.floor(firstStart / 60) - 1) : agendaStartHour) : 0;
     scroller.current.scrollTop = scrollHour * hourHeight;
     scrolledPeriod.current = period;
-  }, [view, selected, ready, startHour, firstStart]);
+  }, [view, selected, ready, startHour, firstStart, hourHeight]);
 
-  if (!columns.length) return <p className="p-5 text-sm text-muted">No hay ejecutivos activos.</p>;
-  return <div ref={scroller} className="max-h-[66dvh] overflow-auto overscroll-contain" aria-label="Agenda por hora" tabIndex={0}>
-    <div className="grid" style={{ gridTemplateColumns: `62px repeat(${columns.length}, minmax(${view === "Día" ? 195 : 154}px, 1fr))` }}>
-      <div className="sticky left-0 top-0 z-30 flex items-end border-b border-r border-border bg-slate-50 p-2 text-xs font-semibold text-muted">Hora</div>
-      {columns.map((column) => <div key={column.key} className="sticky top-0 z-20 min-w-0 border-b border-r border-border bg-slate-50 px-2.5 py-2.5">
-          {view === "Semana" ? <button type="button" className="font-semibold capitalize hover:text-primary" onClick={() => onDay(column.day)}>{column.label}</button>
-            : <p className="truncate font-semibold">{column.label}</p>}
-          {column.executive && <p className="text-xs text-muted">{column.occupied === undefined ? "Disponibilidad pendiente" :
-            `${formatMinutes(column.occupied)} ocupadas · ${formatMinutes(availableMinutes - column.occupied)} libres`}</p>}
-        </div>)}
-      <div className="sticky left-0 z-10 border-r border-border bg-white">
-        {hours.map((hour) => <div key={hour} style={{ height: hourHeight }} className="border-b border-border/75 px-2 pt-1 text-xs tabular-nums text-muted">{hour}</div>)}
-        {endHour < 24 && <div className="px-2 py-1 text-xs tabular-nums text-muted">{hourLabel(endHour)}</div>}
-      </div>
-      {columns.map((column) => <div key={column.key} className="relative border-r border-border">
-        {hours.map((hour) => <button key={hour} type="button" tabIndex={-1} style={{ height: hourHeight }}
-          aria-label={`Agendar actividad el ${column.day} a las ${hour}`}
-          onClick={() => onCreate(column.day + "T" + hour, column.executive)}
-          className="block w-full border-b border-border/75 hover:bg-primary/5" />)}
-        {placeActivityBlocks(column.intervals).map(({ event, start, end, column: position, columns: count }) => {
-          const meeting = event.kind === "meeting";
-          const style = {
-            top: (start / 60 - startHour) * hourHeight,
-            height: (end - start) * hourHeight / 60,
-            left: `calc(${100 * position / count}% + 2px)`,
-            width: `calc(${100 / count}% - 4px)`,
-          };
-          const assignees = event.assigneeIds.map((id) => names.get(id)).filter(Boolean).join(", ");
-          const client = event.clientKey ? clientNames.get(event.clientKey) : "";
-          const label = [meeting ? "Reunión" : "Actividad", event.title, eventTimeLabel(event), assignees, client].filter(Boolean).join(" · ");
-          const classes = `absolute min-w-0 overflow-hidden rounded-md border-l-[3px] px-1.5 text-left text-xs leading-tight ${meeting
-            ? "border-amber-500 bg-amber-100 text-amber-950" : "border-primary bg-primary/15 text-primary hover:bg-primary/25 focus-visible:outline-primary"}`;
-          const content = <>
-            <span className="flex min-w-0 items-center gap-1 font-bold">{meeting && <Video aria-hidden="true" size={12} className="shrink-0" />}<span className="truncate">{event.title}</span></span>
-            {style.height >= 26 && <span className="block truncate tabular-nums">{eventTimeLabel(event)}</span>}
-            {style.height >= 50 && <span className="block truncate">{[view === "Semana" ? assignees : null, client].filter(Boolean).join(" · ")}</span>}
-          </>;
-          return meeting
-            ? <div key={event.kind + event.id} style={style} title={label} aria-label={label} className={classes}>{content}</div>
-            : <button key={event.kind + event.id} type="button" style={style} title={label} aria-label={label} className={classes} onClick={() => onEdit(event)}>{content}</button>;
+  if (!hasColumns) return <p className="p-5 text-sm text-muted">No hay ejecutivos activos.</p>;
+  const weekColumnWidth = Math.max(weekColumnMinimum, (timelineWidth - hourColumnWidth) / columns.length);
+  const layouts = columns.map((column) => ({
+    column,
+    groups: groupTimelineBlocks(placeActivityBlocks(column.intervals)),
+  }));
+  function needsGroup(group: TimelineGroup) {
+    const lanes = group.blocks[0].columns;
+    if (view !== "Semana" || lanes < 2) return false;
+    const firstStart = group.blocks[0].event.start;
+    return weekColumnWidth / lanes < readableCardWidth || group.blocks.every(({ event }) => event.start === firstStart);
+  }
+  const selectedLayout = layouts.find(({ column }) => column.day === openGroup?.day);
+  const selectedGroup = selectedLayout?.groups.find((group) => group.start === openGroup?.start && needsGroup(group));
+
+  function closeGroup() {
+    setOpenGroup(null);
+    groupTrigger.current?.focus();
+  }
+
+  function bringToFront(day: string, eventId: string) {
+    setFrontSelection({ day, eventId });
+    setOpenGroup(null);
+    requestAnimationFrame(() => groupTrigger.current?.focus());
+  }
+
+  function resizeGrip(event: ActivityEvent, column: Column, style?: CSSProperties) {
+    return <button type="button" aria-label={`Ajustar duración de ${event.title}`} title="Arrastra para ajustar la duración"
+      className="absolute inset-x-0 bottom-0 z-[1] flex h-3 max-h-[40%] cursor-ns-resize items-center justify-center rounded-b-md focus-visible:outline-2 focus-visible:outline-primary"
+      style={style}
+      onPointerDown={(e) => gesture.begin(e, event, column.key, "resize")}
+      onClick={(e) => { if (!gesture.consumeClick(e)) onEditSchedule(event, true); }}>
+      <span aria-hidden="true" className="w-5 rounded-full border-t-2 opacity-50 group-hover:opacity-90" />
+    </button>;
+  }
+
+  return <>
+    <div ref={scroller} className="max-h-[66dvh] overflow-auto overscroll-contain" aria-label="Agenda por hora" tabIndex={0}>
+      <div className="grid" style={{ gridTemplateColumns: `${hourColumnWidth}px repeat(${columns.length}, minmax(${view === "Día" ? 195 : weekColumnMinimum}px, 1fr))` }}>
+        <div className="sticky left-0 top-0 z-30 flex items-end border-b border-r border-border bg-slate-50 p-2 text-xs font-semibold text-muted">Hora</div>
+        {columns.map((column) => <div key={column.key} className="sticky top-0 z-20 min-w-0 border-b border-r border-border bg-slate-50 px-2.5 py-2.5">
+            {view === "Semana" ? <button type="button" className="font-semibold capitalize hover:text-primary" onClick={() => onDay(column.day)}>{column.label}</button>
+              : <p className="truncate font-semibold">{column.label}</p>}
+            {column.executive && <p className="text-xs text-muted">{column.occupied === undefined ? "Disponibilidad pendiente" :
+              `${formatMinutes(column.occupied)} ocupadas · ${formatMinutes(availableMinutes - column.occupied)} libres`}</p>}
+          </div>)}
+        <div className="sticky left-0 z-10 border-r border-border bg-white">
+          {hours.map((hour) => <div key={hour} style={{ height: hourHeight }} className="border-b border-border/75 px-2 pt-1 text-xs tabular-nums text-muted">{hour}</div>)}
+          {endHour < 24 && <div className="px-2 py-1 text-xs tabular-nums text-muted">{hourLabel(endHour)}</div>}
+        </div>
+        {layouts.map(({ column, groups }) => {
+          const display = activityDisplayRange(column.day, startHour * 60, endHour * 60);
+          const previewBlock = preview && (view === "Semana" || preview.columnKey === column.key) ? activityIntervals(
+            [{ ...preview.event, start: preview.start, end: preview.end }], column.day, startHour * 60, endHour * 60,
+          )[0] : undefined;
+          return <div key={column.key} data-activity-schedule-day={column.day} data-activity-schedule-column={column.key}
+            className="relative border-r border-border">
+            {hours.map((hour) => <button key={hour} type="button" tabIndex={-1} style={{ height: hourHeight }}
+              aria-label={`Agendar actividad el ${column.day} a las ${hour}`}
+              onClick={() => onCreate(column.day + "T" + hour, column.executive)}
+              className="block w-full border-b border-border/75 hover:bg-primary/5" />)}
+            {groups.map((group) => {
+              if (needsGroup(group)) {
+                const expanded = selectedGroup === group;
+                const caption = groupCaption(group);
+                const conflicts = [...new Set(group.blocks.flatMap(({ event }) => getConflictLabel(event, undefined, display) ?? []))].join(" · ");
+                const time = `${minuteLabel(group.start)}–${minuteLabel(group.end)}`;
+                const height = (group.end - group.start) * hourHeight / 60;
+                const selection = frontSelection?.day === column.day
+                  ? group.blocks.find(({ event }) => event.kind === "activity" && event.id === frontSelection.eventId)
+                  : undefined;
+                const frontBlock = selection ?? group.blocks[0];
+                const front = frontBlock.event;
+                const backCards = group.blocks.filter((block) => block !== frontBlock).slice(0, 2).reverse();
+                const step = Math.min(7, Math.floor(height / (backCards.length + 4)));
+                const offset = backCards.length * step;
+                const frontPosition = stackCardPosition(frontBlock, group, hourHeight, offset);
+                const frontHeight = height - frontPosition.top - frontPosition.bottom;
+                const adjustable = front.kind === "activity" && Boolean(front.version);
+                const hasGrip = adjustable && front.end <= display.end;
+                const { Icon, style: frontColors } = activityCardAppearance(front, types.get(front.typeId ?? ""));
+                const gripHeight = hasGrip ? Math.min(12, frontHeight * 0.4) : 0;
+                const contentHeight = frontHeight - gripHeight;
+                const compact = contentHeight < 19;
+                const showTime = contentHeight >= 31;
+                const stackCount = <span className="shrink-0 rounded bg-white/70 px-1 font-bold tabular-nums">+{group.blocks.length - 1}</span>;
+                return <div key={group.start} className="group absolute inset-x-0.5 isolate min-w-0 focus-within:z-10"
+                  style={{ top: (group.start / 60 - startHour) * hourHeight, height }}>
+                  <button type="button"
+                    className="absolute inset-0 rounded-md text-left text-xs leading-tight hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary"
+                    aria-expanded={expanded} aria-controls={expanded ? groupPanelId : undefined}
+                    title={adjustable ? `Arrastra «${front.title}» para moverla` : `${caption} · ${time}`}
+                    aria-label={[caption, column.label, time, conflicts, `Al frente: ${front.title}`].filter(Boolean).join(" · ")}
+                    onClick={(e) => {
+                      if (gesture.consumeClick(e)) return;
+                      if (expanded) { closeGroup(); return; }
+                      groupTrigger.current = e.currentTarget;
+                      setOpenGroup({ day: column.day, start: group.start });
+                      requestAnimationFrame(() => groupHeading.current?.focus());
+                    }}>
+                    {backCards.map((block, index) => {
+                      const { event } = block;
+                      const { style } = activityCardAppearance(event, types.get(event.typeId ?? ""));
+                      const left = index * step;
+                      return <span key={event.kind + event.id} aria-hidden="true"
+                        className="pointer-events-none absolute rounded-md ring-1 ring-black/10 ring-inset"
+                        style={{ ...style, ...stackCardPosition(block, group, hourHeight, left), left, right: offset - left }} />;
+                    })}
+                    <span className={`absolute right-0 flex flex-col justify-center overflow-hidden rounded-md px-1.5 ring-1 ring-inset motion-safe:transition-opacity
+                      ${selection ? "ring-primary/65" : "ring-black/10"} ${adjustable ? "cursor-grab select-none active:cursor-grabbing" : ""}
+                      ${adjustable && preview?.event.id === front.id ? "opacity-40" : ""}`}
+                      style={{ ...frontColors, ...frontPosition, left: offset, paddingBottom: contentHeight >= 19 ? gripHeight : 0 }}
+                      onPointerDown={adjustable ? (e) => gesture.begin(e, front, column.key, "move") : undefined}>
+                      <span className="flex w-full min-w-0 items-center gap-1 font-bold" aria-hidden="true">
+                        {!compact && <Icon size={13} className="shrink-0" />}
+                        <span className="flex-1 truncate">{compact ? caption : front.title}</span>
+                        {conflicts && <ActivityConflictIcon label={conflicts} />}
+                        {!compact && !showTime && stackCount}
+                      </span>
+                      {showTime && <span className="mt-0.5 flex items-center justify-between gap-1 tabular-nums" aria-hidden="true">
+                        <span className="truncate">{eventTimeLabel(front)}</span>
+                        <span className="flex shrink-0 items-center gap-1">
+                          {stackCount}
+                          <ChevronDown size={12} className={expanded ? "rotate-180" : ""} />
+                        </span>
+                      </span>}
+                    </span>
+                  </button>
+                  {hasGrip && resizeGrip(front, column, { left: offset, bottom: frontPosition.bottom, height: gripHeight, color: frontColors.color })}
+                </div>;
+              }
+              return group.blocks.map(({ event, start, end, column: position, columns: count }) => {
+                const { Icon, label: typeLabel, style: colors } = activityCardAppearance(event, types.get(event.typeId ?? ""));
+                const height = (end - start) * hourHeight / 60;
+                const style = {
+                  ...colors,
+                  top: (start / 60 - startHour) * hourHeight,
+                  height,
+                  left: `calc(${100 * position / count}% + 2px)`,
+                  width: `calc(${100 / count}% - 4px)`,
+                };
+                const assignees = event.assigneeIds.map((id) => names.get(id)).filter(Boolean).join(", ");
+                const client = event.clientKey ? clientNames.get(event.clientKey) : "";
+                const time = eventTimeLabel(event);
+                const status = event.pending ? "Por confirmar" : "Confirmada";
+                const conflict = getConflictLabel(event, column.executive, display);
+                const label = [event.title, typeLabel, time, assignees, client, event.kind === "activity" && status, conflict].filter(Boolean).join(" · ");
+                const adjustable = event.kind === "activity" && Boolean(event.version);
+                const hasGrip = adjustable && event.end <= display.end;
+                const previewing = adjustable && preview?.event.id === event.id;
+                return <div key={event.kind + event.id} style={style} className={`group absolute min-w-0 rounded-md motion-safe:transition-opacity ${previewing ? "opacity-40" : ""}`}>
+                  <button type="button" title={label} aria-label={label}
+                    className={`flex h-full w-full min-w-0 flex-col justify-center overflow-hidden rounded-md px-1.5 text-left text-xs leading-tight hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary ${adjustable ? "cursor-grab select-none active:cursor-grabbing" : ""} ${hasGrip && height >= 34 ? "pb-2" : ""}`}
+                    onPointerDown={adjustable ? (e) => gesture.begin(e, event, column.key, "move") : undefined}
+                    onClick={(e) => { if (!adjustable || !gesture.consumeClick(e)) onSelect(event); }}>
+                    <span className="flex w-full min-w-0 items-center gap-1 font-bold">
+                      <Icon aria-hidden="true" size={12} className="shrink-0" />
+                      <span className="flex-1 truncate">{event.title}</span>
+                      {conflict && <ActivityConflictIcon label={conflict} />}
+                      {event.kind === "activity" && <ActivityStatusIcon pending={event.pending} compact />}
+                    </span>
+                    {height >= 34 && <span className="w-full truncate tabular-nums">{time}</span>}
+                    {height >= 60 && <span className="w-full truncate">{[view === "Semana" ? assignees : null, client].filter(Boolean).join(" · ")}</span>}
+                  </button>
+                  {hasGrip && resizeGrip(event, column)}
+                </div>;
+              });
+            })}
+            {previewBlock && <div aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0.5 z-10 overflow-hidden rounded-md border-2 border-primary/60 bg-violet-100 px-2 py-1 text-xs leading-tight text-violet-950 shadow-sm motion-safe:transition-[top,height] motion-safe:duration-150"
+              style={{ top: (previewBlock.start / 60 - startHour) * hourHeight, height: (previewBlock.end - previewBlock.start) * hourHeight / 60 }}>
+              <p className="truncate font-bold">{previewBlock.event.title}</p>
+              <p className="truncate tabular-nums">{eventTimeLabel(previewBlock.event)}</p>
+            </div>}
+          </div>;
         })}
-      </div>)}
+      </div>
     </div>
-  </div>;
+    {selectedGroup && selectedLayout && <section id={groupPanelId} aria-labelledby={`${groupPanelId}-title`}
+      className="space-y-3 border-t border-border p-4"
+      onKeyDown={(e) => { if (e.key === "Escape") closeGroup(); }}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 id={`${groupPanelId}-title`} ref={groupHeading} tabIndex={-1} className="font-bold outline-none">{groupCaption(selectedGroup)}</h3>
+          <p className="text-sm text-muted first-letter:uppercase">{selectedLayout.column.label} · {minuteLabel(selectedGroup.start)}–{minuteLabel(selectedGroup.end)}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button type="button" className={button} onClick={() => { setOpenGroup(null); onDay(selectedLayout.column.day); }}>Ver día</button>
+          <button type="button" className={button} aria-label="Cerrar grupo de actividades" onClick={closeGroup}><X size={16} aria-hidden="true" /></button>
+        </div>
+      </div>
+      {selectedGroup.blocks.some(({ event }) => event.kind === "activity" && event.version) &&
+        <p className="text-sm text-muted">Selecciona una actividad para moverla o ajustar su duración desde la tarjeta superior.</p>}
+      <ul className="grid gap-2 xl:grid-cols-2">
+        {selectedGroup.blocks.map(({ event }) => <li key={event.kind + event.id} className="flex min-w-0 items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <ActivityAgendaEntry event={event} type={types.get(event.typeId ?? "")} assignees={event.assigneeIds.flatMap((id) => names.get(id) ?? [])}
+              client={clientNames.get(event.clientKey ?? "")}
+              conflictLabel={getConflictLabel(event, undefined, activityDisplayRange(selectedLayout.column.day, startHour * 60, endHour * 60))}
+              onSelect={onSelect} />
+          </div>
+          {event.kind === "activity" && event.version && <button type="button"
+            className={button} aria-label={`Seleccionar para arrastrar: ${event.title}`}
+            onClick={() => bringToFront(selectedLayout.column.day, event.id)}>
+            <Move size={15} aria-hidden="true" /> Seleccionar
+          </button>}
+        </li>)}
+      </ul>
+    </section>}
+  </>;
 }
 
-export function ActivityCalendar({ today, executives, clients, initialTypes, initialEvents }: {
-  today: string; executives: ActivityChoice[]; clients: ActivityChoice[]; initialTypes: ActivityChoice[]; initialEvents: ActivityEvent[];
+export function ActivityCalendar({ today, executives, clients, agencies, initialTypes, initialEvents }: {
+  today: string; executives: ActivityChoice[]; clients: ActivityChoice[]; agencies: ActivityChoice[];
+  initialTypes: ActivityTypeChoice[]; initialEvents: ActivityEvent[];
 }) {
   const [view, setView] = useState<ActivityCalendarView>("Semana");
   const [selected, setSelected] = useState(today);
   const [showMeetings, setShowMeetings] = useState(false);
   const [showFullDay, setShowFullDay] = useState(false);
+  const [showMobileTimeline, setShowMobileTimeline] = useState(false);
+  const mobileTimelineId = useId();
   const [showTrash, setShowTrash] = useState(false);
   const trashButton = useRef<HTMLButtonElement>(null);
   const closeTrashButton = useRef<HTMLButtonElement>(null);
   const [filter, setFilter] = useState<string[]>([]);
+  const [agencyFilter, setAgencyFilter] = useState<string[]>([]);
   const [types, setTypes] = useState(initialTypes);
   const [editing, setEditing] = useState<OpenEditor | null>(null);
+  const [detail, setDetail] = useState<ActivityEvent | null>(null);
+  const [pendingSchedule, setPendingSchedule] = useState<PendingScheduleChange | null>(null);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [scheduleError, setScheduleError] = useState("");
+  const writingSchedule = useRef(false);
+  const scheduleRequest = useRef<{ start: string; end: string; id: string } | null>(null);
   const [notice, setNotice] = useState("");
   const [restoreError, setRestoreError] = useState("");
   const [restoring, setRestoring] = useState<string | null>(null);
@@ -124,11 +370,16 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
   const [loaded, setLoaded] = useState<{ query: string; events: ActivityEvent[]; error?: string }>({ query, events: initialEvents });
   const names = new Map(executives.map(({ id, name }) => [id, name]));
   const clientNames = new Map(clients.map(({ id, name }) => [id, name]));
+  const agencyNames = new Map(agencies.map(({ id, name }) => [id, name]));
+  const typeById = new Map(types.map((type) => [type.id, type]));
+  const getConflictLabel: ActivityConflictLabel = (event, executive, display) => activityConflictLabel(event, names, executive, display);
   const filteredExecutives = filter.length ? executives.filter(({ id }) => filter.includes(id)) : executives;
   const loadedPeriod = loaded.query === query;
   const ready = loadedPeriod && !loaded.error;
   const matching = (loadedPeriod ? loaded.events : []).filter((event) => showTrash || filter.length === 0 || event.assigneeIds.some((id) => filter.includes(id)));
-  const visible = showMeetings ? matching : matching.filter(({ kind }) => kind === "activity");
+  const visible = matching.filter(isVisible);
+  const activeFilters = filter.length + agencyFilter.length + Number(showMeetings) + Number(showFullDay);
+  const mobileTimeline = view === "Día" && showMobileTimeline;
   const startHour = showFullDay ? 0 : agendaStartHour;
   const endHour = showFullDay ? 24 : agendaEndHour;
   const hasOutsideHours = !showFullDay && visible.some(({ start, end }) => start.slice(0, 10) !== end.slice(0, 10) ||
@@ -184,10 +435,68 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
     setView("Día");
   }
 
+  function isVisible(event: ActivityEvent) {
+    if (event.kind === "meeting") return showMeetings;
+    return agencyFilter.length === 0 || (event.agencyIds ?? []).some((id) => agencyFilter.includes(id));
+  }
+
   function closeTrash() {
     setShowTrash(false);
     setRestoreError("");
     requestAnimationFrame(() => trashButton.current?.focus());
+  }
+
+  function proposeSchedule(change: PendingScheduleChange) {
+    scheduleRequest.current = null;
+    setScheduleError("");
+    setPendingSchedule(change);
+  }
+
+  function editSchedule(event: ActivityEvent, editEndOnly = false) {
+    setDetail(null);
+    proposeSchedule({ event, start: event.start, end: event.end, mode: "edit", editEndOnly });
+  }
+
+  async function confirmSchedule(start: string, end: string) {
+    if (!pendingSchedule || writingSchedule.current) return;
+    const { event } = pendingSchedule;
+    let request = scheduleRequest.current;
+    if (!request || request.start !== start || request.end !== end) {
+      request = { start, end, id: crypto.randomUUID() };
+      scheduleRequest.current = request;
+    }
+    writingSchedule.current = true;
+    setSavingSchedule(true);
+    setScheduleError("");
+    try {
+      const saved = await updateActivitySchedule(event, start, end, request.id);
+      setLoaded((current) => ({
+        ...current,
+        events: current.events.map((item) => item.kind === saved.kind && item.id === saved.id ? saved : item),
+      }));
+      setSelected(saved.start.slice(0, 10));
+      setPendingSchedule(null);
+      setNotice("Horario actualizado. El cambio quedó registrado en Notas.");
+      announceAgendaChange();
+      setRefresh((value) => value + 1);
+    } catch (error) {
+      setScheduleError(error instanceof Error ? error.message : "No se pudo actualizar el horario.");
+    } finally {
+      writingSchedule.current = false;
+      setSavingSchedule(false);
+    }
+  }
+
+  function activityConfirmed(confirmed: ActivityEvent) {
+    function merge(event: ActivityEvent) {
+      return event.kind === "activity" && event.id === confirmed.id && (event.version ?? "") <= (confirmed.version ?? "")
+        ? { ...confirmed, conflicts: event.conflicts } : event;
+    }
+
+    setDetail((current) => current ? merge(current) : current);
+    setLoaded((current) => ({ ...current, events: current.events.map(merge) }));
+    announceAgendaChange();
+    setRefresh((value) => value + 1);
   }
 
   async function restoreActivity(event: ActivityEvent) {
@@ -211,8 +520,11 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
   const columns = showTrash || view === "Mes" ? [] : view === "Día" ? filteredExecutives.map(({ id, name }) => {
     const intervals = activityIntervals(matching.filter((event) => event.assigneeIds.includes(id)), selected, startHour * 60, endHour * 60);
     return { key: id, day: selected, label: name, executive: id, occupied: ready ? occupiedActivityMinutes(intervals) : undefined,
-      intervals: showMeetings ? intervals : intervals.filter(({ event }) => event.kind === "activity") };
+      intervals: intervals.filter(({ event }) => isVisible(event)) };
   }) : days.map((day) => ({ key: day, day, label: dayLabel.format(parseCalendarDate(day)!), intervals: activityIntervals(visible, day, startHour * 60, endHour * 60) }));
+  const detailConflicts = detail && (loadedPeriod ? loaded.events.find(
+    (event) => event.kind === detail.kind && event.id === detail.id,
+  ) ?? detail : detail).conflicts;
 
   return <div className="min-w-0 space-y-5">
     <DashboardPageHeader icon="actividades" title="Actividades" eyebrow="Agenda del equipo"
@@ -238,7 +550,7 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
             </button>
             <details className="sm:relative">
               <summary className={button + " cursor-pointer list-none"}><SlidersHorizontal size={16} aria-hidden="true" /> Filtros
-                {(filter.length > 0 || showMeetings || showFullDay) && <span className="rounded-full bg-primary/10 px-2 text-xs text-primary">{filter.length + Number(showMeetings) + Number(showFullDay)}</span>}
+                {activeFilters > 0 && <span className="rounded-full bg-primary/10 px-2 text-xs text-primary">{activeFilters}</span>}
               </summary>
               <div className="absolute right-0 z-40 mt-2 w-64 max-w-full rounded-xl border border-border bg-white p-3 shadow-lg sm:max-w-[calc(100vw_-_3.5rem)]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -251,6 +563,19 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
                       onChange={(e) => { const checked = e.target.checked; setFilter((current) => checked ? [...current, id] : current.filter((item) => item !== id)); }} />{name}
                   </label>)}
                 </div>
+                {agencies.length > 0 && <fieldset className="mt-2 border-t border-border pt-2">
+                  <legend className="text-sm font-semibold">Agencias</legend>
+                  {agencyFilter.length > 0 && <button type="button" onClick={() => setAgencyFilter([])}
+                    className="text-xs font-semibold text-primary hover:underline">Mostrar todas las agencias</button>}
+                  <div className="max-h-28 space-y-1 overflow-y-auto">
+                    {agencies.map(({ id, name }) => <label key={id} className="flex min-h-8 items-center gap-2 text-sm">
+                      <input type="checkbox" className="accent-primary" checked={agencyFilter.includes(id)} onChange={(e) => {
+                        const checked = e.target.checked;
+                        setAgencyFilter((current) => checked ? [...current, id] : current.filter((item) => item !== id));
+                      }} />{name}
+                    </label>)}
+                  </div>
+                </fieldset>}
                 <button type="button" aria-pressed={showMeetings} onClick={() => setShowMeetings((current) => !current)}
                   className={`mt-2 flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-semibold ${showMeetings ? "border-amber-300 bg-amber-50 text-amber-950" : "border-border hover:bg-slate-50"}`}>
                   <Video size={15} aria-hidden="true" /> Ver reuniones
@@ -262,7 +587,16 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
             </details>
           </div>}
         </div>
-        {!showTrash && view === "Día" && <p className="text-xs text-muted">{showFullDay ? "Disponibilidad de 24 horas." : "Disponibilidad de 07:00 a 20:00."} Incluye las reuniones del Calendario.</p>}
+        {!showTrash && view === "Día" && <>
+          <button type="button" aria-controls={mobileTimelineId} aria-expanded={mobileTimeline}
+            className="block min-h-9 text-sm font-semibold text-primary hover:underline lg:hidden"
+            onClick={() => setShowMobileTimeline((current) => !current)}>
+            {mobileTimeline ? "Volver a la agenda" : "Ver disponibilidad por ejecutivo"}
+          </button>
+          <p className={`text-xs text-muted ${mobileTimeline ? "" : "hidden lg:block"}`}>
+            {showFullDay ? "Disponibilidad de 24 horas." : "Disponibilidad de 07:00 a 20:00."} Incluye las reuniones del Calendario.
+          </p>
+        </>}
         {!showTrash && view !== "Mes" && hasOutsideHours && <button type="button" className="text-sm font-semibold text-primary hover:underline"
           onClick={() => setShowFullDay(true)}>Ver horario completo</button>}
         {(notice || !loadedPeriod) && <p role="status" className="text-sm text-muted">{!loadedPeriod ? "Cargando…" : notice}</p>}
@@ -290,32 +624,31 @@ export function ActivityCalendar({ today, executives, clients, initialTypes, ini
             </button>
           </li>)}
         </ul>}
-      </div> : view === "Mes" ? <>
-        <div className="grid grid-cols-7 border-b border-border bg-slate-50 text-center text-xs font-semibold text-muted">
-          {["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"].map((label) => <div key={label} className="py-2">{label}</div>)}
-        </div>
-        <div className="grid grid-cols-7">
-          {days.map((day) => {
-            const events = activityIntervals(visible, day);
-            const meetingCount = events.filter(({ event }) => event.kind === "meeting").length;
-            const activityCount = events.length - meetingCount;
-            const label = fullDate.format(parseCalendarDate(day)!);
-            const activityLabel = activityCount === 1 ? "actividad" : "actividades";
-            const meetingLabel = meetingCount === 1 ? "reunión" : "reuniones";
-            return <button type="button" key={day} onClick={() => openDay(day)} aria-label={`${label}, ${activityCount} ${activityLabel}${showMeetings ? `, ${meetingCount} ${meetingLabel}` : ""}`}
-              aria-current={day === today ? "date" : undefined}
-              className={`flex min-h-[66px] min-w-0 flex-col items-start gap-1 border-b border-r border-border p-1.5 text-left text-xs hover:bg-primary/5 sm:p-2 ${day.slice(0, 7) === selected.slice(0, 7) ? "" : "bg-slate-50 text-muted"}`}>
-              <span className={`grid size-6 place-items-center font-semibold ${day === today ? "rounded-full bg-primary text-white" : ""}`}>{Number(day.slice(8))}</span>
-              {activityCount > 0 && <span className="max-w-full truncate rounded bg-primary/10 px-1 font-semibold text-primary">{activityCount} <span className="hidden sm:inline">{activityLabel}</span></span>}
-              {meetingCount > 0 && <span className="max-w-full truncate rounded bg-amber-100 px-1 font-semibold text-amber-950">{meetingCount} <span className="hidden sm:inline">{meetingLabel}</span></span>}
-            </button>;
-          })}
-        </div>
-      </> : <Timeline columns={columns} view={view} selected={selected} ready={ready} startHour={startHour} endHour={endHour} names={names} clientNames={clientNames}
-        onCreate={(start, executive) => setEditing({ start, executive })} onEdit={(event) => setEditing({ start: event.start, event })} onDay={openDay} />}
+      </div> : view === "Mes" ? <ActivityMonth key={selected.slice(0, 7)} days={days} today={today} selected={selected} events={visible}
+        types={typeById} ready={ready} getConflictLabel={getConflictLabel} onSelect={setDetail} onSelectDay={setSelected} onOpenDay={openDay} />
+        : <>
+          <div id={mobileTimelineId} className={mobileTimeline ? "" : "hidden lg:block"}>
+            <Timeline columns={columns} view={view} selected={selected} ready={ready} startHour={startHour} endHour={endHour} names={names} clientNames={clientNames}
+              types={typeById} getConflictLabel={getConflictLabel} pendingSchedule={pendingSchedule}
+              onProposeSchedule={(proposal) => proposeSchedule({ ...proposal, mode: proposal.action })} onEditSchedule={editSchedule}
+              onCreate={(start, executive) => setEditing({ start, executive })} onSelect={setDetail} onDay={openDay} />
+          </div>
+          {!mobileTimeline && <ActivityMobileAgenda days={days} events={visible} types={typeById} names={names} clientNames={clientNames} ready={ready}
+            startMinute={startHour * 60} endMinute={endHour * 60} getConflictLabel={getConflictLabel} onSelect={setDetail} />}
+        </>}
+      {!showTrash && <ActivityLegend showMeetings={showMeetings} showConflicts={visible.some((event) => event.conflicts?.length)} />}
     </section>
+    {detail && <ActivityDetails event={detail} type={typeById.get(detail.typeId ?? "")} client={clientNames.get(detail.clientKey ?? "")}
+      executives={detail.assigneeIds.flatMap((id) => names.get(id) ?? [])} agencies={(detail.agencyIds ?? []).flatMap((id) => agencyNames.get(id) ?? [])}
+      conflicts={detailConflicts ?? []} executiveNames={names}
+      onConfirmed={activityConfirmed}
+      onClose={() => setDetail(null)} onEdit={() => { setDetail(null); setEditing({ start: detail.start, event: detail }); }}
+      onReschedule={() => editSchedule(detail)} />}
+    {pendingSchedule && <ActivityScheduleDialog change={pendingSchedule} editEndOnly={pendingSchedule.editEndOnly}
+      executives={executives} saving={savingSchedule} error={scheduleError} onCancel={() => { if (!writingSchedule.current) setPendingSchedule(null); }}
+      onConfirm={(start, end) => void confirmSchedule(start, end)} />}
     {editing && <ActivityEditor event={editing.event} initialStart={editing.start} initialAssignees={editing.executive ? [editing.executive] : filter}
-      executives={executives} clients={clients} types={types} onClose={() => { setEditing(null); setRefresh((n) => n + 1); }}
+      executives={executives} clients={clients} agencies={agencies} types={types} onClose={() => { setEditing(null); setRefresh((n) => n + 1); }}
       onTypeAdded={(added) => setTypes((current) => [...current.filter(({ id }) => id !== added.id), added].sort((a, b) => a.name.localeCompare(b.name, "es")))}
       onArchived={() => {
         announceAgendaChange();

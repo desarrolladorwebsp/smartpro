@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  activityCalendarRange, activityConflicts, activityIntervals, moveActivityCalendar, occupiedActivityMinutes,
-  parseActivityTime, placeActivityBlocks, type ActivityEvent,
+  activityCalendarRange, activityConflicts, activityDisplayRange, activityIntervals, calendarEventsWithConflicts, moveActivityCalendar, occupiedActivityMinutes,
+  parseActivityTime, placeActivityBlocks, visibleActivityConflicts, type ActivityEvent,
 } from "./calendar";
 
 const recording: ActivityEvent = {
@@ -34,6 +34,43 @@ test("detecta cruces solo entre los ejecutivos compartidos y excluye la propia a
   ]);
   assert.deepEqual(activityConflicts(events, "2026-12-07T00:15", "2026-12-07T01:00", ["a", "b", "c"]), []);
   assert.deepEqual(activityConflicts(events, "2026-12-06T23:20", "2026-12-07T00:30", ["d"]), []);
+});
+
+test("la agenda solo avisa en las actividades que comparten ejecutivo a las 09:00", () => {
+  const start = "2026-12-07T09:00";
+  const events = [
+    { ...recording, id: "podcast", start, end: "2026-12-07T10:00", assigneeIds: ["camila"] },
+    { ...recording, id: "edicion", start, end: "2026-12-07T09:30", assigneeIds: ["diego"] },
+    { ...recording, id: "entrega", start, end: "2026-12-07T10:30", assigneeIds: ["valentina"] },
+    { ...recording, id: "siguiente", start: "2026-12-07T10:00", end: "2026-12-07T11:00", assigneeIds: ["camila"] },
+  ];
+  assert.deepEqual(calendarEventsWithConflicts(events, false), events);
+
+  const withSharedExecutive = events.map((event) =>
+    event.id === "edicion" ? { ...event, assigneeIds: ["diego", "camila"] } : event);
+  const result = calendarEventsWithConflicts(withSharedExecutive, false);
+  const conflict = { kind: "activity", start, end: "2026-12-07T09:30", assigneeIds: ["camila"] };
+  assert.deepEqual(result.map(({ conflicts }) => conflicts), [[conflict], [conflict], undefined, undefined]);
+});
+
+test("un cruce más allá de la medianoche se mantiene aunque la reunión esté oculta", () => {
+  const afterMidnight = {
+    ...meeting, id: recording.id, start: "2026-12-07T00:00", end: "2026-12-07T00:30",
+  };
+  const overlap = { start: "2026-12-07T00:00", end: "2026-12-07T00:15", assigneeIds: ["b"] };
+  const annotatedActivity = { ...recording, conflicts: [{ kind: "meeting", ...overlap }] };
+  assert.deepEqual(calendarEventsWithConflicts([recording, afterMidnight], false), [annotatedActivity]);
+  assert.deepEqual(calendarEventsWithConflicts([afterMidnight, recording], true), [
+    { ...afterMidnight, conflicts: [{ kind: "activity", ...overlap }] }, annotatedActivity,
+  ]);
+});
+
+test("una continuación de medianoche solo avisa en el tramo que tiene el cruce", () => {
+  const [event] = calendarEventsWithConflicts([recording, meeting], false);
+  assert.equal(visibleActivityConflicts(event, activityDisplayRange("2026-12-06")).length, 1);
+  assert.deepEqual(visibleActivityConflicts(event, activityDisplayRange("2026-12-07")), []);
+  assert.deepEqual(visibleActivityConflicts(event, activityDisplayRange("2026-12-06", 7 * 60, 20 * 60)), []);
+  assert.equal(visibleActivityConflicts(event).length, 1);
 });
 
 test("separa bloques que se cruzan y cuenta los minutos ocupados una sola vez", () => {

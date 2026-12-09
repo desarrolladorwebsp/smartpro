@@ -1,7 +1,39 @@
 import { parseCalendarDate } from "../calendar-slots";
 
+export const activityEndpoint = "/api/actividades";
 export type ActivityCalendarView = "Día" | "Semana" | "Mes";
-export type ActivityChoice = { id: string; name: string };
+export type ActivityChoice = { id: string; name: string; active?: boolean };
+export const activityCategories = ["recording", "new-recording", "editing", "delivery", "publication", "closure", "other"] as const;
+export type ActivityCategory = (typeof activityCategories)[number];
+export type ActivityTypeChoice = ActivityChoice & { category: ActivityCategory };
+
+export const activityCategoryLabels: Record<ActivityCategory, string> = {
+  recording: "Grabación programada",
+  "new-recording": "Nueva grabación",
+  editing: "Edición",
+  delivery: "Entrega",
+  publication: "Publicación",
+  closure: "Feriado o cierre",
+  other: "Otro",
+};
+
+export const activityCategoryStyles: Record<ActivityCategory, { background: string; foreground: string }> = {
+  recording: { background: "#FBE5CE", foreground: "#7C3605" },
+  "new-recording": { background: "#F8D8ED", foreground: "#8C1F61" },
+  editing: { background: "#E9DFF7", foreground: "#5B2D83" },
+  delivery: { background: "#DDEBFC", foreground: "#16487A" },
+  publication: { background: "#DEF0D7", foreground: "#28571C" },
+  closure: { background: "#ECEDEF", foreground: "#3F4855" },
+  other: { background: "#F2F2F4", foreground: "#474350" },
+};
+
+export type ActivityScheduleConflict = {
+  kind: "activity" | "meeting";
+  start: string;
+  end: string;
+  assigneeIds: string[];
+};
+
 export type ActivityEvent = {
   id: string;
   kind: "activity" | "meeting";
@@ -9,9 +41,20 @@ export type ActivityEvent = {
   start: string;
   end: string;
   assigneeIds: string[];
+  agencyIds?: string[];
+  pending?: boolean;
   typeId?: string | null;
   clientKey?: string | null;
   version?: string;
+  conflicts?: ActivityScheduleConflict[];
+};
+
+export const activityNoteMaxLength = 2_000;
+export type ActivityNote = {
+  id: string;
+  content: string;
+  authorName: string;
+  createdAt: string;
 };
 
 const minuteMs = 60_000;
@@ -25,6 +68,19 @@ export function parseActivityTime(value: string) {
 
 export const activityTime = (date: Date) => date.toISOString().slice(0, 16);
 const dateKey = (date: Date) => date.toISOString().slice(0, 10);
+
+export function activityDisplayRange(day: string, startMinute = 0, endMinute = 1440) {
+  const midnight = parseCalendarDate(day)!.getTime();
+  return {
+    start: activityTime(new Date(midnight + startMinute * minuteMs)),
+    end: activityTime(new Date(midnight + endMinute * minuteMs)),
+  };
+}
+
+export function visibleActivityConflicts(event: ActivityEvent, display?: Pick<ActivityEvent, "start" | "end">) {
+  const conflicts = event.conflicts ?? [];
+  return display ? conflicts.filter(({ start, end }) => start < display.end && end > display.start) : conflicts;
+}
 
 export function addActivityDays(date: string, days: number) {
   const day = parseCalendarDate(date)!;
@@ -64,6 +120,37 @@ export function activityConflicts(
     if ((event.kind === "activity" && event.id === editingId) || event.end <= start || event.start >= end) return [];
     const shared = assigneeIds.filter((id) => event.assigneeIds.includes(id));
     return shared.length ? [{ event, assigneeIds: shared }] : [];
+  });
+}
+
+export function calendarEventsWithConflicts(events: ActivityEvent[], showMeetings: boolean): ActivityEvent[] {
+  const conflicts = new Map<ActivityEvent, ActivityScheduleConflict[]>();
+  const ordered = [...events].sort((a, b) => a.start.localeCompare(b.start));
+
+  function record(event: ActivityEvent, conflict: ActivityScheduleConflict) {
+    const current = conflicts.get(event);
+    if (current) current.push(conflict);
+    else conflicts.set(event, [conflict]);
+  }
+
+  for (const [index, event] of ordered.entries()) {
+    for (let next = index + 1; next < ordered.length; next++) {
+      const other = ordered[next];
+      if (other.start >= event.end) break;
+      if (event.kind === other.kind && event.id === other.id) continue;
+      const end = other.end < event.end ? other.end : event.end;
+      if (end <= other.start) continue;
+      const assigneeIds = event.assigneeIds.filter((id) => other.assigneeIds.includes(id));
+      if (assigneeIds.length === 0) continue;
+      const overlap = { start: other.start, end, assigneeIds };
+      record(event, { kind: other.kind, ...overlap });
+      record(other, { kind: event.kind, ...overlap });
+    }
+  }
+
+  return events.filter((event) => showMeetings || event.kind === "activity").map((event) => {
+    const overlaps = conflicts.get(event);
+    return overlaps ? { ...event, conflicts: overlaps } : event;
   });
 }
 

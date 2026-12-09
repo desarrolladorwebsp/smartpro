@@ -66,6 +66,10 @@ const steps = [
   ["20261206190000_sale_project_deliveries", "SaleProjectDeliveryItem", "quoteItemId"],
   ["20261206190000_sale_project_deliveries", "SaleProjectDeliveryAttachment", "content"],
   ["20261207120000_calendar_zoom_meeting_reason", "CalendarZoomMeeting", "reason"],
+  ["20261207200000_work_activity_agencies_and_categories", "WorkActivityAgency", "activityId"],
+  ["20261207200000_work_activity_agencies_and_categories", "WorkActivity", "pending"],
+  ["20261207200000_work_activity_agencies_and_categories", "WorkActivityType", "category"],
+  ["20261207203000_work_activity_notes", "WorkActivityNote", "id"],
 ];
 
 const protectedTables = ["Business", "Client", "ClientNote", "Contact", "ClientContact", "ClientCrmHistory", "Quote", "QuoteItem", "Sale", "SalePayment", "SaleInternalComment"];

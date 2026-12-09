@@ -1,12 +1,17 @@
 import { getCurrentAdminSession } from "@/lib/auth";
 import { parseCalendarDate } from "@/lib/calendar-slots";
-import { activityConflicts, parseActivityTime } from "@/lib/work-activities/calendar";
+import { activityConflicts, calendarEventsWithConflicts, parseActivityTime } from "@/lib/work-activities/calendar";
 import {
-  activityArchive, activityWrite, listArchivedWorkActivities, listWorkActivityEvents,
-  saveWorkActivity, setWorkActivityArchive, WorkActivityError,
+  activityArchive, activityConfirm, activityReschedule, activityWrite, confirmWorkActivity, listArchivedWorkActivities,
+  listWorkActivityEvents, rescheduleWorkActivity, saveWorkActivity, setWorkActivityArchive, WorkActivityError,
 } from "@/lib/work-activities/repository";
 
 const headers = { "Cache-Control": "private, no-store" };
+const activityPatches = {
+  reschedule: { schema: activityReschedule, error: "No se pudo cambiar el horario." },
+  confirm: { schema: activityConfirm, error: "No se pudo confirmar la actividad." },
+  archive: { schema: activityArchive, error: "No se pudo actualizar la papelera." },
+};
 
 export async function GET(request: Request) {
   if (!await getCurrentAdminSession()) return Response.json({ error: "Inicia sesión para consultar Actividades." }, { status: 401, headers });
@@ -21,11 +26,11 @@ export async function GET(request: Request) {
     if (!checking && params.get("archived") === "1") {
       return Response.json({ events: await listArchivedWorkActivities(start, end) }, { headers });
     }
-    const events = await listWorkActivityEvents(start, end, checking || params.get("meetings") === "1");
+    const events = await listWorkActivityEvents(start, end, true);
     if (checking) return Response.json({
       conflicts: activityConflicts(events, params.get("start")!, params.get("end")!, params.getAll("assignee"), params.get("editing") ?? undefined),
     }, { headers });
-    return Response.json({ events }, { headers });
+    return Response.json({ events: calendarEventsWithConflicts(events, params.get("meetings") === "1") }, { headers });
   } catch (error) {
     console.error("[smartpro:actividades:list]", error);
     return Response.json({ error: "No se pudo cargar la agenda." }, { status: 500, headers });
@@ -33,25 +38,39 @@ export async function GET(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  if (!await getCurrentAdminSession()) return Response.json({ error: "Inicia sesión para editar Actividades." }, { status: 401, headers });
-  const input = activityArchive.safeParse(await request.json().catch(() => null));
+  const session = await getCurrentAdminSession();
+  if (!session) return Response.json({ error: "Inicia sesión para editar Actividades." }, { status: 401, headers });
+  const body = await request.json().catch(() => null);
+  const action: unknown = body?.action ?? "archive";
+  if (action !== "reschedule" && action !== "confirm" && action !== "archive") {
+    return Response.json({ error: "Selecciona una acción válida." }, { status: 400, headers });
+  }
+  const patch = activityPatches[action];
+  const input = patch.schema.safeParse(body);
   if (!input.success) return Response.json({ error: "Selecciona una actividad válida." }, { status: 400, headers });
   try {
+    if ("action" in input.data) {
+      const event = input.data.action === "reschedule"
+        ? await rescheduleWorkActivity(input.data, session.id)
+        : await confirmWorkActivity(input.data);
+      return Response.json({ event }, { headers });
+    }
     await setWorkActivityArchive(input.data);
     return Response.json({ ok: true }, { headers });
   } catch (error) {
     if (error instanceof WorkActivityError) return Response.json({ error: error.message }, { status: error.status, headers });
-    console.error("[smartpro:actividades:archive]", error);
-    return Response.json({ error: "No se pudo actualizar la papelera." }, { status: 500, headers });
+    console.error(`[smartpro:actividades:${action}]`, error);
+    return Response.json({ error: patch.error }, { status: 500, headers });
   }
 }
 
 export async function POST(request: Request) {
-  if (!await getCurrentAdminSession()) return Response.json({ error: "Inicia sesión para editar Actividades." }, { status: 401, headers });
+  const session = await getCurrentAdminSession();
+  if (!session) return Response.json({ error: "Inicia sesión para editar Actividades." }, { status: 401, headers });
   const input = activityWrite.safeParse(await request.json().catch(() => null));
-  if (!input.success) return Response.json({ error: "Revisa el título, las fechas y las personas asignadas." }, { status: 400, headers });
+  if (!input.success) return Response.json({ error: "Revisa los campos, las fechas y las asignaciones de la actividad." }, { status: 400, headers });
   try {
-    return Response.json(await saveWorkActivity(input.data), { headers });
+    return Response.json(await saveWorkActivity(input.data, session.id), { headers });
   } catch (error) {
     if (error instanceof WorkActivityError) return Response.json({ error: error.message }, { status: error.status, headers });
     console.error("[smartpro:actividades:save]", error);

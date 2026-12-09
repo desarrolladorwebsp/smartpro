@@ -658,6 +658,7 @@ model Agency {
   active             Boolean  @default(true)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
+  workActivities     WorkActivityAgency[]
 }
 
 model Quote {
@@ -1078,6 +1079,7 @@ model CalendarZoomMeeting {
 model WorkActivityType {
   id String @id @default(cuid())
   name String @unique @db.VarChar(80)
+  category String @default("other") @db.VarChar(24)
   activities WorkActivity[]
 }
 
@@ -1089,7 +1091,10 @@ model WorkActivity {
   clientKey String? @db.VarChar(191)
   typeId String?
   type WorkActivityType? @relation(fields: [typeId], references: [id], onDelete: SetNull)
+  pending Boolean @default(false)
   assignments WorkActivityAssignment[]
+  agencies WorkActivityAgency[]
+  notes WorkActivityNote[]
   updatedAt DateTime @updatedAt
   deletedAt DateTime?
 
@@ -1106,6 +1111,30 @@ model WorkActivityAssignment {
 
   @@id([activityId, userId])
   @@index([userId])
+}
+
+model WorkActivityAgency {
+  activityId String
+  agencyId String @db.VarChar(64)
+  activity WorkActivity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+
+  @@id([activityId, agencyId])
+  @@index([agencyId])
+}
+
+model WorkActivityNote {
+  id String @id @default(cuid())
+  activityId String
+  activity WorkActivity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  authorId String
+  authorName String
+  requestId String @db.Char(36)
+  content String @db.Text
+  createdAt DateTime @default(now())
+
+  @@unique([activityId, authorId, requestId])
+  @@index([activityId, createdAt, id])
 }
 
 enum UseAuthorizationRole {

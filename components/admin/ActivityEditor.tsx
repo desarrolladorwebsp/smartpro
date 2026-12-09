@@ -3,9 +3,13 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle, Plus, Trash2, X } from "lucide-react";
 
-import { activityTime, parseActivityTime, type ActivityChoice, type ActivityEvent } from "@/lib/work-activities/calendar";
+import { ActivityScheduleDialog, type ActivityScheduleChange } from "@/components/admin/ActivityScheduleDialog";
+import {
+  activityCategories, activityCategoryLabels, activityCategoryStyles, activityEndpoint, activityTime, parseActivityTime,
+  type ActivityCategory, type ActivityChoice, type ActivityEvent, type ActivityTypeChoice,
+} from "@/lib/work-activities/calendar";
 
-export const activityEndpoint = "/api/actividades";
+export { activityEndpoint };
 const secondary = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border px-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50";
 const dateFormat = new Intl.DateTimeFormat("es-CL", { day: "numeric", month: "short", timeZone: "UTC" });
 
@@ -16,7 +20,7 @@ export function eventTimeLabel(event: { start: string; end: string }) {
 }
 
 type Conflict = { event: ActivityEvent; assigneeIds: string[] };
-type Reply = { error?: string; type?: ActivityChoice; event?: ActivityEvent };
+type Reply = { error?: string; type?: ActivityTypeChoice; event?: ActivityEvent };
 
 async function writeActivity(input: object, method: "POST" | "PATCH" = "POST") {
   const response = await fetch(activityEndpoint, {
@@ -31,10 +35,42 @@ export function updateActivityArchive(event: ActivityEvent, archived: boolean) {
   return writeActivity({ id: event.id, version: event.version, archived }, "PATCH");
 }
 
-export function ActivityEditor({ event, initialStart, initialAssignees, executives, clients, types, onTypeAdded, onClose, onSaved, onArchived }: {
+export async function updateActivitySchedule(event: ActivityEvent, start: string, end: string, requestId: string) {
+  const result = await writeActivity({ action: "reschedule", id: event.id, version: event.version, start, end, requestId }, "PATCH");
+  if (!result.event) throw new Error("No se pudo comprobar el cambio de horario.");
+  return result.event;
+}
+
+function ActivityChoices({ label, choices, selected, onChange, hint, disabled }: {
+  label: string; choices: ActivityChoice[]; selected: string[];
+  onChange: (selected: string[]) => void; hint?: string; disabled: boolean;
+}) {
+  const hintId = useId();
+
+  return <fieldset className="min-w-0" disabled={disabled} aria-describedby={hint ? hintId : undefined}>
+    <legend className="text-sm font-semibold">{label}</legend>
+    {choices.length > 0 && <div className="mt-1 grid max-h-40 gap-1 overflow-y-auto rounded-xl border border-border p-2">
+      {choices.map(({ id, name, active }) => <label key={id} className="flex min-h-10 items-center gap-2 rounded-md px-1.5 text-sm hover:bg-slate-50">
+        <input type="checkbox" checked={selected.includes(id)} className="shrink-0 accent-primary" onChange={(event) => {
+          onChange(event.target.checked ? [...selected, id] : selected.filter((item) => item !== id));
+        }} />
+        <span className="min-w-0 break-words">{name}{active === false && <span className="text-xs text-muted"> · Inactiva</span>}</span>
+      </label>)}
+    </div>}
+    {hint && <p id={hintId} className="mt-1 text-xs text-muted">{hint}</p>}
+  </fieldset>;
+}
+
+function CategorySwatch({ category }: { category: ActivityCategory }) {
+  const { background, foreground } = activityCategoryStyles[category];
+  return <span aria-hidden="true" className="inline-block size-3 shrink-0 rounded-full border"
+    style={{ backgroundColor: background, borderColor: foreground }} />;
+}
+
+export function ActivityEditor({ event, initialStart, initialAssignees, executives, agencies, clients, types, onTypeAdded, onClose, onSaved, onArchived }: {
   event?: ActivityEvent; initialStart: string; initialAssignees: string[];
-  executives: ActivityChoice[]; clients: ActivityChoice[]; types: ActivityChoice[];
-  onTypeAdded: (type: ActivityChoice) => void; onClose: () => void;
+  executives: ActivityChoice[]; agencies: ActivityChoice[]; clients: ActivityChoice[]; types: ActivityTypeChoice[];
+  onTypeAdded: (type: ActivityTypeChoice) => void; onClose: () => void;
   onSaved: (event: ActivityEvent) => void; onArchived: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -46,15 +82,23 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
   const [start, setStart] = useState(event?.start ?? initialStart);
   const [end, setEnd] = useState(() => event?.end ?? activityTime(new Date(parseActivityTime(initialStart)!.getTime() + 3_600_000)));
   const [assigneeIds, setAssigneeIds] = useState(() => (event?.assigneeIds ?? initialAssignees).filter((id) => executives.some((person) => person.id === id)));
+  const [agencyIds, setAgencyIds] = useState(() => event?.agencyIds ?? []);
+  const [pending, setPending] = useState(event?.pending ?? false);
   const [clientKey, setClientKey] = useState(event?.clientKey ?? "");
   const [typeId, setTypeId] = useState(event?.typeId ?? "");
   const [addingType, setAddingType] = useState(false);
   const [typeName, setTypeName] = useState("");
+  const [category, setCategory] = useState<ActivityCategory>("other");
   const [busy, setBusy] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
+  const [scheduleReview, setScheduleReview] = useState<(ActivityScheduleChange & { requestId: string }) | null>(null);
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ query: string; conflicts: Conflict[]; error?: boolean } | null>(null);
   const validTime = Boolean(parseActivityTime(start) && parseActivityTime(end) && end > start);
+  const requiresAgency = !event || Boolean(event.agencyIds?.length);
+  const availableAgencies = agencies.filter(({ id, active }) => active !== false || event?.agencyIds?.includes(id));
+  const eligibleToSave = validTime && assigneeIds.length > 0 && (!requiresAgency || agencyIds.length > 0) &&
+    Boolean(title.trim()) && !addingType && !confirmArchive;
   const params = new URLSearchParams({ start, end });
   assigneeIds.forEach((assignee) => params.append("assignee", assignee));
   if (event) params.set("editing", event.id);
@@ -83,7 +127,7 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
     return () => { window.clearTimeout(timer); controller.abort(); };
   }, [query]);
 
-  function chooseType(id: string, choice?: ActivityChoice) {
+  function chooseType(id: string, choice?: ActivityTypeChoice) {
     const previousType = types.find((type) => type.id === typeId);
     if (!title.trim() || previousType?.name === title) setTitle(choice?.name ?? "");
     setTypeId(id);
@@ -95,11 +139,12 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
     setBusy(true);
     setError("");
     try {
-      const { type } = await writeActivity({ kind: "type", name: typeName });
+      const { type } = await writeActivity({ kind: "type", name: typeName, category });
       if (!type) throw new Error("No se pudo agregar el tipo.");
       onTypeAdded(type);
       chooseType(type.id, type);
       setTypeName("");
+      setCategory("other");
       setAddingType(false);
     } catch (error) {
       setError(error instanceof Error ? error.message : "No se pudo agregar el tipo.");
@@ -109,15 +154,14 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
     }
   }
 
-  async function save(eventForm: FormEvent) {
-    eventForm.preventDefault();
-    if (writing.current || !validTime || !assigneeIds.length || !title.trim() || addingType || confirmArchive) return;
+  async function save(scheduleChangeRequestId?: string) {
+    if (writing.current || !eligibleToSave) return;
     writing.current = true;
     setBusy(true);
     setError("");
     try {
       const saved = await writeActivity({ kind: "activity", id, version: event?.version ?? null,
-        title, start, end, assigneeIds, clientKey: clientKey || null, typeId: typeId || null });
+        title, start, end, assigneeIds, agencyIds, pending, clientKey: clientKey || null, typeId: typeId || null, scheduleChangeRequestId });
       if (!saved.event) throw new Error("No se pudo guardar la actividad.");
       onSaved(saved.event);
     } catch (error) {
@@ -126,6 +170,17 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
       writing.current = false;
       setBusy(false);
     }
+  }
+
+  function submit(eventForm: FormEvent) {
+    eventForm.preventDefault();
+    if (writing.current || !eligibleToSave) return;
+    if (event && (start !== event.start || end !== event.end)) {
+      setError("");
+      setScheduleReview({ event, start, end, mode: start === event.start ? "resize" : "move", requestId: crypto.randomUUID() });
+      return;
+    }
+    void save();
   }
 
   function returnToEditor() {
@@ -150,7 +205,7 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
     }
   }
 
-  return (
+  return (<>
     <dialog ref={dialog} aria-labelledby={dialogTitle} onCancel={(e) => {
       e.preventDefault();
       if (busy) return;
@@ -158,14 +213,15 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
       else onClose();
     }}
       className="fixed inset-0 m-auto w-[calc(100%_-_1.5rem)] max-w-xl overflow-hidden rounded-[22px] border border-border bg-white text-foreground shadow-xl backdrop:bg-black/40">
-      <form onSubmit={save} className="flex max-h-[90dvh] flex-col">
+      <form onSubmit={submit} className="flex max-h-[90dvh] flex-col">
         <header className="flex shrink-0 items-center justify-between gap-4 border-b border-border px-5 py-3">
           <h2 id={dialogTitle} className="text-lg font-bold">{event ? "Editar actividad" : "Nueva actividad"}</h2>
           <button type="button" onClick={onClose} disabled={busy} aria-label="Cerrar" className="grid size-9 place-items-center rounded-lg text-muted hover:bg-slate-100"><X size={18} /></button>
         </header>
         <div inert={confirmArchive} className="min-h-0 space-y-4 overflow-y-auto p-5">
           <div className="grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
-            <label className="text-sm font-semibold">Tipo de actividad
+            <label className="text-sm font-semibold">
+              <span className="flex items-center gap-2">Tipo de actividad <CategorySwatch category={types.find(({ id }) => id === typeId)?.category ?? "other"} /></span>
               <select value={typeId} onChange={(e) => chooseType(e.target.value, types.find((type) => type.id === e.target.value))} className="dashboard-field mt-1">
                 <option value="">Personalizada</option>
                 {types.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
@@ -173,10 +229,18 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
             </label>
             <button type="button" className={secondary} disabled={busy || addingType} onClick={() => setAddingType(true)}><Plus size={15} /> Agregar a la lista</button>
           </div>
-          {addingType && <div className="space-y-2 rounded-xl border border-border p-3">
-            <label className="block text-sm font-semibold">Nombre del nuevo tipo
-              <input autoFocus value={typeName} onChange={(e) => setTypeName(e.target.value)} maxLength={80} className="dashboard-field mt-1" />
-            </label>
+          {addingType && <div className="space-y-3 rounded-xl border border-border p-3">
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="block min-w-0 text-sm font-semibold">Nombre del nuevo tipo
+                <input autoFocus value={typeName} onChange={(e) => setTypeName(e.target.value)} maxLength={80} className="dashboard-field mt-1" />
+              </label>
+              <label className="block min-w-0 text-sm font-semibold">
+                <span className="flex items-center gap-2">Categoría de la tarjeta <CategorySwatch category={category} /></span>
+                <select value={category} onChange={(e) => setCategory(e.target.value as ActivityCategory)} className="dashboard-field mt-1">
+                  {activityCategories.map((value) => <option key={value} value={value}>{activityCategoryLabels[value]}</option>)}
+                </select>
+              </label>
+            </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" className={secondary} disabled={busy || !typeName.trim()} onClick={() => void saveType()}>Guardar tipo</button>
               <button type="button" className={secondary} disabled={busy} onClick={() => setAddingType(false)}>Cancelar tipo</button>
@@ -205,17 +269,15 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
             </label>
           </div>
           {start && end && !validTime && <p className="text-sm text-rose-700">El término debe ser posterior al inicio.</p>}
-          <fieldset>
-            <legend className="text-sm font-semibold">Ejecutivos asignados</legend>
-            <div className="mt-1 grid max-h-36 gap-1 overflow-y-auto rounded-xl border border-border p-2 sm:grid-cols-2">
-              {executives.map(({ id, name }) => <label key={id} className="flex min-h-8 items-center gap-2 break-words text-sm">
-                <input type="checkbox" checked={assigneeIds.includes(id)} className="accent-primary" onChange={(e) => {
-                  const checked = e.target.checked;
-                  setAssigneeIds((current) => checked ? [...current, id] : current.filter((item) => item !== id));
-                }} /> {name}
-              </label>)}
-            </div>
-          </fieldset>
+          <label className="inline-flex min-h-10 w-fit items-center gap-2 rounded-lg bg-amber-50 px-3 text-sm font-semibold text-amber-950">
+            <input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} className="accent-primary" /> Por confirmar
+          </label>
+          <div className="grid items-start gap-3 sm:grid-cols-2">
+            <ActivityChoices label="Agencias" choices={availableAgencies} selected={agencyIds} onChange={setAgencyIds} disabled={busy}
+              hint={!availableAgencies.length ? "No hay agencias disponibles." : requiresAgency && !agencyIds.length ? "Selecciona al menos una agencia." : undefined} />
+            <ActivityChoices label="Ejecutivos asignados" choices={executives} selected={assigneeIds} onChange={setAssigneeIds} disabled={busy}
+              hint={!executives.length ? "No hay ejecutivos disponibles." : !assigneeIds.length ? "Selecciona al menos un ejecutivo." : undefined} />
+          </div>
           <label className="block text-sm font-semibold">Cliente <span className="font-normal text-muted">(opcional)</span>
             <select value={clientKey} onChange={(e) => setClientKey(e.target.value)} className="dashboard-field mt-1">
               <option value="">Sin cliente</option>
@@ -231,7 +293,7 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
             </li>)}</ul>
             <p className="mt-1">Puedes guardar la actividad igual.</p>
           </div>}
-          {!confirmArchive && error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
+          {!confirmArchive && !scheduleReview && error && <p role="alert" className="text-sm text-rose-700">{error}</p>}
         </div>
         <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border px-5 py-3">
           {confirmArchive && <div className="w-full text-sm">
@@ -247,11 +309,15 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
               className="min-h-10 rounded-xl bg-rose-700 px-4 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Eliminando…" : "Mover a la papelera"}</button>
           </> : <>
             <button type="button" onClick={onClose} disabled={busy} className={secondary}>Cancelar</button>
-            <button type="submit" disabled={busy || !title.trim() || !validTime || !assigneeIds.length || addingType}
+            <button type="submit" disabled={busy || !eligibleToSave}
               className="min-h-10 rounded-xl bg-primary px-4 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Guardando…" : "Guardar actividad"}</button>
           </>}
         </footer>
       </form>
     </dialog>
-  );
+    {scheduleReview && <ActivityScheduleDialog change={scheduleReview} saving={busy} error={error}
+      executives={executives} assigneeIds={assigneeIds}
+      onCancel={() => { setScheduleReview(null); setError(""); }}
+      onConfirm={() => void save(scheduleReview.requestId)} />}
+  </>);
 }
