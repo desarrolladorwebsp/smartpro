@@ -63,6 +63,7 @@ type ServiceFormState = {
 type CategoryFormState = {
   categoryId: string;
   name: string;
+  sortOrder: string;
   status: CatalogStatus;
 };
 
@@ -93,6 +94,7 @@ const emptyServiceForm: ServiceFormState = {
 const emptyCategoryForm: CategoryFormState = {
   categoryId: "",
   name: "",
+  sortOrder: "",
   status: "ACTIVE",
 };
 
@@ -385,6 +387,7 @@ export function ServicesDashboard({ initialTree, initialView = "servicios" }: Se
     setCategoryForm({
       categoryId: category.categoryId,
       name: category.name,
+      sortOrder: String(category.sortOrder),
       status: category.status,
     });
     setSubmitError("");
@@ -499,6 +502,7 @@ export function ServicesDashboard({ initialTree, initialView = "servicios" }: Se
           id: editingCategoryId ?? undefined,
           categoryId: categoryForm.categoryId,
           name: categoryForm.name.trim(),
+          sortOrder: categoryForm.sortOrder === "" ? undefined : Number(categoryForm.sortOrder),
           status: categoryForm.status,
         }),
       });
@@ -1171,6 +1175,19 @@ export function ServicesDashboard({ initialTree, initialView = "servicios" }: Se
                       <option value="ACTIVE">Activo</option>
                       <option value="INACTIVE">Inactivo</option>
                     </select>
+                  </DashboardFormField>
+                  <DashboardFormField label="Orden en la web" htmlFor="category-order">
+                    <input
+                      id="category-order"
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={categoryForm.sortOrder}
+                      onChange={(event) =>
+                        setCategoryForm((current) => ({ ...current, sortOrder: event.target.value }))
+                      }
+                      className={dashboardFieldClassName}
+                    />
                   </DashboardFormField>
                 </div>
               </DashboardFormSection>
