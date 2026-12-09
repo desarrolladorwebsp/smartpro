@@ -30,6 +30,7 @@ const readableCardWidth = 118;
 const hourLabel = (hour: number) => String(hour).padStart(2, "0") + ":00";
 const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-white px-3 text-sm font-semibold hover:border-primary/30 hover:bg-primary/5";
 const agendaChannel = "smartpro-work-activities";
+const normalizeClientSearch = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CL").trim();
 
 function announceAgendaChange() {
   if (typeof BroadcastChannel === "undefined") return;
@@ -393,6 +394,9 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
   const closeTrashButton = useRef<HTMLButtonElement>(null);
   const [filter, setFilter] = useState<string[]>([]);
   const [agencyFilter, setAgencyFilter] = useState<string[]>([]);
+  const [clientFilter, setClientFilter] = useState("");
+  const [clientSearch, setClientSearch] = useState("");
+  const clientSearchInput = useRef<HTMLInputElement>(null);
   const [types, setTypes] = useState(initialTypes);
   const [editing, setEditing] = useState<OpenEditor | null>(null);
   const [detail, setDetail] = useState<ActivityEvent | null>(null);
@@ -418,7 +422,10 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
   const ready = loadedPeriod && !loaded.error;
   const matching = (loadedPeriod ? loaded.events : []).filter((event) => showTrash || filter.length === 0 || event.assigneeIds.some((id) => filter.includes(id)));
   const visible = matching.filter(isVisible);
-  const activeFilters = filter.length + agencyFilter.length + Number(showMeetings) + Number(showFullDay);
+  const showMeetingCards = showMeetings && !clientFilter;
+  const activeFilters = filter.length + agencyFilter.length + Number(Boolean(clientFilter)) + Number(showMeetingCards) + Number(showFullDay);
+  const clientSearchTerm = normalizeClientSearch(clientSearch);
+  const matchingClients = clientSearchTerm ? clients.filter(({ name }) => normalizeClientSearch(name).includes(clientSearchTerm)) : [];
   const mobileTimeline = view === "Día" && showMobileTimeline;
   const startHour = showFullDay ? 0 : agendaStartHour;
   const endHour = showFullDay ? 24 : agendaEndHour;
@@ -477,8 +484,15 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
   }
 
   function isVisible(event: ActivityEvent) {
-    if (event.kind === "meeting") return showMeetings;
-    return agencyFilter.length === 0 || (event.agencyIds ?? []).some((id) => agencyFilter.includes(id));
+    if (event.kind === "meeting") return showMeetingCards;
+    return (!clientFilter || event.clientKey === clientFilter) &&
+      (agencyFilter.length === 0 || (event.agencyIds ?? []).some((id) => agencyFilter.includes(id)));
+  }
+
+  function chooseClient(id: string) {
+    setClientFilter(id);
+    setClientSearch("");
+    clientSearchInput.current?.focus();
   }
 
   function closeTrash() {
@@ -594,7 +608,30 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
                 <summary className={button + " cursor-pointer list-none"}><SlidersHorizontal size={16} aria-hidden="true" /> Filtros
                   {activeFilters > 0 && <span className="rounded-full bg-primary/10 px-2 text-xs text-primary">{activeFilters}</span>}
                 </summary>
-                <div className="absolute right-0 z-40 mt-2 w-64 max-w-full rounded-xl border border-border bg-white p-3 shadow-lg sm:max-w-[calc(100vw_-_3.5rem)]">
+                <div className="absolute right-0 z-40 mt-2 max-h-[min(28rem,55dvh)] w-64 max-w-full overflow-y-auto rounded-xl border border-border bg-white p-3 shadow-lg sm:max-w-[calc(100vw_-_3.5rem)]">
+                  <fieldset className="mb-3 space-y-2 border-b border-border pb-3">
+                    <legend className="text-sm font-semibold">Cliente</legend>
+                    {clientFilter && <div className="flex items-center justify-between gap-2 rounded-lg bg-primary/10 px-2 text-sm font-semibold text-primary">
+                      <span className="min-w-0 break-words">{clientNames.get(clientFilter)}</span>
+                      <button type="button" aria-label="Quitar filtro de cliente" title="Quitar filtro de cliente"
+                        onClick={() => chooseClient("")} className="inline-grid size-8 shrink-0 place-items-center rounded-lg hover:bg-primary/15">
+                        <X size={16} aria-hidden="true" />
+                      </button>
+                    </div>}
+                    <input ref={clientSearchInput} type="search" aria-label="Buscar cliente" placeholder="Buscar cliente"
+                      value={clientSearch} onChange={(event) => setClientSearch(event.target.value)}
+                      className="min-h-9 w-full rounded-lg border border-border px-2 text-sm" />
+                    {clientSearchTerm && (matchingClients.length > 0
+                      ? <ul className="max-h-32 overflow-y-auto rounded-lg border border-border">
+                        {matchingClients.map(({ id, name }) => <li key={id}>
+                          <button type="button" onClick={() => chooseClient(id)} aria-pressed={id === clientFilter}
+                            className="min-h-9 w-full break-words px-2 py-1 text-left text-sm hover:bg-primary/5 aria-pressed:font-semibold aria-pressed:text-primary">
+                            {name}
+                          </button>
+                        </li>)}
+                      </ul>
+                      : <p role="status" className="text-xs text-muted">No se encontraron clientes.</p>)}
+                  </fieldset>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold">Ejecutivos</p>
                     {filter.length > 0 && <button className="text-xs font-semibold text-primary" type="button" onClick={() => setFilter([])}>Mostrar todos</button>}
@@ -618,8 +655,9 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
                       </label>)}
                     </div>
                   </fieldset>}
-                  <button type="button" aria-pressed={showMeetings} onClick={() => setShowMeetings((current) => !current)}
-                    className={`mt-2 flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-semibold ${showMeetings ? "border-amber-300 bg-amber-50 text-amber-950" : "border-border hover:bg-slate-50"}`}>
+                  <button type="button" aria-pressed={showMeetingCards} disabled={Boolean(clientFilter)} onClick={() => setShowMeetings((current) => !current)}
+                    title={clientFilter ? "Quita el filtro de cliente para ver las reuniones del Calendario" : undefined}
+                    className={`mt-2 flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-semibold disabled:opacity-50 ${showMeetingCards ? "border-amber-300 bg-amber-50 text-amber-950" : "border-border hover:bg-slate-50"}`}>
                     <Video size={15} aria-hidden="true" /> Ver reuniones
                   </button>
                   <label className="mt-2 flex min-h-10 items-center gap-2 px-3 text-sm font-semibold">
@@ -684,7 +722,7 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
             </>}
         </div>
       </div>
-      {!showTrash && <ActivityLegend showMeetings={showMeetings} showConflicts={visible.some((event) => event.conflicts?.length)} />}
+      {!showTrash && <ActivityLegend showMeetings={showMeetingCards} showConflicts={visible.some((event) => event.conflicts?.length)} />}
     </section>
     {detail && <ActivityDetails event={detail} type={typeById.get(detail.typeId ?? "")} client={clientNames.get(detail.clientKey ?? "")}
       executives={detail.assigneeIds.flatMap((id) => names.get(id) ?? [])} agencies={(detail.agencyIds ?? []).flatMap((id) => agencyNames.get(id) ?? [])}
