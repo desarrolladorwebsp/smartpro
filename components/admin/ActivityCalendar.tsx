@@ -184,7 +184,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
   }
 
   return <>
-    <div ref={scroller} className="max-h-[66dvh] overflow-auto overscroll-contain" aria-label="Agenda por hora" tabIndex={0}>
+    <div ref={scroller} className="min-h-0 flex-1 overflow-auto overscroll-contain" aria-label="Agenda por hora" tabIndex={0}>
       <div className="grid" style={{ gridTemplateColumns: `${hourColumnWidth}px repeat(${columns.length}, minmax(${view === "Día" ? 195 : weekColumnMinimum}px, 1fr))` }}>
         <div className="sticky left-0 top-0 z-30 flex items-end border-b border-r border-border bg-slate-50 p-2 text-xs font-semibold text-muted">Hora</div>
         {layouts.map(({ column, holiday }) => <div key={column.key} className={`sticky top-0 z-20 min-w-0 space-y-1 border-b border-r border-border px-2.5 py-2.5 ${holiday ? "bg-slate-100" : "bg-slate-50"}`}>
@@ -345,7 +345,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
       </div>
     </div>
     {selectedGroup && selectedLayout && <section id={groupPanelId} aria-labelledby={`${groupPanelId}-title`}
-      className="space-y-3 border-t border-border p-4"
+      className="max-h-[min(32dvh,50%)] shrink-0 space-y-3 overflow-y-auto overscroll-contain border-t border-border p-4"
       onKeyDown={(e) => { if (e.key === "Escape") closeGroup(); }}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
@@ -567,117 +567,123 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
     (event) => event.kind === detail.kind && event.id === detail.id,
   ) ?? detail : detail).conflicts;
 
-  return <div className="min-w-0">
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     <DashboardPageHeader icon="actividades" title="Actividades" eyebrow="Agenda del equipo"
       action={{ label: "Nueva actividad", onClick: () => setEditing({ start: selected + "T09:00" }) }} />
-    <section aria-label="Calendario de actividades" className="min-w-0 border-b border-border bg-white">
-      <div className="space-y-2 border-b border-border px-3 py-2">
-        <div className="relative flex flex-wrap items-center gap-2 sm:gap-x-2.5">
-          <h2 className="min-w-0 basis-full text-lg font-bold capitalize sm:min-w-40 sm:flex-1 sm:basis-40">{period}</h2>
-          <div className="flex max-w-full flex-wrap items-center gap-1.5">
-            <button type="button" aria-label="Periodo anterior" className={button} onClick={() => setSelected(moveActivityCalendar(selected, view, -1))}><ChevronLeft size={17} /></button>
-            <button type="button" aria-label="Periodo siguiente" className={button} onClick={() => setSelected(moveActivityCalendar(selected, view, 1))}><ChevronRight size={17} /></button>
-            <button type="button" className={button} onClick={() => setSelected(today)}>Hoy</button>
-            <input type="date" aria-label="Ir a fecha" value={selected} onChange={(e) => { if (parseCalendarDate(e.target.value)) setSelected(e.target.value); }}
-              className="min-h-10 min-w-0 rounded-xl border border-border bg-white px-2 text-sm" />
-          </div>
-          <div role="group" aria-label="Vista de actividades" className="flex shrink-0 rounded-xl border border-border bg-slate-50 p-1">
-            {views.map((item) => <button type="button" key={item} aria-pressed={view === item} onClick={() => setView(item)}
-              className={`min-h-9 rounded-lg px-2.5 text-sm font-semibold sm:px-3 ${view === item ? "bg-white text-primary shadow-sm" : "text-muted hover:text-foreground"}`}>{item}</button>)}
-          </div>
-          {!showTrash && <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-            <button ref={trashButton} type="button" className={button} onClick={() => setShowTrash(true)}>
-              <Trash2 size={16} aria-hidden="true" /> Papelera
-            </button>
-            <details className="sm:relative">
-              <summary className={button + " cursor-pointer list-none"}><SlidersHorizontal size={16} aria-hidden="true" /> Filtros
-                {activeFilters > 0 && <span className="rounded-full bg-primary/10 px-2 text-xs text-primary">{activeFilters}</span>}
-              </summary>
-              <div className="absolute right-0 z-40 mt-2 w-64 max-w-full rounded-xl border border-border bg-white p-3 shadow-lg sm:max-w-[calc(100vw_-_3.5rem)]">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-sm font-semibold">Ejecutivos</p>
-                  {filter.length > 0 && <button className="text-xs font-semibold text-primary" type="button" onClick={() => setFilter([])}>Mostrar todos</button>}
-                </div>
-                <div className="mt-1 max-h-40 space-y-1 overflow-y-auto">
-                  {executives.map(({ id, name }) => <label className="flex min-h-8 items-center gap-2 text-sm" key={id}>
-                    <input type="checkbox" className="accent-primary" checked={filter.includes(id)}
-                      onChange={(e) => { const checked = e.target.checked; setFilter((current) => checked ? [...current, id] : current.filter((item) => item !== id)); }} />{name}
-                  </label>)}
-                </div>
-                {agencies.length > 0 && <fieldset className="mt-2 border-t border-border pt-2">
-                  <legend className="text-sm font-semibold">Agencias</legend>
-                  {agencyFilter.length > 0 && <button type="button" onClick={() => setAgencyFilter([])}
-                    className="text-xs font-semibold text-primary hover:underline">Mostrar todas las agencias</button>}
-                  <div className="max-h-28 space-y-1 overflow-y-auto">
-                    {agencies.map(({ id, name }) => <label key={id} className="flex min-h-8 items-center gap-2 text-sm">
-                      <input type="checkbox" className="accent-primary" checked={agencyFilter.includes(id)} onChange={(e) => {
-                        const checked = e.target.checked;
-                        setAgencyFilter((current) => checked ? [...current, id] : current.filter((item) => item !== id));
-                      }} />{name}
+    <section aria-label="Calendario de actividades" className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <div className="shrink-0 space-y-2 border-b border-border px-3 py-2">
+          <div className="relative flex flex-wrap items-center gap-2 sm:gap-x-2.5">
+            <h2 className="min-w-0 basis-full text-lg font-bold capitalize sm:min-w-40 sm:flex-1 sm:basis-40">{period}</h2>
+            <div className="flex max-w-full flex-wrap items-center gap-1.5">
+              <button type="button" aria-label="Periodo anterior" className={button} onClick={() => setSelected(moveActivityCalendar(selected, view, -1))}><ChevronLeft size={17} /></button>
+              <button type="button" aria-label="Periodo siguiente" className={button} onClick={() => setSelected(moveActivityCalendar(selected, view, 1))}><ChevronRight size={17} /></button>
+              <button type="button" className={button} onClick={() => setSelected(today)}>Hoy</button>
+              <input type="date" aria-label="Ir a fecha" value={selected} onChange={(e) => { if (parseCalendarDate(e.target.value)) setSelected(e.target.value); }}
+                className="min-h-10 min-w-0 rounded-xl border border-border bg-white px-2 text-sm" />
+            </div>
+            <div role="group" aria-label="Vista de actividades" className="flex shrink-0 rounded-xl border border-border bg-slate-50 p-1">
+              {views.map((item) => <button type="button" key={item} aria-pressed={view === item} onClick={() => setView(item)}
+                className={`min-h-9 rounded-lg px-2.5 text-sm font-semibold sm:px-3 ${view === item ? "bg-white text-primary shadow-sm" : "text-muted hover:text-foreground"}`}>{item}</button>)}
+            </div>
+            {!showTrash && <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+              <button ref={trashButton} type="button" className={button} onClick={() => setShowTrash(true)}>
+                <Trash2 size={16} aria-hidden="true" /> Papelera
+              </button>
+              <details className="sm:relative">
+                <summary className={button + " cursor-pointer list-none"}><SlidersHorizontal size={16} aria-hidden="true" /> Filtros
+                  {activeFilters > 0 && <span className="rounded-full bg-primary/10 px-2 text-xs text-primary">{activeFilters}</span>}
+                </summary>
+                <div className="absolute right-0 z-40 mt-2 w-64 max-w-full rounded-xl border border-border bg-white p-3 shadow-lg sm:max-w-[calc(100vw_-_3.5rem)]">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold">Ejecutivos</p>
+                    {filter.length > 0 && <button className="text-xs font-semibold text-primary" type="button" onClick={() => setFilter([])}>Mostrar todos</button>}
+                  </div>
+                  <div className="mt-1 max-h-40 space-y-1 overflow-y-auto">
+                    {executives.map(({ id, name }) => <label className="flex min-h-8 items-center gap-2 text-sm" key={id}>
+                      <input type="checkbox" className="accent-primary" checked={filter.includes(id)}
+                        onChange={(e) => { const checked = e.target.checked; setFilter((current) => checked ? [...current, id] : current.filter((item) => item !== id)); }} />{name}
                     </label>)}
                   </div>
-                </fieldset>}
-                <button type="button" aria-pressed={showMeetings} onClick={() => setShowMeetings((current) => !current)}
-                  className={`mt-2 flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-semibold ${showMeetings ? "border-amber-300 bg-amber-50 text-amber-950" : "border-border hover:bg-slate-50"}`}>
-                  <Video size={15} aria-hidden="true" /> Ver reuniones
-                </button>
-                <label className="mt-2 flex min-h-10 items-center gap-2 px-3 text-sm font-semibold">
-                  <input type="checkbox" className="accent-primary" checked={showFullDay} onChange={(e) => setShowFullDay(e.target.checked)} /> Mostrar 24 horas
-                </label>
-              </div>
-            </details>
-          </div>}
-        </div>
-        {!showTrash && view === "Día" && <>
-          <button type="button" aria-controls={mobileTimelineId} aria-expanded={mobileTimeline}
-            className="block min-h-9 text-sm font-semibold text-primary hover:underline lg:hidden"
-            onClick={() => setShowMobileTimeline((current) => !current)}>
-            {mobileTimeline ? "Volver a la agenda" : "Ver disponibilidad por ejecutivo"}
-          </button>
-          <p className={`text-xs text-muted ${mobileTimeline ? "" : "hidden lg:block"}`}>
-            {showFullDay ? "Disponibilidad de 24 horas." : "Disponibilidad de 07:00 a 20:00."} Incluye las reuniones del Calendario.
-          </p>
-        </>}
-        {!showTrash && view !== "Mes" && hasOutsideHours && <button type="button" className="text-sm font-semibold text-primary hover:underline"
-          onClick={() => setShowFullDay(true)}>Ver horario completo</button>}
-        {(notice || !loadedPeriod) && <p role="status" className="text-sm text-muted">{!loadedPeriod ? "Cargando…" : notice}</p>}
-        {loadedPeriod && loaded.error && <p role="alert" className="text-sm text-rose-700">{loaded.error} <button type="button" className="font-semibold underline" onClick={() => setRefresh((n) => n + 1)}>Reintentar</button></p>}
-      </div>
-      {showTrash ? <div className="space-y-3 p-4">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="font-bold">Papelera de actividades</h3>
-          <button ref={closeTrashButton} type="button" aria-label="Cerrar papelera" title="Cerrar papelera"
-            className="inline-grid size-10 shrink-0 place-items-center rounded-xl border border-border text-muted hover:bg-slate-50 hover:text-foreground"
-            onClick={closeTrash} disabled={restoring !== null}><X size={18} aria-hidden="true" /></button>
-        </div>
-        <p className="text-sm text-muted">Elige el periodo en el que estaba agendada la actividad para recuperarla.</p>
-        {restoreError && <p role="alert" className="text-sm text-rose-700">{restoreError}</p>}
-        {ready && matching.length === 0 && <p className="text-sm text-muted">Sin actividades eliminadas en este periodo.</p>}
-        {matching.length > 0 && <ul className="divide-y divide-border">
-          {matching.map((event) => <li key={event.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
-            <div className="min-w-0">
-              <p className="break-words font-semibold">{event.title}</p>
-              <p className="text-sm text-muted">{fullDate.format(parseCalendarDate(event.start.slice(0, 10))!)} · {eventTimeLabel(event)}</p>
-              <p className="text-sm text-muted">{event.assigneeIds.map((id) => names.get(id)).filter(Boolean).join(", ")}</p>
-            </div>
-            <button type="button" className={button} disabled={restoring !== null} aria-label={`Recuperar ${event.title}`} onClick={() => void restoreActivity(event)}>
-              {restoring === event.id ? "Recuperando…" : "Recuperar"}
-            </button>
-          </li>)}
-        </ul>}
-      </div> : view === "Mes" ? <ActivityMonth key={selected.slice(0, 7)} days={days} today={today} selected={selected} events={visible}
-        types={typeById} ready={ready} getConflictLabel={getConflictLabel} onSelect={setDetail} onSelectDay={setSelected} onOpenDay={openDay} />
-        : <>
-          <div id={mobileTimelineId} className={mobileTimeline ? "" : "hidden lg:block"}>
-            {dayHoliday && <div className="border-b border-border px-3 py-2 sm:px-4"><ActivityHoliday name={dayHoliday} /></div>}
-            <Timeline columns={columns} view={view} selected={selected} ready={ready} startHour={startHour} endHour={endHour} names={names} clientNames={clientNames}
-              types={typeById} getConflictLabel={getConflictLabel} pendingSchedule={pendingSchedule}
-              onProposeSchedule={(proposal) => proposeSchedule({ ...proposal, mode: proposal.action })} onEditSchedule={editSchedule}
-              onCreate={(start, executive) => setEditing({ start, executive })} onSelect={setDetail} onDay={openDay} />
+                  {agencies.length > 0 && <fieldset className="mt-2 border-t border-border pt-2">
+                    <legend className="text-sm font-semibold">Agencias</legend>
+                    {agencyFilter.length > 0 && <button type="button" onClick={() => setAgencyFilter([])}
+                      className="text-xs font-semibold text-primary hover:underline">Mostrar todas las agencias</button>}
+                    <div className="max-h-28 space-y-1 overflow-y-auto">
+                      {agencies.map(({ id, name }) => <label key={id} className="flex min-h-8 items-center gap-2 text-sm">
+                        <input type="checkbox" className="accent-primary" checked={agencyFilter.includes(id)} onChange={(e) => {
+                          const checked = e.target.checked;
+                          setAgencyFilter((current) => checked ? [...current, id] : current.filter((item) => item !== id));
+                        }} />{name}
+                      </label>)}
+                    </div>
+                  </fieldset>}
+                  <button type="button" aria-pressed={showMeetings} onClick={() => setShowMeetings((current) => !current)}
+                    className={`mt-2 flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-semibold ${showMeetings ? "border-amber-300 bg-amber-50 text-amber-950" : "border-border hover:bg-slate-50"}`}>
+                    <Video size={15} aria-hidden="true" /> Ver reuniones
+                  </button>
+                  <label className="mt-2 flex min-h-10 items-center gap-2 px-3 text-sm font-semibold">
+                    <input type="checkbox" className="accent-primary" checked={showFullDay} onChange={(e) => setShowFullDay(e.target.checked)} /> Mostrar 24 horas
+                  </label>
+                </div>
+              </details>
+            </div>}
           </div>
-          {!mobileTimeline && <ActivityMobileAgenda days={days} events={visible} types={typeById} names={names} clientNames={clientNames} ready={ready}
-            startMinute={startHour * 60} endMinute={endHour * 60} getConflictLabel={getConflictLabel} onSelect={setDetail} />}
-        </>}
+          {!showTrash && view === "Día" && <>
+            <button type="button" aria-controls={mobileTimelineId} aria-expanded={mobileTimeline}
+              className="block min-h-9 text-sm font-semibold text-primary hover:underline lg:hidden"
+              onClick={() => setShowMobileTimeline((current) => !current)}>
+              {mobileTimeline ? "Volver a la agenda" : "Ver disponibilidad por ejecutivo"}
+            </button>
+            <p className={`text-xs text-muted ${mobileTimeline ? "" : "hidden lg:block"}`}>
+              {showFullDay ? "Disponibilidad de 24 horas." : "Disponibilidad de 07:00 a 20:00."} Incluye las reuniones del Calendario.
+            </p>
+          </>}
+          {!showTrash && view !== "Mes" && hasOutsideHours && <button type="button" className="text-sm font-semibold text-primary hover:underline"
+            onClick={() => setShowFullDay(true)}>Ver horario completo</button>}
+          {(notice || !loadedPeriod) && <p role="status" className="text-sm text-muted">{!loadedPeriod ? "Cargando…" : notice}</p>}
+          {loadedPeriod && loaded.error && <p role="alert" className="text-sm text-rose-700">{loaded.error} <button type="button" className="font-semibold underline" onClick={() => setRefresh((n) => n + 1)}>Reintentar</button></p>}
+        </div>
+        <div className="flex min-h-36 flex-1 flex-col">
+          {showTrash ? <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="font-bold">Papelera de actividades</h3>
+              <button ref={closeTrashButton} type="button" aria-label="Cerrar papelera" title="Cerrar papelera"
+                className="inline-grid size-10 shrink-0 place-items-center rounded-xl border border-border text-muted hover:bg-slate-50 hover:text-foreground"
+                onClick={closeTrash} disabled={restoring !== null}><X size={18} aria-hidden="true" /></button>
+            </div>
+            <p className="text-sm text-muted">Elige el periodo en el que estaba agendada la actividad para recuperarla.</p>
+            {restoreError && <p role="alert" className="text-sm text-rose-700">{restoreError}</p>}
+            {ready && matching.length === 0 && <p className="text-sm text-muted">Sin actividades eliminadas en este periodo.</p>}
+            {matching.length > 0 && <ul className="divide-y divide-border">
+              {matching.map((event) => <li key={event.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+                <div className="min-w-0">
+                  <p className="break-words font-semibold">{event.title}</p>
+                  <p className="text-sm text-muted">{fullDate.format(parseCalendarDate(event.start.slice(0, 10))!)} · {eventTimeLabel(event)}</p>
+                  <p className="text-sm text-muted">{event.assigneeIds.map((id) => names.get(id)).filter(Boolean).join(", ")}</p>
+                </div>
+                <button type="button" className={button} disabled={restoring !== null} aria-label={`Recuperar ${event.title}`} onClick={() => void restoreActivity(event)}>
+                  {restoring === event.id ? "Recuperando…" : "Recuperar"}
+                </button>
+              </li>)}
+            </ul>}
+            </div> : view === "Mes" ? <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain max-lg:[@media(max-height:640px)]:overflow-visible">
+              <ActivityMonth key={selected.slice(0, 7)} days={days} today={today} selected={selected} events={visible}
+                types={typeById} ready={ready} getConflictLabel={getConflictLabel} onSelect={setDetail} onSelectDay={setSelected} onOpenDay={openDay} />
+            </div>
+            : <>
+              <div id={mobileTimelineId} className={`min-h-0 flex-1 flex-col ${mobileTimeline ? "flex" : "hidden lg:flex"}`}>
+                {dayHoliday && <div className="shrink-0 border-b border-border px-3 py-2 sm:px-4"><ActivityHoliday name={dayHoliday} /></div>}
+                <Timeline columns={columns} view={view} selected={selected} ready={ready} startHour={startHour} endHour={endHour} names={names} clientNames={clientNames}
+                  types={typeById} getConflictLabel={getConflictLabel} pendingSchedule={pendingSchedule}
+                  onProposeSchedule={(proposal) => proposeSchedule({ ...proposal, mode: proposal.action })} onEditSchedule={editSchedule}
+                  onCreate={(start, executive) => setEditing({ start, executive })} onSelect={setDetail} onDay={openDay} />
+              </div>
+              {!mobileTimeline && <ActivityMobileAgenda days={days} events={visible} types={typeById} names={names} clientNames={clientNames} ready={ready}
+                startMinute={startHour * 60} endMinute={endHour * 60} getConflictLabel={getConflictLabel} onSelect={setDetail} />}
+            </>}
+        </div>
+      </div>
       {!showTrash && <ActivityLegend showMeetings={showMeetings} showConflicts={visible.some((event) => event.conflicts?.length)} />}
     </section>
     {detail && <ActivityDetails event={detail} type={typeById.get(detail.typeId ?? "")} client={clientNames.get(detail.clientKey ?? "")}

@@ -89,7 +89,7 @@ function LegendItem({ Icon, label, colors }: { Icon: LucideIcon; label: string; 
 }
 
 export function ActivityLegend({ showMeetings, showConflicts }: { showMeetings: boolean; showConflicts: boolean }) {
-  return <ul aria-label="Colores de las actividades" className="flex flex-wrap gap-x-4 gap-y-2 border-t border-border px-3 py-3 sm:px-4">
+  return <ul aria-label="Colores de las actividades" className="flex max-h-[25dvh] shrink-0 flex-wrap content-start gap-x-4 gap-y-1 overflow-y-auto border-t border-border bg-white px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:px-4">
     {activityCategories.map((category) => <LegendItem key={category} Icon={categoryIcons[category]} label={activityCategoryLabels[category]}
       colors={activityCategoryStyles[category]} />)}
     {activityStatuses.map((status) => <li key={status} className="inline-flex items-center gap-1.5 text-xs text-muted">

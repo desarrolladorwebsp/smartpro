@@ -75,7 +75,7 @@ export function ActivityMobileAgenda({ days, events, types, names, clientNames, 
     return groups.size || holiday ? [{ day, holiday, groups, display: activityDisplayRange(day, startMinute, endMinute) }] : [];
   });
 
-  return <section aria-label="Agenda cronológica" aria-busy={!ready || undefined} className="divide-y divide-border lg:hidden">
+  return <section aria-label="Agenda cronológica" aria-busy={!ready || undefined} className="min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain [@media(max-height:640px)]:overflow-visible lg:hidden">
     {ready && !agenda.length && <p className="p-4 text-sm text-muted">Sin actividades en el horario seleccionado.</p>}
     {agenda.map(({ day, holiday, groups, display }) => <section key={day} className={`space-y-4 p-3 sm:px-4 ${holiday ? "bg-slate-100" : ""}`}>
       <div className="space-y-1">

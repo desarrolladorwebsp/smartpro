@@ -20,7 +20,7 @@ async function DashboardAuthenticatedSidebar() {
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,_#f7f7fb_0%,_#eef0fb_100%)] text-foreground">
+    <div className="bg-[linear-gradient(180deg,_#f7f7fb_0%,_#eef0fb_100%)] text-foreground">
       <DashboardHeaderShell sidebar={
         <Suspense fallback={<DashboardSidebarFallback />}>
           <DashboardAuthenticatedSidebar />

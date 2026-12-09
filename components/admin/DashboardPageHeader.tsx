@@ -170,7 +170,7 @@ function DashboardHeaderView({
   const Icon = icon ? HEADER_ICONS[icon] : null;
 
   return (
-    <header ref={headerRef} className={`rounded-none border-x-0 border-t-0 border-border bg-white px-4 py-4 shadow-[0_12px_30px_rgba(16,16,36,0.04)] sm:px-6 lg:px-8 ${flushContent ? "border-b" : "-mx-4 -mt-4 sm:-mx-6 sm:-mt-6 lg:-mx-8 lg:-mt-8"}`}>
+    <header ref={headerRef} className={`rounded-none border-x-0 border-t-0 border-border bg-white px-4 py-4 shadow-[0_12px_30px_rgba(16,16,36,0.04)] sm:px-6 lg:px-8 ${flushContent ? "shrink-0 border-b" : "-mx-4 -mt-4 sm:-mx-6 sm:-mt-6 lg:-mx-8 lg:-mt-8"}`}>
       <div className="grid min-w-0 gap-x-4 gap-y-3 lg:grid-cols-[minmax(0,1fr)_auto_200px] lg:items-start">
         <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3 xl:flex-nowrap">
           <div key={animationKey} className={`flex min-w-0 items-center gap-3 ${headerReveal}`}>
@@ -265,6 +265,7 @@ export function DashboardHeaderShell({ children, sidebar }: { children: ReactNod
   const header = headerRegistration?.props ?? getDashboardHeaderDefaults(headerPath);
   const hasHeader = header !== null;
   const flushContent = !pendingPath && pathname === "/dashboard/actividades";
+  const fillAvailableHeight = "flex min-h-0 min-w-0 flex-1 flex-col";
 
   useLayoutEffect(() => {
     const shell = shellRef.current;
@@ -283,11 +284,11 @@ export function DashboardHeaderShell({ children, sidebar }: { children: ReactNod
     <RegistryContext.Provider value={registry}>
       <NavigationContext.Provider value={navigate}>
         <PendingPathContext.Provider value={pendingPath}>
-          <div data-dashboard-shell className="flex min-h-screen flex-col lg:flex-row">
+          <div data-dashboard-shell className={`flex flex-col lg:flex-row ${flushContent ? "h-dvh [&>header]:shrink-0" : "min-h-screen"}`}>
             {sidebar}
-            <main ref={shellRef} className={`min-w-0 flex-1 ${flushContent ? "" : "p-4 sm:p-6 lg:p-8"}`}>
+            <main ref={shellRef} className={flushContent ? fillAvailableHeight : "min-w-0 flex-1 p-4 sm:p-6 lg:p-8"}>
               {header && <DashboardHeaderView {...header} animationKey={headerPath} preview={!headerRegistration} headerRef={headerRef} flushContent={flushContent} />}
-              <div className={hasHeader && !flushContent ? "min-w-0 pt-5" : "min-w-0"} aria-busy={pendingPath ? true : undefined}>
+              <div className={flushContent ? fillAvailableHeight : hasHeader ? "min-w-0 pt-5" : "min-w-0"} aria-busy={pendingPath ? true : undefined}>
                 {pendingPath && (
                   <section role="status" className="grid gap-2 rounded-2xl border border-border bg-white p-4">
                     <span className="sr-only">Cargando vista…</span>
@@ -296,7 +297,7 @@ export function DashboardHeaderShell({ children, sidebar }: { children: ReactNod
                     <div className="dashboard-skeleton h-11 rounded-xl motion-reduce:animate-none" />
                   </section>
                 )}
-                <div hidden={Boolean(pendingPath)}>{children}</div>
+                <div className={flushContent ? "contents [&>[data-dashboard-template]]:contents" : undefined} hidden={Boolean(pendingPath)}>{children}</div>
               </div>
             </main>
           </div>
