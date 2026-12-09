@@ -5,8 +5,8 @@ import { AlertTriangle, Plus, Trash2, X } from "lucide-react";
 
 import { ActivityScheduleDialog, type ActivityScheduleChange } from "@/components/admin/ActivityScheduleDialog";
 import {
-  activityCategories, activityCategoryLabels, activityCategoryStyles, activityEndpoint, activityTime, parseActivityTime,
-  type ActivityCategory, type ActivityChoice, type ActivityEvent, type ActivityTypeChoice,
+  activityCategories, activityCategoryLabels, activityCategoryStyles, activityEndpoint, activityStatuses, activityStatusLabels, activityStatusOf, activityTime, parseActivityTime,
+  type ActivityCategory, type ActivityChoice, type ActivityEvent, type ActivityStatus, type ActivityTypeChoice,
 } from "@/lib/work-activities/calendar";
 
 export { activityEndpoint };
@@ -83,7 +83,7 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
   const [end, setEnd] = useState(() => event?.end ?? activityTime(new Date(parseActivityTime(initialStart)!.getTime() + 3_600_000)));
   const [assigneeIds, setAssigneeIds] = useState(() => (event?.assigneeIds ?? initialAssignees).filter((id) => executives.some((person) => person.id === id)));
   const [agencyIds, setAgencyIds] = useState(() => event?.agencyIds ?? []);
-  const [pending, setPending] = useState(event?.pending ?? false);
+  const [status, setStatus] = useState(() => activityStatusOf(event));
   const [clientKey, setClientKey] = useState(event?.clientKey ?? "");
   const [typeId, setTypeId] = useState(event?.typeId ?? "");
   const [addingType, setAddingType] = useState(false);
@@ -102,7 +102,7 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
   const params = new URLSearchParams({ start, end });
   assigneeIds.forEach((assignee) => params.append("assignee", assignee));
   if (event) params.set("editing", event.id);
-  const query = validTime && assigneeIds.length ? params.toString() : "";
+  const query = status !== "cancelled" && validTime && assigneeIds.length ? params.toString() : "";
   const currentResult = result?.query === query ? result : null;
 
   useEffect(() => {
@@ -161,7 +161,7 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
     setError("");
     try {
       const saved = await writeActivity({ kind: "activity", id, version: event?.version ?? null,
-        title, start, end, assigneeIds, agencyIds, pending, clientKey: clientKey || null, typeId: typeId || null, scheduleChangeRequestId });
+        title, start, end, assigneeIds, agencyIds, status, clientKey: clientKey || null, typeId: typeId || null, scheduleChangeRequestId });
       if (!saved.event) throw new Error("No se pudo guardar la actividad.");
       onSaved(saved.event);
     } catch (error) {
@@ -177,7 +177,7 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
     if (writing.current || !eligibleToSave) return;
     if (event && (start !== event.start || end !== event.end)) {
       setError("");
-      setScheduleReview({ event, start, end, mode: start === event.start ? "resize" : "move", requestId: crypto.randomUUID() });
+      setScheduleReview({ event: { ...event, status }, start, end, mode: start === event.start ? "resize" : "move", requestId: crypto.randomUUID() });
       return;
     }
     void save();
@@ -269,8 +269,10 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
             </label>
           </div>
           {start && end && !validTime && <p className="text-sm text-rose-700">El término debe ser posterior al inicio.</p>}
-          <label className="inline-flex min-h-10 w-fit items-center gap-2 rounded-lg bg-amber-50 px-3 text-sm font-semibold text-amber-950">
-            <input type="checkbox" checked={pending} onChange={(e) => setPending(e.target.checked)} className="accent-primary" /> Por confirmar
+          <label className="block text-sm font-semibold">Estado
+            <select value={status} onChange={(e) => setStatus(e.target.value as ActivityStatus)} className="dashboard-field mt-1">
+              {activityStatuses.map((value) => <option key={value} value={value}>{activityStatusLabels[value]}</option>)}
+            </select>
           </label>
           <div className="grid items-start gap-3 sm:grid-cols-2">
             <ActivityChoices label="Agencias" choices={availableAgencies} selected={agencyIds} onChange={setAgencyIds} disabled={busy}

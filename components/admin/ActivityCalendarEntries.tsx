@@ -5,9 +5,10 @@ import { activityEndpoint, eventTimeLabel } from "@/components/admin/ActivityEdi
 import { ActivityNotes } from "@/components/admin/ActivityNotes";
 import { parseCalendarDate } from "@/lib/calendar-slots";
 import {
-  activityCategories, activityCategoryLabels, activityCategoryStyles, activityDisplayRange, activityIntervals, visibleActivityConflicts,
-  type ActivityCategory, type ActivityEvent, type ActivityScheduleConflict, type ActivityTypeChoice,
+  activityCategories, activityCategoryLabels, activityCategoryStyles, activityDisplayRange, activityIntervals, activityStatuses, activityStatusLabels,
+  activityStatusOf, visibleActivityConflicts, type ActivityCategory, type ActivityEvent, type ActivityScheduleConflict, type ActivityStatus, type ActivityTypeChoice,
 } from "@/lib/work-activities/calendar";
+import { chileanPublicHoliday } from "@/lib/work-activities/chilean-holidays";
 
 const weekdays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 const monthLimit = 5;
@@ -22,8 +23,12 @@ const categoryIcons: Record<ActivityCategory, LucideIcon> = {
   other: ListTodo,
 };
 const meetingColors = { background: "#F1EDF8", foreground: "#51416B" };
-const pendingColors = { background: "#FFD54F", foreground: "#5A3E00" };
-const confirmedColors = { background: "#6EE7A0", foreground: "#0F5132" };
+const statusAppearance: Record<ActivityStatus, { Icon: LucideIcon; background: string; foreground: string }> = {
+  pending: { Icon: Clock3, background: "#FFD54F", foreground: "#5A3E00" },
+  cancelled: { Icon: X, background: "#FEE2E2", foreground: "#B91C1C" },
+  confirmed: { Icon: Check, background: "#E2E8F0", foreground: "#475569" },
+  completed: { Icon: Check, background: "#6EE7A0", foreground: "#0F5132" },
+};
 const executiveList = new Intl.ListFormat("es-CL");
 
 function background({ background, foreground }: { background: string; foreground: string }) {
@@ -36,12 +41,12 @@ export function activityCardAppearance(event: ActivityEvent, type?: ActivityType
   return { Icon: categoryIcons[category], label: type?.name ?? "Actividad", style: background(activityCategoryStyles[category]) };
 }
 
-export function ActivityStatusIcon({ pending, compact = false }: { pending?: boolean; compact?: boolean }) {
-  const Icon = pending ? Clock3 : Check;
-  const label = pending ? "Por confirmar" : "Confirmada";
+export function ActivityStatusIcon({ status, compact = false }: { status: ActivityStatus; compact?: boolean }) {
+  const { Icon, ...colors } = statusAppearance[status];
+  const label = activityStatusLabels[status];
   return <span role="img" aria-label={label} title={label}
     className={`inline-grid shrink-0 place-items-center ${compact ? "size-3.5 rounded-sm" : "size-5 rounded-md"}`}
-    style={background(pending ? pendingColors : confirmedColors)}>
+    style={background(colors)}>
     <Icon size={compact ? 10 : 13} strokeWidth={2.5} aria-hidden="true" />
   </span>;
 }
@@ -69,6 +74,13 @@ export function ActivityConflictIcon({ label }: { label: string }) {
   </span>;
 }
 
+export function ActivityHoliday({ name }: { name: string }) {
+  return <p className="flex w-fit max-w-full items-start gap-1.5 rounded-md bg-slate-200 px-1.5 py-1 text-xs leading-tight font-semibold text-slate-800">
+    <CalendarOff size={13} aria-hidden="true" className="mt-px shrink-0" />
+    <span className="min-w-0 wrap-anywhere"><span className="sr-only">Feriado nacional: </span>{name}</span>
+  </p>;
+}
+
 function LegendItem({ Icon, label, colors }: { Icon: LucideIcon; label: string; colors: typeof meetingColors }) {
   return <li className="inline-flex items-center gap-1.5 text-xs text-muted">
     <span className="grid size-5 place-items-center rounded-md" style={background(colors)}><Icon size={13} aria-hidden="true" /></span>
@@ -80,12 +92,9 @@ export function ActivityLegend({ showMeetings, showConflicts }: { showMeetings: 
   return <ul aria-label="Colores de las actividades" className="flex flex-wrap gap-x-4 gap-y-2 border-t border-border px-3 py-3 sm:px-4">
     {activityCategories.map((category) => <LegendItem key={category} Icon={categoryIcons[category]} label={activityCategoryLabels[category]}
       colors={activityCategoryStyles[category]} />)}
-    <li className="inline-flex items-center gap-1.5 text-xs text-muted">
-      <span aria-hidden="true" className="inline-flex"><ActivityStatusIcon pending /></span> Por confirmar
-    </li>
-    <li className="inline-flex items-center gap-1.5 text-xs text-muted">
-      <span aria-hidden="true" className="inline-flex"><ActivityStatusIcon /></span> Confirmada
-    </li>
+    {activityStatuses.map((status) => <li key={status} className="inline-flex items-center gap-1.5 text-xs text-muted">
+      <span aria-hidden="true" className="inline-flex"><ActivityStatusIcon status={status} /></span> {activityStatusLabels[status]}
+    </li>)}
     {showConflicts && <li className="inline-flex items-center gap-1.5 text-xs text-muted">
       <span aria-hidden="true" className="inline-flex"><ActivityConflictIcon label="Cruce de horario" /></span> Cruce de horario
     </li>}
@@ -98,7 +107,8 @@ function ActivityCard({ event, type, inMonth, conflictLabel, onSelect }: {
 }) {
   const { Icon, label, style } = activityCardAppearance(event, type);
   const time = eventTimeLabel(event);
-  const statusLabel = event.kind === "activity" ? (event.pending ? "Por confirmar" : "Confirmada") : "";
+  const status = activityStatusOf(event);
+  const statusLabel = event.kind === "activity" ? activityStatusLabels[status] : "";
   const description = [event.title, label, time, statusLabel, conflictLabel].filter(Boolean).join(" · ");
   return <button type="button" aria-label={description} title={description} style={style}
     className={`flex w-full min-w-0 items-start gap-1.5 rounded-lg text-left leading-snug hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary ${inMonth ? "px-1.5 py-1.5 text-xs" : "min-h-11 px-3 py-2 text-sm"}`}
@@ -109,7 +119,7 @@ function ActivityCard({ event, type, inMonth, conflictLabel, onSelect }: {
       {!inMonth && <span className="text-xs">{label} · {time}</span>}
     </span>
     <span className="grid shrink-0 gap-1">
-      {event.kind === "activity" && <ActivityStatusIcon pending={event.pending} compact={inMonth} />}
+      {event.kind === "activity" && <ActivityStatusIcon status={status} compact={inMonth} />}
       {conflictLabel && <ActivityConflictIcon label={conflictLabel} />}
     </span>
   </button>;
@@ -126,6 +136,7 @@ export function ActivityMonth({ days, today, selected, events, types, ready, get
   const agendaId = useId();
   const listDay = overflowDay ?? selected;
   const listEvents = activityIntervals(events, listDay);
+  const listHoliday = chileanPublicHoliday(listDay);
 
   function openList(day: string, trigger: HTMLButtonElement) {
     overflowTrigger.current = trigger;
@@ -150,20 +161,26 @@ export function ActivityMonth({ days, today, selected, events, types, ready, get
         const isToday = day === today;
         const isSelected = day === listDay;
         const inMonth = day.slice(0, 7) === selected.slice(0, 7);
+        const holiday = chileanPublicHoliday(day);
         const extra = entries.length - monthLimit;
-        return <div key={day} className={`min-w-0 border-b border-r border-border p-0.5 @min-[680px]:min-h-[120px] @min-[680px]:p-1.5 [&:nth-child(7n)]:border-r-0 [&:nth-last-child(-n+7)]:border-b-0 ${inMonth ? "bg-white data-[selected=true]:bg-primary/5" : "bg-slate-200 text-slate-600"}`}
+        const background = inMonth ? (holiday ? "bg-slate-100" : "bg-white data-[selected=true]:bg-primary/5") : "bg-slate-200 text-slate-600";
+        return <div key={day} className={`min-w-0 border-b border-r border-border p-0.5 @min-[680px]:min-h-[120px] @min-[680px]:p-1.5 [&:nth-child(7n)]:border-r-0 [&:nth-last-child(-n+7)]:border-b-0 ${background}`}
           data-selected={isSelected}>
           <button type="button" onClick={() => { setOverflowDay(null); onSelectDay(day); }}
-            aria-label={`${label}, ${entries.length} en la agenda`} aria-pressed={isSelected} aria-current={isToday ? "date" : undefined}
+            aria-label={`${label}${holiday ? `, feriado nacional: ${holiday}` : ""}, ${entries.length} en la agenda`} aria-pressed={isSelected} aria-current={isToday ? "date" : undefined}
             className={`flex min-h-10 w-full flex-col items-center justify-center gap-0.5 rounded-md text-xs font-semibold @min-[680px]:hidden ${isSelected || isToday ? "bg-primary/10 text-primary" : ""}`}>
             {Number(day.slice(8))}
-            {entries.length > 0 && <span className="text-[10px] tabular-nums text-muted">{entries.length}</span>}
+            {(holiday || entries.length > 0) && <span className="inline-flex items-center gap-0.5 text-slate-700">
+              {holiday && <CalendarOff size={10} aria-hidden="true" />}
+              {entries.length > 0 && <span className="text-[10px] tabular-nums">{entries.length}</span>}
+            </span>}
           </button>
           <button type="button" onClick={() => onOpenDay(day)} aria-label={`Abrir el día ${label}`} aria-current={isToday ? "date" : undefined}
             className={`mb-1 hidden size-7 rounded-full text-xs font-semibold hover:bg-primary/10 @min-[680px]:block ${isToday ? "bg-primary text-white hover:text-primary" : ""}`}>
             {Number(day.slice(8))}
           </button>
           <div className="hidden space-y-1 @min-[680px]:block">
+            {holiday && <ActivityHoliday name={holiday} />}
             {entries.slice(0, monthLimit).map(({ event }) =>
               <ActivityCard key={event.kind + event.id} event={event} type={types.get(event.typeId ?? "")} inMonth conflictLabel={getConflictLabel(event, undefined, display)} onSelect={onSelect} />)}
             {extra > 0 && <button type="button" onClick={(e) => openList(day, e.currentTarget)}
@@ -184,6 +201,7 @@ export function ActivityMonth({ days, today, selected, events, types, ready, get
             aria-label="Cerrar agenda del día" onClick={closeList}><X size={16} aria-hidden="true" /></button>}
         </div>
       </div>
+      {listHoliday && <ActivityHoliday name={listHoliday} />}
       {ready && listEvents.length === 0 && <p className="text-sm text-muted">Sin actividades para este día.</p>}
       <div className="grid gap-1.5">
         {listEvents.map(({ event }) => <ActivityCard key={event.kind + event.id} event={event} type={types.get(event.typeId ?? "")}
@@ -193,19 +211,19 @@ export function ActivityMonth({ days, today, selected, events, types, ready, get
   </div>;
 }
 
-export function ActivityDetails({ event, type, client, executives, agencies, conflicts, executiveNames, onClose, onEdit, onReschedule, onConfirmed }: {
+export function ActivityDetails({ event, type, client, executives, agencies, conflicts, executiveNames, onClose, onEdit, onReschedule, onStatusChange }: {
   event: ActivityEvent; type?: ActivityTypeChoice; client?: string; executives: string[]; agencies: string[];
   conflicts: ActivityScheduleConflict[]; executiveNames: ReadonlyMap<string, string>;
-  onClose: () => void; onEdit: () => void; onReschedule: () => void; onConfirmed: (event: ActivityEvent) => void;
+  onClose: () => void; onEdit: () => void; onReschedule: () => void; onStatusChange: (event: ActivityEvent) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const addNote = useRef<HTMLButtonElement>(null);
   const noteInput = useRef<HTMLTextAreaElement>(null);
   const [compose, setCompose] = useState(false);
-  const [confirmation, setConfirmation] = useState<{ status: "idle" | "saving" | "confirmed" | "error"; error?: string }>({ status: "idle" });
+  const [statusSave, setStatusSave] = useState<{ saving?: ActivityStatus; feedback?: string; error?: string }>({});
   const titleId = useId();
   const notesId = useId();
-  const confirming = confirmation.status === "saving";
+  const status = activityStatusOf(event);
   const { Icon, label, style } = activityCardAppearance(event, type);
   const date = dateLabel.format(parseCalendarDate(event.start.slice(0, 10))!);
   const overlapDetails = [...new Set(conflicts.map((conflict) => [
@@ -219,25 +237,24 @@ export function ActivityDetails({ event, type, client, executives, agencies, con
     return () => element?.close();
   }, []);
 
-  async function confirmActivity() {
-    if (event.kind !== "activity" || !event.pending || !event.version || confirming) return;
-    setConfirmation({ status: "saving" });
+  async function changeActivityStatus(next: ActivityStatus) {
+    if (event.kind !== "activity" || !event.version || statusSave.saving || next === status) return;
+    setStatusSave({ saving: next });
     try {
       const response = await fetch(activityEndpoint, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "confirm", id: event.id, version: event.version }),
+        body: JSON.stringify({ action: "status", id: event.id, version: event.version, status: next }),
       });
       const result = await response.json().catch(() => null) as { event?: ActivityEvent; error?: string } | null;
       if (!response.ok || !result?.event) {
-        setConfirmation({ status: "error", error: result?.error || "No se pudo confirmar la actividad." });
+        setStatusSave({ error: result?.error || "No se pudo guardar el estado." });
         return;
       }
-      setConfirmation({ status: "confirmed" });
-      onConfirmed(result.event);
-      addNote.current?.focus();
+      onStatusChange(result.event);
+      setStatusSave({ feedback: "Estado actualizado." });
     } catch {
-      setConfirmation({ status: "error", error: "No se pudo confirmar la actividad." });
+      setStatusSave({ error: "No se pudo guardar el estado." });
     }
   }
 
@@ -250,7 +267,7 @@ export function ActivityDetails({ event, type, client, executives, agencies, con
         <div className="min-w-0 flex-1 self-center">
           <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span style={{ color: style.color }} className="max-w-full wrap-anywhere text-[11px] font-bold tracking-wide uppercase">{label}</span>
-            {event.kind === "activity" && <ActivityStatusIcon pending={event.pending} />}
+            {event.kind === "activity" && <ActivityStatusIcon status={status} />}
           </div>
           <h2 id={titleId} className="wrap-anywhere text-lg leading-tight font-bold tracking-tight sm:text-xl">{event.title}</h2>
         </div>
@@ -269,6 +286,16 @@ export function ActivityDetails({ event, type, client, executives, agencies, con
           <div><dt className="font-semibold">Ejecutivos</dt><dd className="wrap-anywhere text-muted">{executives.join(", ") || "Sin ejecutivos disponibles"}</dd></div>
           {event.kind === "activity" && <div><dt className="font-semibold">Agencias</dt><dd className="wrap-anywhere text-muted">{agencies.join(", ") || "Sin agencia asociada"}</dd></div>}
         </dl>
+        {event.kind === "activity" && event.version && <div className="border-t border-border px-4 py-3 sm:px-5">
+          <label className="block text-sm font-semibold">Estado
+            <select className="dashboard-field mt-1" value={statusSave.saving ?? status} disabled={Boolean(statusSave.saving)}
+              onChange={(e) => void changeActivityStatus(e.target.value as ActivityStatus)}>
+              {activityStatuses.map((value) => <option key={value} value={value}>{activityStatusLabels[value]}</option>)}
+            </select>
+          </label>
+          {statusSave.error && <p role="alert" className="mt-1 text-xs text-rose-700">{statusSave.error}</p>}
+          <p role="status" className="text-xs text-muted empty:hidden">{statusSave.saving ? "Guardando estado…" : statusSave.feedback}</p>
+        </div>}
         {overlapDetails.length > 0 && <div className="mx-4 mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 sm:mx-5">
           <AlertTriangle className="mt-0.5 shrink-0" size={17} aria-hidden="true" />
           <div className="min-w-0">
@@ -281,25 +308,17 @@ export function ActivityDetails({ event, type, client, executives, agencies, con
         {event.kind === "activity" && <ActivityNotes key={event.id} activityId={event.id} sectionId={notesId}
           compose={compose} inputRef={noteInput} onFinish={() => { setCompose(false); addNote.current?.focus(); }} />}
       </div>
-      <span className="sr-only" role="status">{confirmation.status === "confirmed" ? "Actividad confirmada." : ""}</span>
-      {confirmation.error && <p role="alert" className="border-t border-border px-4 py-2 text-sm text-rose-700 sm:px-5">{confirmation.error}</p>}
       {event.kind === "activity" && <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border bg-white px-4 py-3 sm:px-5">
-        {event.pending && <button type="button"
-          aria-busy={confirming} disabled={confirming} onClick={() => void confirmActivity()}
-          className="inline-flex min-h-10 items-center rounded-xl px-4 text-sm font-semibold hover:brightness-95 disabled:opacity-60"
-          style={background(pendingColors)}>
-          {confirming ? "Confirmando…" : "Confirmar"}
-        </button>}
         <button type="button" ref={addNote} aria-expanded={compose} aria-controls={notesId}
           onClick={() => { if (compose) noteInput.current?.focus(); else setCompose(true); }}
           className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold text-primary hover:bg-primary/5">
           <StickyNote size={16} aria-hidden="true" /> Agregar nota
         </button>
-        {event.version && <button type="button" onClick={onReschedule}
+        {event.version && <button type="button" onClick={onReschedule} disabled={Boolean(statusSave.saving)}
           className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold text-primary hover:bg-primary/5">
           <CalendarClock size={16} aria-hidden="true" /> Cambiar horario
         </button>}
-        <button type="button" onClick={onEdit}
+        <button type="button" onClick={onEdit} disabled={Boolean(statusSave.saving)}
           className="inline-flex min-h-10 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90">Editar actividad</button>
       </footer>}
     </div>

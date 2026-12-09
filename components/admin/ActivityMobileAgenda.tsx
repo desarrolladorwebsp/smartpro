@@ -1,9 +1,10 @@
 import { AlertTriangle } from "lucide-react";
 
-import { ActivityStatusIcon, activityCardAppearance, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
+import { ActivityHoliday, ActivityStatusIcon, activityCardAppearance, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
 import { eventTimeLabel } from "@/components/admin/ActivityEditor";
 import { parseCalendarDate } from "@/lib/calendar-slots";
-import { activityDisplayRange, activityIntervals, type ActivityEvent, type ActivityTypeChoice } from "@/lib/work-activities/calendar";
+import { activityDisplayRange, activityIntervals, activityStatusLabels, activityStatusOf, type ActivityEvent, type ActivityTypeChoice } from "@/lib/work-activities/calendar";
+import { chileanPublicHoliday } from "@/lib/work-activities/chilean-holidays";
 
 const dateLabel = new Intl.DateTimeFormat("es-CL", {
   weekday: "long",
@@ -22,13 +23,14 @@ export function ActivityAgendaEntry({ event, type, assignees, client, conflictLa
 }) {
   const { Icon, label, style } = activityCardAppearance(event, type);
   const time = eventTimeLabel(event);
-  const status = event.kind === "activity" ? (event.pending ? "Por confirmar" : "Confirmada") : "";
+  const status = activityStatusOf(event);
+  const statusLabel = event.kind === "activity" ? activityStatusLabels[status] : "";
   const people = assignees.join(", ") || "Sin ejecutivo asignado";
 
   return <button
     type="button"
     style={style}
-    aria-label={[event.title, label, time, people, client, status, conflictLabel].filter(Boolean).join(" · ")}
+    aria-label={[event.title, label, time, people, client, statusLabel, conflictLabel].filter(Boolean).join(" · ")}
     onClick={() => onSelect(event)}
     className="flex min-h-11 w-full min-w-0 items-start gap-2 rounded-lg px-3 py-2.5 text-left leading-snug hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary"
   >
@@ -42,7 +44,7 @@ export function ActivityAgendaEntry({ event, type, assignees, client, conflictLa
         {conflictLabel}
       </span>}
     </span>
-    {event.kind === "activity" && <ActivityStatusIcon pending={event.pending} />}
+    {event.kind === "activity" && <ActivityStatusIcon status={status} />}
   </button>;
 }
 
@@ -69,13 +71,18 @@ export function ActivityMobileAgenda({ days, events, types, names, clientNames, 
       if (group) group.push(event);
       else groups.set(start, [event]);
     }
-    return groups.size ? [{ day, groups, display: activityDisplayRange(day, startMinute, endMinute) }] : [];
+    const holiday = chileanPublicHoliday(day);
+    return groups.size || holiday ? [{ day, holiday, groups, display: activityDisplayRange(day, startMinute, endMinute) }] : [];
   });
 
   return <section aria-label="Agenda cronológica" aria-busy={!ready || undefined} className="divide-y divide-border lg:hidden">
     {ready && !agenda.length && <p className="p-4 text-sm text-muted">Sin actividades en el horario seleccionado.</p>}
-    {agenda.map(({ day, groups, display }) => <section key={day} className="space-y-4 p-3 sm:px-4">
-      <h3 className="text-sm font-bold capitalize"><time dateTime={day}>{dateLabel.format(parseCalendarDate(day)!)}</time></h3>
+    {agenda.map(({ day, holiday, groups, display }) => <section key={day} className={`space-y-4 p-3 sm:px-4 ${holiday ? "bg-slate-100" : ""}`}>
+      <div className="space-y-1">
+        <h3 className="text-sm font-bold capitalize"><time dateTime={day}>{dateLabel.format(parseCalendarDate(day)!)}</time></h3>
+        {holiday && <ActivityHoliday name={holiday} />}
+      </div>
+      {ready && !groups.size && days.length === 1 && <p className="text-sm text-muted">Sin actividades en el horario seleccionado.</p>}
       {[...groups].map(([hour, group]) => <div key={hour} className="space-y-2">
         <h4 className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold tabular-nums">
           <time dateTime={`${day}T${minuteLabel(hour)}`}>{minuteLabel(hour)}</time>

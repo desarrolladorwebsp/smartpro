@@ -165,11 +165,12 @@ function DashboardHeaderView({
   animationKey,
   preview = false,
   headerRef,
-}: DashboardPageHeaderProps & { animationKey: string; preview?: boolean; headerRef?: Ref<HTMLElement> }) {
+  flushContent = false,
+}: DashboardPageHeaderProps & { animationKey: string; preview?: boolean; headerRef?: Ref<HTMLElement>; flushContent?: boolean }) {
   const Icon = icon ? HEADER_ICONS[icon] : null;
 
   return (
-    <header ref={headerRef} className="-mx-4 -mt-4 rounded-none border-x-0 border-t-0 border-border bg-white px-4 py-4 shadow-[0_12px_30px_rgba(16,16,36,0.04)] sm:-mx-6 sm:-mt-6 sm:px-6 lg:-mx-8 lg:-mt-8 lg:px-8">
+    <header ref={headerRef} className={`rounded-none border-x-0 border-t-0 border-border bg-white px-4 py-4 shadow-[0_12px_30px_rgba(16,16,36,0.04)] sm:px-6 lg:px-8 ${flushContent ? "border-b" : "-mx-4 -mt-4 sm:-mx-6 sm:-mt-6 lg:-mx-8 lg:-mt-8"}`}>
       <div className="grid min-w-0 gap-x-4 gap-y-3 lg:grid-cols-[minmax(0,1fr)_auto_200px] lg:items-start">
         <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-3 xl:flex-nowrap">
           <div key={animationKey} className={`flex min-w-0 items-center gap-3 ${headerReveal}`}>
@@ -263,6 +264,7 @@ export function DashboardHeaderShell({ children, sidebar }: { children: ReactNod
   const headerRegistration = pendingPath ? undefined : registrations[pathname];
   const header = headerRegistration?.props ?? getDashboardHeaderDefaults(headerPath);
   const hasHeader = header !== null;
+  const flushContent = !pendingPath && pathname === "/dashboard/actividades";
 
   useLayoutEffect(() => {
     const shell = shellRef.current;
@@ -283,9 +285,9 @@ export function DashboardHeaderShell({ children, sidebar }: { children: ReactNod
         <PendingPathContext.Provider value={pendingPath}>
           <div data-dashboard-shell className="flex min-h-screen flex-col lg:flex-row">
             {sidebar}
-            <main ref={shellRef} className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
-              {header && <DashboardHeaderView {...header} animationKey={headerPath} preview={!headerRegistration} headerRef={headerRef} />}
-              <div className={hasHeader ? "min-w-0 pt-5" : "min-w-0"} aria-busy={pendingPath ? true : undefined}>
+            <main ref={shellRef} className={`min-w-0 flex-1 ${flushContent ? "" : "p-4 sm:p-6 lg:p-8"}`}>
+              {header && <DashboardHeaderView {...header} animationKey={headerPath} preview={!headerRegistration} headerRef={headerRef} flushContent={flushContent} />}
+              <div className={hasHeader && !flushContent ? "min-w-0 pt-5" : "min-w-0"} aria-busy={pendingPath ? true : undefined}>
                 {pendingPath && (
                   <section role="status" className="grid gap-2 rounded-2xl border border-border bg-white p-4">
                     <span className="sr-only">Cargando vista…</span>

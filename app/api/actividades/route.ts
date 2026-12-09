@@ -2,14 +2,15 @@ import { getCurrentAdminSession } from "@/lib/auth";
 import { parseCalendarDate } from "@/lib/calendar-slots";
 import { activityConflicts, calendarEventsWithConflicts, parseActivityTime } from "@/lib/work-activities/calendar";
 import {
-  activityArchive, activityConfirm, activityReschedule, activityWrite, confirmWorkActivity, listArchivedWorkActivities,
-  listWorkActivityEvents, rescheduleWorkActivity, saveWorkActivity, setWorkActivityArchive, WorkActivityError,
+  activityArchive, activityConfirm, activityReschedule, activityStatusUpdate, activityWrite, confirmWorkActivity, listArchivedWorkActivities,
+  listWorkActivityEvents, rescheduleWorkActivity, saveWorkActivity, setWorkActivityArchive, setWorkActivityStatus, WorkActivityError,
 } from "@/lib/work-activities/repository";
 
 const headers = { "Cache-Control": "private, no-store" };
 const activityPatches = {
   reschedule: { schema: activityReschedule, error: "No se pudo cambiar el horario." },
   confirm: { schema: activityConfirm, error: "No se pudo confirmar la actividad." },
+  status: { schema: activityStatusUpdate, error: "No se pudo guardar el estado de la actividad." },
   archive: { schema: activityArchive, error: "No se pudo actualizar la papelera." },
 };
 
@@ -42,7 +43,7 @@ export async function PATCH(request: Request) {
   if (!session) return Response.json({ error: "Inicia sesión para editar Actividades." }, { status: 401, headers });
   const body = await request.json().catch(() => null);
   const action: unknown = body?.action ?? "archive";
-  if (action !== "reschedule" && action !== "confirm" && action !== "archive") {
+  if (action !== "reschedule" && action !== "confirm" && action !== "status" && action !== "archive") {
     return Response.json({ error: "Selecciona una acción válida." }, { status: 400, headers });
   }
   const patch = activityPatches[action];
@@ -50,10 +51,11 @@ export async function PATCH(request: Request) {
   if (!input.success) return Response.json({ error: "Selecciona una actividad válida." }, { status: 400, headers });
   try {
     if ("action" in input.data) {
-      const event = input.data.action === "reschedule"
-        ? await rescheduleWorkActivity(input.data, session.id)
-        : await confirmWorkActivity(input.data);
-      return Response.json({ event }, { headers });
+      switch (input.data.action) {
+        case "reschedule": return Response.json({ event: await rescheduleWorkActivity(input.data, session.id) }, { headers });
+        case "confirm": return Response.json({ event: await confirmWorkActivity(input.data) }, { headers });
+        case "status": return Response.json({ event: await setWorkActivityStatus(input.data) }, { headers });
+      }
     }
     await setWorkActivityArchive(input.data);
     return Response.json({ ok: true }, { headers });

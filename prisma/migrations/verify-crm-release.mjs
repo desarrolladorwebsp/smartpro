@@ -70,6 +70,7 @@ const steps = [
   ["20261207200000_work_activity_agencies_and_categories", "WorkActivity", "pending"],
   ["20261207200000_work_activity_agencies_and_categories", "WorkActivityType", "category"],
   ["20261207203000_work_activity_notes", "WorkActivityNote", "id"],
+  ["20261209100000_work_activity_status", "WorkActivity", "status", "'completed'"],
 ];
 
 const protectedTables = ["Business", "Client", "ClientNote", "Contact", "ClientContact", "ClientCrmHistory", "Quote", "QuoteItem", "Sale", "SalePayment", "SaleInternalComment"];

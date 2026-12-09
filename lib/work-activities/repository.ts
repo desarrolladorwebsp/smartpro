@@ -7,16 +7,18 @@ import { parseCommercialClientId } from "../clients/commercial-clients";
 import { prisma } from "../db";
 import { listAssignableExecutives } from "../executives/repository";
 import {
-  activityCategories, activityTime, addActivityDays, parseActivityTime, type ActivityChoice, type ActivityEvent, type ActivityTypeChoice,
+  activityCategories, activityStatuses, activityStatusOf, activityTime, addActivityDays, parseActivityTime,
+  type ActivityChoice, type ActivityEvent, type ActivityStatus, type ActivityTypeChoice,
 } from "./calendar";
 
 const activitySelect = {
-  id: true, title: true, startAt: true, endAt: true, typeId: true, clientKey: true, updatedAt: true, pending: true,
+  id: true, title: true, startAt: true, endAt: true, typeId: true, clientKey: true, updatedAt: true, pending: true, status: true,
   assignments: { select: { userId: true }, orderBy: { userId: "asc" } },
   agencies: { select: { agencyId: true } },
 } as const satisfies Prisma.WorkActivitySelect;
 const activityTypeSelect = { id: true, name: true, category: true } as const satisfies Prisma.WorkActivityTypeSelect;
 const activityCategory = z.enum(activityCategories);
+const activityStatus = z.enum(activityStatuses);
 const existingActivityId = z.string().min(1).max(191);
 const newActivityId = z.uuid();
 type ActivityRow = Prisma.WorkActivityGetPayload<{ select: typeof activitySelect }>;
@@ -28,7 +30,7 @@ export const activityWrite = z.discriminatedUnion("kind", [
     title: z.string().trim().min(1).max(160),
     start: z.string(), end: z.string(), typeId: z.string().max(191).nullable(),
     clientKey: z.string().max(191).nullable(), assigneeIds: z.array(z.string().min(1).max(191)).min(1),
-    agencyIds: z.array(z.string().min(1).max(64)).optional(), pending: z.boolean().optional(),
+    agencyIds: z.array(z.string().min(1).max(64)).optional(), status: activityStatus.optional(), pending: z.boolean().optional(),
     scheduleChangeRequestId: z.uuid().optional(),
   }).refine(({ id, version }) => version !== null || newActivityId.safeParse(id).success, { path: ["id"] }),
 ]);
@@ -39,6 +41,10 @@ export const activityArchive = z.object({
 
 export const activityConfirm = z.object({
   action: z.literal("confirm"), id: existingActivityId, version: z.iso.datetime(),
+});
+
+export const activityStatusUpdate = z.object({
+  action: z.literal("status"), id: existingActivityId, version: z.iso.datetime(), status: activityStatus,
 });
 
 export const activityReschedule = z.object({
@@ -58,9 +64,10 @@ function db() {
 }
 
 function asEvent(row: ActivityRow): ActivityEvent {
+  const status = activityStatusOf(row);
   return {
     id: row.id, kind: "activity", title: row.title, start: activityTime(row.startAt), end: activityTime(row.endAt),
-    typeId: row.typeId, clientKey: row.clientKey, version: row.updatedAt.toISOString(), pending: row.pending,
+    typeId: row.typeId, clientKey: row.clientKey, version: row.updatedAt.toISOString(), status, pending: status === "pending",
     assigneeIds: row.assignments.map(({ userId }) => userId),
     agencyIds: row.agencies.map(({ agencyId }) => agencyId).sort(),
   };
@@ -192,20 +199,29 @@ export async function rescheduleWorkActivity(input: z.infer<typeof activityResch
   });
 }
 
-export async function confirmWorkActivity({ id, version }: z.infer<typeof activityConfirm>): Promise<ActivityEvent> {
-  const currentVersion = new Date(version);
+function statusFields(status: ActivityStatus) {
+  return { status, pending: status === "pending" };
+}
+
+export async function setWorkActivityStatus({ id, version, status }: z.infer<typeof activityStatusUpdate>): Promise<ActivityEvent> {
+  const expectedVersion = new Date(version);
+  const stale = new WorkActivityError("La actividad cambió. Vuelve a abrirla para actualizar el estado.", 409);
   return db().$transaction(async (tx) => {
-    await tx.workActivity.updateMany({
-      where: { id, updatedAt: currentVersion, deletedAt: null, pending: true },
-      data: { pending: false, updatedAt: nextActivityVersion(currentVersion) },
+    await lockActiveWorkActivity(tx, id, stale);
+    const current = await tx.workActivity.findUniqueOrThrow({ where: { id }, select: activitySelect });
+    if (activityStatusOf(current) === status) return asEvent(current);
+    if (current.updatedAt.getTime() !== expectedVersion.getTime()) {
+      throw stale;
+    }
+    const updated = await tx.workActivity.update({
+      where: { id }, data: { ...statusFields(status), updatedAt: nextActivityVersion(expectedVersion) }, select: activitySelect,
     });
-    const confirmed = await tx.workActivity.findUnique({
-      where: { id, deletedAt: null, pending: false },
-      select: activitySelect,
-    });
-    if (!confirmed) throw new WorkActivityError("La actividad cambió. Actualiza la agenda y vuelve a intentarlo.", 409);
-    return asEvent(confirmed);
+    return asEvent(updated);
   });
+}
+
+export function confirmWorkActivity({ id, version }: z.infer<typeof activityConfirm>) {
+  return setWorkActivityStatus({ action: "status", id, version, status: "confirmed" });
 }
 
 export async function setWorkActivityArchive({ id, version, archived }: z.infer<typeof activityArchive>) {
@@ -234,10 +250,15 @@ async function checkAgencies(tx: Prisma.TransactionClient, ids: string[]) {
 
 function matchesSavedFields(row: ActivityRow, input: ActivityInput, assigneeIds: string[], agencyIds: string[]) {
   const event = asEvent(row);
+  const status = requestedStatus(input);
   return event.title === input.title && event.start === input.start && event.end === input.end &&
     event.typeId === input.typeId && event.clientKey === input.clientKey && event.assigneeIds.join() === assigneeIds.join() &&
     (!input.agencyIds || event.agencyIds?.join() === agencyIds.join()) &&
-    event.pending === (input.pending ?? (input.version ? event.pending : false));
+    (status ? event.status === status : Boolean(input.version) || event.status === "confirmed");
+}
+
+function requestedStatus(input: ActivityInput): ActivityStatus | undefined {
+  return input.status ?? (input.pending === undefined ? undefined : activityStatusOf(input));
 }
 
 export async function saveWorkActivity(input: z.infer<typeof activityWrite>, authorId?: string) {
@@ -261,9 +282,10 @@ export async function saveWorkActivity(input: z.infer<typeof activityWrite>, aut
   const assigneeIds = [...new Set(input.assigneeIds)].sort();
   const agencyIds = [...new Set(input.agencyIds ?? [])].sort();
   if (!input.version && agencyIds.length === 0) throw new WorkActivityError("Selecciona al menos una agencia.");
+  const status = requestedStatus(input);
   const data = {
     title: input.title, startAt, endAt, typeId: input.typeId, clientKey: input.clientKey,
-    ...(input.pending !== undefined ? { pending: input.pending } : {}),
+    ...(status ? statusFields(status) : {}),
   };
   try {
     const row = await database.$transaction(async (tx) => {

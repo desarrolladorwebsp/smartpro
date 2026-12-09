@@ -6,6 +6,14 @@ export type ActivityChoice = { id: string; name: string; active?: boolean };
 export const activityCategories = ["recording", "new-recording", "editing", "delivery", "publication", "closure", "other"] as const;
 export type ActivityCategory = (typeof activityCategories)[number];
 export type ActivityTypeChoice = ActivityChoice & { category: ActivityCategory };
+export const activityStatuses = ["pending", "cancelled", "confirmed", "completed"] as const;
+export type ActivityStatus = (typeof activityStatuses)[number];
+export const activityStatusLabels: Record<ActivityStatus, string> = {
+  pending: "Por confirmar",
+  cancelled: "Cancelada",
+  confirmed: "Confirmada",
+  completed: "Confirmada y realizada",
+};
 
 export const activityCategoryLabels: Record<ActivityCategory, string> = {
   recording: "Grabación programada",
@@ -43,11 +51,20 @@ export type ActivityEvent = {
   assigneeIds: string[];
   agencyIds?: string[];
   pending?: boolean;
+  status?: ActivityStatus;
   typeId?: string | null;
   clientKey?: string | null;
   version?: string;
   conflicts?: ActivityScheduleConflict[];
 };
+
+export function activityStatusOf(event?: { status?: ActivityStatus | null; pending?: boolean }) {
+  return event?.status ?? (event?.pending ? "pending" : "confirmed");
+}
+
+export function activityBlocksSchedule(event: ActivityEvent) {
+  return event.kind !== "activity" || activityStatusOf(event) !== "cancelled";
+}
 
 export const activityNoteMaxLength = 2_000;
 export type ActivityNote = {
@@ -117,7 +134,7 @@ export function activityConflicts(
 ) {
   if (end <= start) return [];
   return events.flatMap((event) => {
-    if ((event.kind === "activity" && event.id === editingId) || event.end <= start || event.start >= end) return [];
+    if (!activityBlocksSchedule(event) || (event.kind === "activity" && event.id === editingId) || event.end <= start || event.start >= end) return [];
     const shared = assigneeIds.filter((id) => event.assigneeIds.includes(id));
     return shared.length ? [{ event, assigneeIds: shared }] : [];
   });
@@ -125,7 +142,7 @@ export function activityConflicts(
 
 export function calendarEventsWithConflicts(events: ActivityEvent[], showMeetings: boolean): ActivityEvent[] {
   const conflicts = new Map<ActivityEvent, ActivityScheduleConflict[]>();
-  const ordered = [...events].sort((a, b) => a.start.localeCompare(b.start));
+  const ordered = events.filter(activityBlocksSchedule).sort((a, b) => a.start.localeCompare(b.start));
 
   function record(event: ActivityEvent, conflict: ActivityScheduleConflict) {
     const current = conflicts.get(event);

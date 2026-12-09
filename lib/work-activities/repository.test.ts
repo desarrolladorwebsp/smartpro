@@ -16,7 +16,7 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
   const { prisma } = await import("../db");
   const { activityNoteInput, createActivityNote, listActivityNotes } = await import("./notes");
   const { activityArchive, activityReschedule, activityWrite, confirmWorkActivity, listArchivedWorkActivities, listWorkActivityEvents, rescheduleWorkActivity,
-    saveWorkActivity, setWorkActivityArchive } = await import("./repository");
+    saveWorkActivity, setWorkActivityArchive, setWorkActivityStatus } = await import("./repository");
   assert.ok(prisma);
   const id = randomUUID();
   const otherId = randomUUID();
@@ -74,7 +74,7 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
     const confirmation = { action: "confirm" as const, id, version: edited.version };
     const [confirmed, retry] = await Promise.all([confirmWorkActivity(confirmation), confirmWorkActivity(confirmation)]);
     assert.ok(confirmed.version && confirmed.version > edited.version);
-    assert.deepEqual(confirmed, { ...edited, version: confirmed.version, pending: false });
+    assert.deepEqual(confirmed, { ...edited, version: confirmed.version, status: "confirmed", pending: false });
     assert.deepEqual(retry, confirmed);
     assert.deepEqual(await listActivityNotes(id), [secondNote, firstNote]);
     await assert.rejects(setWorkActivityArchive({ id, version: edited.version, archived: true }), /actividad cambió/);
@@ -179,6 +179,21 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
     assert.deepEqual(await listActivityNotes(id), [secondNote, firstNote]);
     assert.ok(!(await listArchivedWorkActivities(from, to)).some((event) => event.id === id));
 
+    const cancel = { action: "status" as const, id, version: restored.version, status: "cancelled" as const };
+    const [cancelled, retriedCancel] = await Promise.all([setWorkActivityStatus(cancel), setWorkActivityStatus(cancel)]);
+    assert.equal(cancelled.status, "cancelled");
+    assert.deepEqual(retriedCancel, cancelled);
+    await assert.rejects(setWorkActivityStatus({ ...cancel, status: "completed" }), /actividad cambió/);
+    assert.ok(cancelled.version);
+    const completed = await setWorkActivityStatus({ ...cancel, version: cancelled.version, status: "completed" });
+    assert.ok(completed.version);
+    assert.equal((await active()).find((event) => event.id === id)?.status, "completed");
+    const pending = await setWorkActivityStatus({ ...cancel, version: completed.version, status: "pending" });
+    assert.equal(pending.status, "pending");
+    assert.equal(pending.pending, true);
+    assert.equal(pending.start, restored.start);
+    assert.equal(pending.end, restored.end);
+
     const legacy = await prisma.workActivity.create({
       data: { title: "Actividad anterior", startAt: parseActivityTime(start)!, endAt: parseActivityTime(end)!,
         assignments: { create: savedItem.assigneeIds.map((userId) => ({ userId })) } },
@@ -191,6 +206,7 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
     }));
     assert.deepEqual(legacyEdited?.agencyIds, []);
     assert.equal(legacyEdited?.pending, false);
+    assert.equal(legacyEdited?.status, "confirmed");
     assert.ok(legacyEdited.version);
     await setWorkActivityArchive(activityArchive.parse({ id: legacyId, version: legacyEdited.version, archived: true }));
   } finally {

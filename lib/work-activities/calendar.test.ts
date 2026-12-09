@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  activityCalendarRange, activityConflicts, activityDisplayRange, activityIntervals, calendarEventsWithConflicts, moveActivityCalendar, occupiedActivityMinutes,
+  activityBlocksSchedule, activityCalendarRange, activityConflicts, activityDisplayRange, activityIntervals, calendarEventsWithConflicts, moveActivityCalendar, occupiedActivityMinutes,
   parseActivityTime, placeActivityBlocks, visibleActivityConflicts, type ActivityEvent,
 } from "./calendar";
+import { chileanPublicHoliday } from "./chilean-holidays";
 
 const recording: ActivityEvent = {
   id: "recording", kind: "activity", title: "Grabación", start: "2026-12-06T23:15", end: "2026-12-07T00:15", assigneeIds: ["a", "b"],
@@ -34,6 +35,30 @@ test("detecta cruces solo entre los ejecutivos compartidos y excluye la propia a
   ]);
   assert.deepEqual(activityConflicts(events, "2026-12-07T00:15", "2026-12-07T01:00", ["a", "b", "c"]), []);
   assert.deepEqual(activityConflicts(events, "2026-12-06T23:20", "2026-12-07T00:30", ["d"]), []);
+});
+
+test("conserva una actividad cancelada en la agenda sin ocupar horario ni generar cruces", () => {
+  const cancelled = { ...recording, status: "cancelled" as const };
+  const displayed = calendarEventsWithConflicts([cancelled, meeting], true);
+  assert.deepEqual(displayed, [cancelled, meeting]);
+  assert.deepEqual(activityConflicts([cancelled], meeting.start, meeting.end, meeting.assigneeIds), []);
+  const intervals = activityIntervals(displayed, "2026-12-06").filter(({ event }) => activityBlocksSchedule(event));
+  assert.equal(occupiedActivityMinutes(intervals), 20);
+});
+
+test("muestra los feriados nacionales del periodo y usa sus fechas de observancia", () => {
+  const december = activityCalendarRange("2026-12-08", "Mes").days;
+  assert.deepEqual(december.filter((day) => day.startsWith("2026-12-") && chileanPublicHoliday(day)),
+    ["2026-12-08", "2026-12-25"]);
+  assert.equal(chileanPublicHoliday("2026-11-01"), undefined);
+  assert.equal(chileanPublicHoliday("2027-01-01"), "Año Nuevo");
+  assert.equal(chileanPublicHoliday("2027-06-28"), "San Pedro y San Pablo");
+  assert.equal(chileanPublicHoliday("2027-06-29"), undefined);
+  assert.equal(chileanPublicHoliday("2027-09-17"), "Feriado adicional de Fiestas Patrias");
+  assert.equal(chileanPublicHoliday("2027-10-11"), "Encuentro de Dos Mundos");
+  assert.equal(chileanPublicHoliday("2027-10-12"), undefined);
+  assert.equal(chileanPublicHoliday("2027-12-25"), "Navidad");
+  assert.equal(chileanPublicHoliday("2028-01-01"), undefined);
 });
 
 test("la agenda solo avisa en las actividades que comparten ejecutivo a las 09:00", () => {

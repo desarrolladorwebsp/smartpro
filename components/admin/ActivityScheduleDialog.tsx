@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle, CalendarClock } from "lucide-react";
 
-import { activityEndpoint, parseActivityTime, type ActivityChoice, type ActivityEvent } from "@/lib/work-activities/calendar";
+import { activityBlocksSchedule, activityEndpoint, parseActivityTime, type ActivityChoice, type ActivityEvent } from "@/lib/work-activities/calendar";
 
 export type ActivityScheduleChange = {
   event: ActivityEvent;
@@ -71,7 +71,7 @@ export function ActivityScheduleDialog({ change, saving, error, editEndOnly = fa
   const [conflictResult, setConflictResult] = useState<{ query: string; overlaps: Overlap[]; failed?: boolean } | null>(null);
   const params = new URLSearchParams({ start, end, editing: change.event.id });
   assigneeIds.forEach((id) => params.append("assignee", id));
-  const conflictQuery = reviewing && validTime && changed && assigneeIds.length ? params.toString() : "";
+  const conflictQuery = reviewing && validTime && changed && assigneeIds.length && activityBlocksSchedule(change.event) ? params.toString() : "";
   const conflictCheck = conflictResult?.query === conflictQuery ? conflictResult : null;
   const checkingConflicts = Boolean(conflictQuery && !conflictCheck);
   const names = new Map(executives.map(({ id, name }) => [id, name]));

@@ -1083,6 +1083,13 @@ model WorkActivityType {
   activities WorkActivity[]
 }
 
+enum WorkActivityStatus {
+  pending
+  cancelled
+  confirmed
+  completed
+}
+
 model WorkActivity {
   id String @id @default(cuid())
   title String @db.VarChar(160)
@@ -1092,6 +1099,7 @@ model WorkActivity {
   typeId String?
   type WorkActivityType? @relation(fields: [typeId], references: [id], onDelete: SetNull)
   pending Boolean @default(false)
+  status WorkActivityStatus?
   assignments WorkActivityAssignment[]
   agencies WorkActivityAgency[]
   notes WorkActivityNote[]
