@@ -39,16 +39,16 @@ export function zoomCardClientName(client: CalendarClient | undefined) {
   return client?.name || "Sin cliente asociado";
 }
 
-export function ZoomCardClient({ client, servicesId, compact }: {
+export function CalendarCardClient({ client, servicesId, compact }: {
   client?: CalendarClient; servicesId: string; compact?: boolean;
 }) {
   const name = zoomCardClientName(client);
   const services = client?.serviceInterests ?? [];
-  return <span className="flex w-full min-w-0 items-start gap-1 text-xs leading-tight">
-    {services.length > 0 && <span className="flex min-w-0 max-w-1/2 shrink-0">
-      <ClientServiceIcons services={services} descriptionId={servicesId} compact={compact} limit={compact ? 3 : undefined} />
+  return <span className="@container flex w-full min-w-0 items-start gap-1 text-xs leading-tight">
+    {services.length > 0 && <span className={`flex min-w-0 shrink-0 ${compact ? "" : "max-w-1/2"}`}>
+      <ClientServiceIcons services={services} descriptionId={servicesId} compact={compact} />
     </span>}
-    <span className={`min-w-0 wrap-anywhere ${compact ? "line-clamp-2" : ""}`} title={name}>{name}</span>
+    <span className={`min-w-0 ${compact ? "truncate" : "wrap-anywhere"}`} title={name}>{name}</span>
   </span>;
 }
 
@@ -177,7 +177,7 @@ function ActivityCard({ event, type, client, inMonth, conflictLabel, onSelect }:
     <span className="flex min-w-0 flex-1 flex-col gap-1">
       <span className={`font-semibold ${inMonth ? "line-clamp-2 break-words" : "wrap-anywhere"}`}>{event.title}</span>
       {(!inMonth || event.meeting) && <span className="text-xs tabular-nums">{inMonth ? time : `${label} · ${time}`}</span>}
-      {event.meeting && <ZoomCardClient client={client} servicesId={servicesId} />}
+      {event.meeting && <CalendarCardClient client={client} servicesId={servicesId} />}
     </span>
     <span className="grid shrink-0 gap-1">
       {hasActivityStatus(event) && <ActivityStatusIcon status={status} compact={inMonth} />}

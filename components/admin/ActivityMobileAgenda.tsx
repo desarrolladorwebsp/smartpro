@@ -1,7 +1,7 @@
 import { AlertTriangle } from "lucide-react";
 import { useId } from "react";
 
-import { ActivityHoliday, ActivityStatusIcon, ZoomCardClient, activityCardAppearance, zoomCardClientName, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
+import { ActivityHoliday, ActivityStatusIcon, CalendarCardClient, activityCardAppearance, zoomCardClientName, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
 import { eventTimeLabel } from "@/components/admin/ActivityEditor";
 import type { CalendarClient } from "./calendar-types";
 import { parseCalendarDate } from "@/lib/calendar-slots";
@@ -42,7 +42,7 @@ export function ActivityAgendaEntry({ event, type, assignees, client, conflictLa
     <span className="flex min-w-0 flex-1 flex-col gap-1 wrap-anywhere">
       <span className="text-sm font-semibold">{event.title}</span>
       <span className="text-xs tabular-nums">{label} · {time}</span>
-      {event.meeting && <ZoomCardClient client={client} servicesId={servicesId} />}
+      {event.meeting && <CalendarCardClient client={client} servicesId={servicesId} />}
       <span className="text-xs">{people}{!event.meeting && client && ` · ${client.name}`}</span>
       {conflictLabel && <span className="inline-flex w-fit max-w-full items-start gap-1 rounded bg-rose-100 px-1.5 py-0.5 text-xs font-semibold text-rose-900">
         <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />

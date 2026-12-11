@@ -3,7 +3,7 @@ import test from "node:test";
 
 import {
   activityBlocksSchedule, activityCalendarRange, activityConflicts, activityDisplayRange, activityIntervals, calendarEventsWithConflicts, moveActivityCalendar, occupiedActivityMinutes,
-  parseActivityTime, placeActivityBlocks, visibleActivityConflicts, type ActivityEvent,
+  parseActivityTime, placeActivityBlocks, placeActivityTimeline, visibleActivityConflicts, type ActivityEvent,
 } from "./calendar";
 import { chileanPublicHoliday } from "./chilean-holidays";
 
@@ -105,6 +105,40 @@ test("separa bloques que se cruzan y cuenta los minutos ocupados una sola vez", 
   const monday = activityIntervals([meeting, recording], "2026-12-07");
   assert.equal(occupiedActivityMinutes(monday), 15);
   assert.deepEqual(placeActivityBlocks(monday).map(({ start, end, columns }) => [start, end, columns]), [[0, 15, 1]]);
+});
+
+test("usa una hora de altura para eventos cortos y separa los cruces solo visuales", () => {
+  const day = "2026-12-07";
+  const event = (base: ActivityEvent, id: string, start: string, end: string): ActivityEvent =>
+    ({ ...base, id, start: day + "T" + start, end: day + "T" + end });
+  const events = [
+    event(meeting, "quince", "10:00", "10:15"),
+    event(recording, "treinta", "10:30", "11:00"),
+    event(meeting, "una hora", "11:30", "12:30"),
+    event(recording, "dos horas", "13:00", "15:00"),
+  ];
+  const intervals = activityIntervals(events, day);
+  const cards = placeActivityTimeline(intervals, 1);
+  assert.deepEqual(cards.map(({ start, end, column, columns, blocks }) =>
+    [end - start, blocks[0].end - start, column, columns, blocks.length]),
+  [[60, 15, 0, 2, 1], [60, 30, 1, 2, 1], [60, 60, 0, 1, 1], [120, 120, 0, 1, 1]]);
+  assert.equal(occupiedActivityMinutes(intervals), 225);
+});
+
+test("mantiene los cruces reales apilados y separa la próxima tarjeta sin cruce real", () => {
+  const day = "2026-12-07";
+  const events = [
+    { ...meeting, start: day + "T10:00", end: day + "T10:30" },
+    { ...recording, start: day + "T10:15", end: day + "T10:45" },
+    { ...meeting, id: "next", start: day + "T10:45", end: day + "T11:00" },
+  ];
+  const intervals = activityIntervals(events, day);
+  const [stack, next] = placeActivityTimeline(intervals, 1);
+  assert.deepEqual(stack.blocks.map(({ event, start, visualEnd }) => [event.id, visualEnd - start]),
+    [[meeting.id, 60], [recording.id, 60]]);
+  assert.deepEqual(next.blocks.map(({ event }) => event.id), ["next"]);
+  assert.notEqual(stack.column, next.column);
+  assert.equal(placeActivityTimeline(intervals, 2).length, 3);
 });
 
 test("recorta la cuadrícula a 07:00–20:00 y conserva las actividades para la vista de 24 horas", () => {

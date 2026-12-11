@@ -200,7 +200,7 @@ export function occupiedActivityMinutes(intervals: { start: number; end: number 
   return occupied;
 }
 
-export function placeActivityBlocks<Interval extends ReturnType<typeof activityIntervals>[number]>(intervals: Interval[]) {
+export function placeActivityBlocks<Interval extends { start: number; end: number }>(intervals: Interval[]) {
   const blocks: (Interval & { column: number; columns: number })[] = [];
   let groupStart = 0;
   let groupEnd = 0;
@@ -222,4 +222,41 @@ export function placeActivityBlocks<Interval extends ReturnType<typeof activityI
   }
   finishGroup();
   return blocks;
+}
+
+const minimumTimelineCardMinutes = 60;
+
+type ActivityInterval = ReturnType<typeof activityIntervals>[number];
+type TimelineCard = ActivityInterval & { visualEnd: number };
+
+export function activityTimelineCardEnd({ start, end }: Pick<ActivityInterval, "start" | "end">) {
+  return Math.max(end, start + minimumTimelineCardMinutes);
+}
+
+export function placeActivityTimeline(intervals: ActivityInterval[], readableLanes: number) {
+  const scheduledGroups: { end: number; blocks: ReturnType<typeof placeActivityBlocks<ActivityInterval>> }[] = [];
+  for (const block of placeActivityBlocks(intervals)) {
+    const group = scheduledGroups.at(-1);
+    if (group && block.start < group.end) {
+      group.blocks.push(block);
+      group.end = Math.max(group.end, block.end);
+    } else {
+      scheduledGroups.push({ end: block.end, blocks: [block] });
+    }
+  }
+
+  const cards = scheduledGroups.flatMap(({ blocks }) => {
+    const first = blocks[0];
+    const stack = blocks.length > 1 && (first.columns > readableLanes ||
+      blocks.every(({ start }) => start === first.start));
+    const intervals: TimelineCard[] = blocks.map(({ event, start, end }) => ({
+      event, start, end, visualEnd: activityTimelineCardEnd({ start, end }),
+    }));
+    return stack
+      ? [{ start: first.start, end: Math.max(...intervals.map(({ visualEnd }) => visualEnd)), blocks: intervals }]
+      : intervals.map((interval) => ({ start: interval.start, end: interval.visualEnd, blocks: [interval] }));
+  });
+
+  // Place visual rectangles in separate lanes after deciding which events really overlap.
+  return placeActivityBlocks(cards);
 }
