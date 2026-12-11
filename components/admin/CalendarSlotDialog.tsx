@@ -20,7 +20,7 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
   date: string;
   startTime?: string;
   editing?: CalendarActivity;
-  initialMode?: "zoom";
+  initialMode?: "zoom" | "reminder";
   today?: string;
   zoomConfigured: boolean;
   clients: CalendarClient[];

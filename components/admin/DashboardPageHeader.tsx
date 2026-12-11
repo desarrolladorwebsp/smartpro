@@ -264,7 +264,7 @@ export function DashboardHeaderShell({ children, sidebar }: { children: ReactNod
   const headerRegistration = pendingPath ? undefined : registrations[pathname];
   const header = headerRegistration?.props ?? getDashboardHeaderDefaults(headerPath);
   const hasHeader = header !== null;
-  const flushContent = !pendingPath && pathname === "/dashboard/actividades";
+  const flushContent = !pendingPath && pathname === "/dashboard/calendario";
   const fillAvailableHeight = "flex min-h-0 min-w-0 flex-1 flex-col";
 
   useLayoutEffect(() => {

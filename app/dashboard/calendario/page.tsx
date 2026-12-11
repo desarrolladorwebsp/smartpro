@@ -1,100 +1,66 @@
-import { Suspense } from "react";
-import type { Prisma } from "@prisma/client";
-import { DashboardCalendar } from "@/components/admin/DashboardCalendar";
-import { listBusinesses } from "@/lib/clients/business-repository";
-import { listClients } from "@/lib/clients/repository";
-import { listCommercialClients, personName } from "@/lib/clients/commercial-clients";
-import { zoomCalendarConfig } from "@/lib/zoom-calendar";
-import { prisma } from "@/lib/db";
+import { ActivityCalendar } from "@/components/admin/ActivityCalendar";
 import { requireAdminSession } from "@/lib/auth";
-import { calendarToday, parseCalendarDate } from "@/lib/calendar-slots";
-import { listAssignableExecutives } from "@/lib/executives/repository";
 import { readCalendarNotificationTargets } from "@/lib/calendar-notification-targets";
+import { calendarToday, parseCalendarDate } from "@/lib/calendar-slots";
+import { listBusinesses } from "@/lib/clients/business-repository";
+import { listCommercialClients, personName } from "@/lib/clients/commercial-clients";
+import { listClients } from "@/lib/clients/repository";
+import { prisma } from "@/lib/db";
+import { listAssignableExecutives } from "@/lib/executives/repository";
 import { listCollectionDues } from "@/lib/sales/collection-repository";
-import { listWorkActivityAgencies } from "@/lib/work-activities/repository";
+import { activityCalendarRange, calendarEventsWithConflicts } from "@/lib/work-activities/calendar";
+import { listWorkActivityAgencies, listWorkActivityEvents, listWorkActivityTypes } from "@/lib/work-activities/repository";
+import { zoomCalendarConfig } from "@/lib/zoom-calendar";
 
-type CalendarPageProps = { searchParams: Promise<{
-  cliente?: string | string[]; reuniones?: string | string[];
-  fecha?: string | string[]; reunion?: string | string[]; nuevaReunion?: string | string[];
-}> };
+type CalendarSearch = Record<string, string | string[] | undefined>;
 
-async function CalendarContent({ searchParams }: CalendarPageProps) {
-  const session = await requireAdminSession();
+export default async function CalendarPage({ searchParams }: { searchParams: Promise<CalendarSearch> }) {
+  const [session, { cliente, fecha, reunion, nuevaReunion, reuniones }] = await Promise.all([requireAdminSession(), searchParams]);
   const db = prisma;
   if (!db) throw new Error("Base de datos no disponible.");
-  const { cliente, reuniones, fecha, reunion, nuevaReunion } = await searchParams;
+  const today = calendarToday();
   const ownerEmail = session.email.toLowerCase();
-  const meetingScope = session.role === "ADMIN" ? (reuniones === "todas" ? "all" : "mine") : undefined;
-  const executivesRequest = listAssignableExecutives();
-  const zoomMeetingsRequest = async () => {
-    const participantId = meetingScope === "mine"
-      ? (await executivesRequest).find(({ email }) => email.toLowerCase() === ownerEmail)?.id
-      : undefined;
-    const where: Prisma.CalendarZoomMeetingWhereInput = { joinUrl: { not: null } };
-    if (participantId) {
-      where.OR = [{ ownerEmail }, { notificationTargets: { path: "$.participantIds", array_contains: [participantId] } }];
-    } else if (meetingScope !== "all") {
-      where.ownerEmail = ownerEmail;
-    }
-    return db.calendarZoomMeeting.findMany({
-      where,
-      orderBy: [{ date: "asc" }, { time: "asc" }],
-      select: {
-        id: true, ownerEmail: true, date: true, time: true, title: true, reason: true, duration: true, joinUrl: true, clientKey: true, contactId: true,
-        clientInvitationStatus: true, clientInvitationFailure: true, clientInvitationEmail: true, notificationTargets: true,
-        agencies: { select: { agencyId: true } },
-      },
-    });
-  };
-  const [records, businesses, reminders, zoomMeetings, executives, collectionDues, agencies] = await Promise.all([
+  const [staff, agencies, records, businesses, types, reminders, dues, meetings] = await Promise.all([
+    listAssignableExecutives(),
+    listWorkActivityAgencies(),
     listClients(),
     listBusinesses(),
-    db.calendarReminder.findMany({
-      where: { ownerEmail },
-      orderBy: [{ date: "asc" }, { createdAt: "asc" }],
-      select: { id: true, date: true, time: true, note: true, clientKey: true, contactId: true, notificationTargets: true },
-    }),
-    zoomMeetingsRequest(),
-    executivesRequest,
+    listWorkActivityTypes(),
+    db.calendarReminder.findMany({ where: { ownerEmail }, orderBy: [{ date: "asc" }, { time: "asc" }] }),
     listCollectionDues(session),
-    listWorkActivityAgencies(),
+    db.calendarZoomMeeting.findMany({
+      where: { ownerEmail, joinUrl: { not: null } },
+      select: {
+        id: true, title: true, date: true, time: true, duration: true, reason: true, joinUrl: true, clientKey: true, contactId: true,
+        notificationTargets: true, clientInvitationEmail: true, clientInvitationStatus: true, clientInvitationFailure: true,
+        agencies: { select: { agencyId: true } },
+      },
+    }),
   ]);
-  const participants = executives.map(({ id, firstName, lastName }) => ({
-    id, name: [firstName, lastName].filter(Boolean).join(" "),
-  }));
-  const clients = listCommercialClients(records, businesses).map(({ id, name, contacts, serviceInterests }) => ({
+
+  const executives = staff.map(({ id, firstName, lastName }) => ({ id, name: [firstName, lastName].filter(Boolean).join(" ") }));
+  const clients = listCommercialClients(records, businesses).map(({ id, name, serviceInterests, contacts }) => ({
     id, name, serviceInterests,
     contacts: contacts.map((contact) => ({ id: contact.id, name: personName(contact) || "Contacto sin nombre", email: contact.email })),
   }));
-  const initialClientKey = clients.find((client) => client.id === cliente)?.id ?? "";
-  const meetingToEdit = typeof reunion === "string" ? zoomMeetings.find(({ id, ownerEmail: organizer }) =>
-    id === reunion && organizer.toLowerCase() === ownerEmail) : undefined;
-  const requestedDate = parseCalendarDate(fecha)?.toISOString().slice(0, 10);
-  const initialDate = meetingToEdit?.date.toISOString().slice(0, 10) ?? requestedDate;
-  const openNewMeeting = nuevaReunion === "1";
-  return <DashboardCalendar key={JSON.stringify([initialClientKey, initialDate, meetingToEdit?.id, openNewMeeting])}
-    initialClientKey={initialClientKey} initialToday={calendarToday()} initialDate={initialDate}
-    initialMeetingId={meetingToEdit?.id} openNewMeeting={openNewMeeting} zoomConfigured={Boolean(zoomCalendarConfig())} clients={clients} participants={participants}
-    meetingScope={meetingScope} agencies={agencies}
-    collectionDues={initialClientKey ? collectionDues.filter(({ clientKey }) => clientKey === initialClientKey) : collectionDues}
-    initialMeetings={zoomMeetings.flatMap(({ ownerEmail: organizer, clientInvitationEmail, notificationTargets, clientInvitationFailure, agencies: meetingAgencies, ...meeting }) => {
-      if (!meeting.joinUrl) return [];
-      const isOwner = organizer.toLowerCase() === ownerEmail;
-      return [{ ...meeting, joinUrl: meeting.joinUrl, date: meeting.date.toISOString().slice(0, 10), readOnly: !isOwner,
-        agencyIds: meetingAgencies.map(({ agencyId }) => agencyId),
-        clientInvitationFailure: isOwner ? clientInvitationFailure : undefined,
-        notificationTargets: isOwner ? readCalendarNotificationTargets(notificationTargets, clientInvitationEmail) : undefined }];
-    })}
-    initialReminders={reminders.map((reminder) => ({ ...reminder, date: reminder.date.toISOString().slice(0, 10),
-      notificationTargets: readCalendarNotificationTargets(reminder.notificationTargets) }))} />;
-}
+  const initialClient = clients.find(({ id }) => id === cliente)?.id ?? "";
+  const calendarMeetings = meetings.flatMap(({ joinUrl, date, agencies: meetingAgencies, notificationTargets, clientInvitationEmail, ...meeting }) => joinUrl ? [{
+    ...meeting, joinUrl, date: date.toISOString().slice(0, 10), agencyIds: meetingAgencies.map(({ agencyId }) => agencyId),
+    notificationTargets: readCalendarNotificationTargets(notificationTargets, clientInvitationEmail),
+  }] : []);
+  const initialMeeting = calendarMeetings.find(({ id }) => id === reunion);
+  const initialDate = initialMeeting?.date ?? parseCalendarDate(fecha)?.toISOString().slice(0, 10) ?? today;
+  const { from, to } = activityCalendarRange(initialDate, "Semana");
+  const events = await listWorkActivityEvents(parseCalendarDate(from)!, parseCalendarDate(to)!, session);
 
-export default function CalendarPage({ searchParams }: CalendarPageProps) {
-  return (
-    <div className="min-w-0 space-y-5">
-      <Suspense fallback={<p role="status" className="text-sm text-muted">Cargando calendario…</p>}>
-        <CalendarContent searchParams={searchParams} />
-      </Suspense>
-    </div>
-  );
+  return <ActivityCalendar key={JSON.stringify([initialDate, initialClient, initialMeeting?.id, nuevaReunion, reuniones])}
+    today={today} initialDate={initialDate} initialClient={initialClient} initialMeeting={initialMeeting}
+    openNewMeeting={nuevaReunion === "1"} executives={executives} agencies={agencies} clients={clients}
+    initialTypes={types} initialEvents={calendarEventsWithConflicts(events, true)}
+    zoomConfigured={Boolean(zoomCalendarConfig())} meetings={calendarMeetings} collectionDues={dues}
+    showCollectionExecutive={session.role === "ADMIN"} executiveId={session.id} initiallyOnlyMyMeetings={reuniones === "mias"}
+    reminders={reminders.map(({ id, date, time, note, clientKey, contactId, notificationTargets }) => ({
+      id, date: date.toISOString().slice(0, 10), time, note, clientKey, contactId,
+      notificationTargets: readCalendarNotificationTargets(notificationTargets),
+    }))} />;
 }

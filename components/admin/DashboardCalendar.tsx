@@ -27,7 +27,7 @@ const monthLabel = new Intl.DateTimeFormat("es-CL", { month: "long", year: "nume
 const weekday = new Intl.DateTimeFormat("es-CL", { weekday: "short", timeZone: "UTC" });
 const weekdays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 
-function groupByDate<T>(activities: ReadonlyArray<T>, dateOf: (activity: T) => string) {
+export function groupByDate<T>(activities: ReadonlyArray<T>, dateOf: (activity: T) => string) {
   const grouped = new Map<string, T[]>();
   for (const activity of activities) {
     const date = dateOf(activity);
@@ -68,25 +68,11 @@ function zoomInvitationText({ title, date, time, duration, joinUrl }: CalendarZo
   return [title, `${day} · ${formatCalendarTime(time)} (hora de Chile) · ${duration} min`, "", "Enlace para unirse por Zoom", joinUrl].join("\n");
 }
 
-function ActivityRow({ activity, clients, onEdit, onDelete }: {
-  activity: CalendarActivity;
-  clients: CalendarClient[];
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  const isMeeting = "joinUrl" in activity;
-  const canManage = !isMeeting || !activity.readOnly;
-  const invitation = isMeeting ? zoomInvitationText(activity) : "";
+export function CalendarInvitationActions({ meeting }: { meeting: CalendarZoomMeeting }) {
+  const invitation = zoomInvitationText(meeting);
   const [copyResult, setCopyResult] = useState<{ invitation: string; copied: boolean } | null>(null);
   const copied = copyResult?.invitation === invitation && copyResult.copied;
   const manualCopy = copyResult?.invitation === invitation && !copyResult.copied;
-  const Icon = isMeeting ? Video : Bell;
-  const deleteLabel = isMeeting ? "Eliminar reunión de Zoom" : "Eliminar recordatorio";
-  const editLabel = isMeeting ? "Editar reunión de Zoom" : "Editar recordatorio";
-  const servicesDescriptionId = useId();
-  const client = clients.find(({ id }) => id === activity.clientKey);
-  const contact = client?.contacts.find(({ id }) => id === activity.contactId);
-  const services = client?.serviceInterests ?? [];
 
   async function copyInvitation() {
     try {
@@ -96,6 +82,39 @@ function ActivityRow({ activity, clients, onEdit, onDelete }: {
       setCopyResult({ invitation, copied: false });
     }
   }
+
+  return <>
+    <InvitationDelivery meeting={meeting} />
+    <button type="button" onClick={copyInvitation} aria-label="Copiar invitación" title={copied ? "Invitación copiada" : "Copiar invitación"}
+      className={`grid size-9 shrink-0 place-items-center rounded-lg hover:bg-primary/10 hover:text-primary focus-visible:outline-2 focus-visible:outline-primary ${copied ? "text-emerald-700" : "text-muted"}`}>
+      {copied ? <CircleCheck size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+    </button>
+    <span role="status" className="sr-only">{copied ? "Invitación copiada." : ""}</span>
+    {manualCopy && (
+      <label className="block w-full space-y-1 text-xs text-muted">
+        <span>Copia manualmente la invitación seleccionada.</span>
+        <textarea readOnly autoFocus rows={5} value={invitation} onFocus={(event) => event.currentTarget.select()}
+          className="dashboard-field w-full resize-y text-sm" />
+      </label>
+    )}
+  </>;
+}
+
+export function ActivityRow({ activity, clients, onEdit, onDelete }: {
+  activity: CalendarActivity;
+  clients: CalendarClient[];
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const isMeeting = "joinUrl" in activity;
+  const canManage = !isMeeting || !activity.readOnly;
+  const Icon = isMeeting ? Video : Bell;
+  const deleteLabel = isMeeting ? "Eliminar reunión de Zoom" : "Eliminar recordatorio";
+  const editLabel = isMeeting ? "Editar reunión de Zoom" : "Editar recordatorio";
+  const servicesDescriptionId = useId();
+  const client = clients.find(({ id }) => id === activity.clientKey);
+  const contact = client?.contacts.find(({ id }) => id === activity.contactId);
+  const services = client?.serviceInterests ?? [];
 
   return (
     <li aria-describedby={services.length ? servicesDescriptionId : undefined}
@@ -123,14 +142,9 @@ function ActivityRow({ activity, clients, onEdit, onDelete }: {
       <div className={`flex flex-wrap items-center justify-end gap-x-2 gap-y-1 ${isMeeting && activity.clientInvitationStatus ? "w-full sm:w-auto" : ""}`}>
         {isMeeting && (
           <>
-            <InvitationDelivery meeting={activity} />
+            <CalendarInvitationActions meeting={activity} />
             <a href={activity.joinUrl} target="_blank" rel="noopener noreferrer"
               className="inline-flex min-h-8 shrink-0 items-center rounded-md px-1 font-semibold text-primary hover:underline">Abrir Zoom</a>
-            <button type="button" onClick={copyInvitation} aria-label="Copiar invitación" title={copied ? "Invitación copiada" : "Copiar invitación"}
-              className={`grid size-9 shrink-0 place-items-center rounded-lg hover:bg-primary/10 hover:text-primary focus-visible:outline-2 focus-visible:outline-primary ${copied ? "text-emerald-700" : "text-muted"}`}>
-              {copied ? <CircleCheck size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
-            </button>
-            <span role="status" className="sr-only">{copied ? "Invitación copiada." : ""}</span>
           </>
         )}
         {canManage && (
@@ -146,18 +160,11 @@ function ActivityRow({ activity, clients, onEdit, onDelete }: {
           </>
         )}
       </div>
-      {manualCopy && (
-        <label className="block w-full space-y-1 text-xs text-muted">
-          <span>Copia manualmente la invitación seleccionada.</span>
-          <textarea readOnly autoFocus rows={5} value={invitation} onFocus={(event) => event.currentTarget.select()}
-            className="dashboard-field w-full resize-y text-sm" />
-        </label>
-      )}
     </li>
   );
 }
 
-function DeleteActivityDialog({ activity, participants, clientEmail, onClose, onDeleted }: {
+export function DeleteActivityDialog({ activity, participants, clientEmail, onClose, onDeleted }: {
   activity: CalendarActivity;
   participants: CalendarParticipant[];
   clientEmail: string;
@@ -429,7 +436,7 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialDate,
           {meetingScope && (
             <nav aria-label="Filtro de reuniones" className="order-last flex flex-wrap rounded-xl border border-border bg-slate-50 p-1 sm:order-none sm:ml-auto">
               {meetingScopes.map(({ value, label }) => (
-                <Link key={value} href={{ pathname: "/dashboard/calendario", query: {
+                <Link key={value} href={{ pathname: "/dashboard/calendario/clasico", query: {
                   cliente: initialClientKey || undefined,
                   reuniones: value === "all" ? "todas" : undefined,
                 } }} scroll={false} prefetch={false} aria-current={meetingScope === value ? "true" : undefined}

@@ -14,16 +14,16 @@ const pages: Record<string, DashboardPageHeaderProps> = {
     action: { label: "Nuevo cliente" },
   },
   "/dashboard/calendario": {
+    icon: "actividades",
+    eyebrow: "Agenda del equipo",
+    title: "Calendario",
+    action: { label: "Nuevo" },
+  },
+  "/dashboard/calendario/clasico": {
     icon: "calendario",
     eyebrow: "Agenda comercial",
     title: "Calendario",
     action: { label: "Agendar actividad" },
-  },
-  "/dashboard/actividades": {
-    icon: "actividades",
-    eyebrow: "Agenda del equipo",
-    title: "Agenda",
-    action: { label: "Nuevo" },
   },
   "/dashboard/cotizaciones": {
     icon: "cotizaciones",

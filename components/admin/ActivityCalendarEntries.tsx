@@ -1,10 +1,12 @@
-import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { AlertTriangle, CalendarClock, CalendarOff, Check, Clapperboard, Clock3, Film, FolderUp, Info, ListTodo, Radio, StickyNote, Video, X, type LucideIcon } from "lucide-react";
 
 import { activityEndpoint, eventTimeLabel } from "@/components/admin/ActivityEditor";
 import { ActivityNotes } from "@/components/admin/ActivityNotes";
 import { AgendaMeetingHistory, saveAgendaMeeting } from "@/components/admin/AgendaMeetingActions";
+import { ClientServiceIcons } from "./ClientServiceInterests";
+import { CalendarInvitationActions } from "./DashboardCalendar";
+import type { CalendarClient, CalendarZoomMeeting } from "./calendar-types";
 import { parseCalendarDate } from "@/lib/calendar-slots";
 import {
   activityCategories, activityCategoryLabels, activityCategoryStyles, activityDisplayRange, activityIntervals, activityStatuses, activityStatusLabels,
@@ -251,10 +253,11 @@ export function ActivityMonth({ days, today, selected, events, types, ready, get
   </div>;
 }
 
-export function ActivityDetails({ event, type, client, executives, agencies, conflicts, executiveNames, onClose, onEdit, onReschedule, onStatusChange, onReviewMeetingStatus }: {
-  event: ActivityEvent; type?: ActivityTypeChoice; client?: string; executives: string[]; agencies: string[];
+export function ActivityDetails({ event, type, client, meetingDetails, executives, agencies, conflicts, executiveNames, onClose, onEdit, onEditMeeting, onReschedule, onStatusChange, onReviewMeetingStatus }: {
+  event: ActivityEvent; type?: ActivityTypeChoice; client?: CalendarClient; meetingDetails?: CalendarZoomMeeting; executives: string[]; agencies: string[];
   conflicts: ActivityScheduleConflict[]; executiveNames: ReadonlyMap<string, string>;
   onClose: () => void; onEdit: () => void; onReschedule: () => void; onStatusChange: (event: ActivityEvent) => void;
+  onEditMeeting: (meeting: CalendarZoomMeeting) => void;
   onReviewMeetingStatus: (status: ActivityStatus) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -264,9 +267,17 @@ export function ActivityDetails({ event, type, client, executives, agencies, con
   const [statusSave, setStatusSave] = useState<{ saving?: ActivityStatus; feedback?: string; error?: string }>({});
   const titleId = useId();
   const notesId = useId();
+  const servicesId = useId();
   const status = activityStatusOf(event);
   const { Icon, label, style } = activityCardAppearance(event, type);
   const date = dateLabel.format(parseCalendarDate(event.start.slice(0, 10))!);
+  const contact = client?.contacts.find(({ id }) => id === meetingDetails?.contactId);
+  const invitation = event.meeting?.joinUrl ? {
+    ...meetingDetails,
+    id: event.id, title: event.title, date: event.start.slice(0, 10), time: event.start.slice(11),
+    clientKey: event.clientKey ?? null, contactId: meetingDetails?.contactId ?? null,
+    duration: (Date.parse(event.end + "Z") - Date.parse(event.start + "Z")) / 60_000, joinUrl: event.meeting.joinUrl,
+  } : null;
   const overlapDetails = [...new Set(conflicts.map((conflict) => [
     conflictNames(conflict.assigneeIds, executiveNames),
     eventTimeLabel(conflict),
@@ -333,7 +344,13 @@ export function ActivityDetails({ event, type, client, executives, agencies, con
             <dt className="font-semibold">Fecha y hora</dt>
             <dd className="capitalize text-muted">{date} · {eventTimeLabel(event)}</dd>
           </div>
-          {client && <div className="sm:col-span-2"><dt className="font-semibold">Cliente</dt><dd className="wrap-anywhere text-muted">{client}</dd></div>}
+          {client && <div className="sm:col-span-2"><dt className="font-semibold">Cliente</dt>
+            <dd className="flex flex-wrap items-center gap-1.5 wrap-anywhere text-muted"
+              aria-describedby={client.serviceInterests?.length ? servicesId : undefined}>
+              {client.name}<ClientServiceIcons services={client.serviceInterests ?? []} descriptionId={servicesId} />
+              {contact && <span>· {contact.name}</span>}
+            </dd>
+          </div>}
           {event.meeting?.reason && <div className="sm:col-span-2"><dt className="font-semibold">Motivo interno</dt><dd className="whitespace-pre-wrap wrap-anywhere text-muted">{event.meeting.reason}</dd></div>}
           <div><dt className="font-semibold">Ejecutivos</dt><dd className="wrap-anywhere text-muted">{executives.join(", ") || "Sin ejecutivos disponibles"}</dd></div>
           {hasActivityStatus(event) && <div><dt className="font-semibold">Agencias</dt><dd className="wrap-anywhere text-muted">{agencies.join(", ") || "Sin agencia asociada"}</dd></div>}
@@ -374,16 +391,17 @@ export function ActivityDetails({ event, type, client, executives, agencies, con
         <button type="button" onClick={onEdit} disabled={Boolean(statusSave.saving)}
           className="inline-flex min-h-10 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90">Editar actividad</button>
       </footer>}
-      {event.meeting?.joinUrl && <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border bg-white px-4 py-3 sm:px-5">
+      {invitation && <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-white px-4 py-3 sm:px-5">
+        <CalendarInvitationActions meeting={invitation} />
         {canAdjustActivitySchedule(event) && <button type="button" onClick={onReschedule} disabled={Boolean(statusSave.saving)}
           className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold text-primary hover:bg-primary/5">
           <CalendarClock size={16} aria-hidden="true" /> Cambiar horario
         </button>}
-        {event.meeting.canEdit && <Link href={`/dashboard/calendario?reunion=${encodeURIComponent(event.id)}`}
+        {event.meeting?.canEdit && meetingDetails && <button type="button" onClick={() => onEditMeeting(invitation)}
           className="inline-flex min-h-10 items-center rounded-xl border border-border px-3 text-sm font-semibold text-primary hover:bg-primary/5">
           Editar reunión
-        </Link>}
-        <a href={event.meeting.joinUrl} target="_blank" rel="noopener noreferrer"
+        </button>}
+        <a href={invitation.joinUrl} target="_blank" rel="noopener noreferrer"
           className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90">
           <Video size={16} aria-hidden="true" /> Abrir Zoom
         </a>

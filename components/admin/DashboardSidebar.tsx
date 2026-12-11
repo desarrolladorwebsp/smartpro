@@ -7,7 +7,6 @@ import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Building2,
-  CalendarClock,
   CalendarDays,
   FileCheck2,
   FileText,
@@ -34,7 +33,6 @@ const NAV_ITEMS = [
   { label: "Resumen", href: "/dashboard", icon: LayoutDashboard, adminOnly: false },
   { label: "Clientes", href: "/dashboard/clientes", icon: Users, adminOnly: false },
   { label: "Calendario", href: "/dashboard/calendario", icon: CalendarDays, adminOnly: false },
-  { label: "Agenda", href: "/dashboard/actividades", icon: CalendarClock, adminOnly: false },
   { label: "Cotizaciones", href: "/dashboard/cotizaciones", icon: FileText, adminOnly: false },
   { label: "Autorizaciones", href: "/dashboard/autorizaciones", icon: FileCheck2, adminOnly: false },
   { label: "Servicios", href: "/dashboard/servicios", icon: Package, adminOnly: false },
