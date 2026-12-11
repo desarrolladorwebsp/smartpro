@@ -26,9 +26,11 @@ export async function createMeetingNote(meetingId: string, viewer: MeetingNoteVi
   return db().$transaction(async (tx) => {
     const ownerEmail = viewer.email.toLowerCase();
     const [meeting] = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id FROM CalendarZoomMeeting WHERE id = ${meetingId} AND ownerEmail = ${ownerEmail} FOR UPDATE
+      SELECT id FROM CalendarZoomMeeting
+      WHERE id = ${meetingId} AND (ownerEmail = ${ownerEmail} OR ${viewer.role === "ADMIN"})
+      FOR UPDATE
     `;
-    if (!meeting) throw new WorkActivityError("Esta reunión solo la puede modificar su organizador.", 404);
+    if (!meeting) throw new WorkActivityError("La reunión no está disponible.", 404);
 
     const key = { meetingId, authorId: viewer.id, requestId: input.requestId };
     const prior = await tx.calendarZoomMeetingNote.findUnique({

@@ -3,18 +3,16 @@ import { z } from "zod";
 
 import { getCurrentAdminSession } from "@/lib/auth";
 import { CalendarInputError, notifyCalendarActivity, type NotificationPlan } from "@/lib/calendar-activity-notifications";
+import { calendarMinuteInChile } from "@/lib/calendar-slots";
 import { readCalendarNotificationTargets } from "@/lib/calendar-notification-targets";
 import { parseCommercialClientId } from "@/lib/clients/commercial-clients";
 import { prisma } from "@/lib/db";
 import { listAssignableExecutives } from "@/lib/executives/repository";
 import { getExecutiveDisplayName } from "@/lib/executives/types";
-import { activityStatusLabels, activityStatuses, activityTime, parseActivityTime } from "@/lib/work-activities/calendar";
+import { activityStatusLabels, activityStatuses, activityTime, meetingHasEnded, parseActivityTime } from "@/lib/work-activities/calendar";
 import { createZoomMeeting, deleteZoomMeeting, updateZoomMeeting, zoomCalendarConfig } from "@/lib/zoom-calendar";
 
 const headers = { "Cache-Control": "private, no-store" };
-const chileTime = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "America/Santiago", dateStyle: "short", timeStyle: "short", hourCycle: "h23",
-});
 const changeInput = z.object({
   version: z.string().max(36),
   requestId: z.uuid(),
@@ -50,16 +48,16 @@ export async function GET(_request: Request, { params }: MeetingRoute) {
   if (!prisma) return Response.json({ error: "Base de datos no disponible." }, { status: 503, headers });
   const { id } = await params;
   const meeting = await prisma.calendarZoomMeeting.findUnique({ where: { id } });
-  const owner = meeting?.ownerEmail === session.email.toLowerCase();
+  const owner = meeting?.ownerEmail.toLowerCase() === session.email.toLowerCase();
   if (!meeting || (!owner && session.role !== "ADMIN")) {
     return Response.json({ error: "La reunión no está disponible." }, { status: 404, headers });
   }
   const [history, notifications] = await Promise.all([
     prisma.calendarZoomMeetingChange.findMany({ where: { meetingId: id }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { id: true, content: true, authorName: true, createdAt: true } }),
-    owner ? notificationOptions(prisma, meeting) : null,
+    notificationOptions(prisma, meeting),
   ]);
-  return Response.json({ history, recipients: notifications?.options ?? [] }, { headers });
+  return Response.json({ history, recipients: notifications.options }, { headers });
 }
 
 function currentStart(meeting: CalendarZoomMeeting) {
@@ -86,12 +84,12 @@ export async function PATCH(request: Request, { params }: MeetingRoute) {
   if (!input.success) return Response.json({ error: "Revisa el cambio de la reunión." }, { status: 400, headers });
   const { id } = await params;
   const ownerEmail = session.email.toLowerCase();
-  const where = { id, ownerEmail };
+  const where = { id, ...(session.role !== "ADMIN" && { ownerEmail }) };
   const { version, requestId, recipients } = input.data;
 
   try {
     const prior = await prisma.calendarZoomMeeting.findFirst({ where });
-    if (!prior) return Response.json({ error: "Esta reunión solo la puede modificar su organizador." }, { status: 404, headers });
+    if (!prior) return Response.json({ error: "La reunión no está disponible." }, { status: 404, headers });
     const [notification, author] = await Promise.all([
       recipients.length ? notificationOptions(prisma, prior) : null,
       prisma.user.findUnique({ where: { id: session.id }, select: { firstName: true, lastName: true } }),
@@ -109,7 +107,7 @@ export async function PATCH(request: Request, { params }: MeetingRoute) {
     const authorName = [author?.firstName, author?.lastName].filter(Boolean).join(" ") || session.email;
 
     const result = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM CalendarZoomMeeting WHERE id = ${id} AND ownerEmail = ${ownerEmail} FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM CalendarZoomMeeting WHERE id = ${id} FOR UPDATE`;
       const meeting = await tx.calendarZoomMeeting.findFirst({ where });
       if (!meeting) throw new CalendarInputError("La reunión ya no está disponible.");
       const priorChange = await tx.calendarZoomMeetingChange.findUnique({ where: { meetingId_requestId: { meetingId: id, requestId } } });
@@ -121,21 +119,29 @@ export async function PATCH(request: Request, { params }: MeetingRoute) {
       const status = input.data.status ?? meeting.status;
       if (!schedule.changed && status === meeting.status) return { meeting };
       if (schedule.changed && status === "cancelled") throw new CalendarInputError("Reactiva la reunión para cambiar el horario.");
+      const now = new Date();
       const cancelling = status === "cancelled";
-      const rebooking = !meeting.joinUrl && (status === "pending" || status === "confirmed" || schedule.changed) && !cancelling;
-      if ((schedule.changed || rebooking) && schedule.start <= chileTime.format(new Date()).replace(" ", "T")) {
+      const historicalStatus = !schedule.changed && meetingHasEnded(schedule.oldEnd, now);
+      const cancelZoom = cancelling && !historicalStatus;
+      const rebooking = !historicalStatus && !meeting.joinUrl && !cancelling &&
+        (status === "pending" || status === "confirmed" || schedule.changed);
+      const reactivating = rebooking && meeting.status === "cancelled" && input.data.status !== undefined;
+      if (schedule.changed && meeting.ownerEmail.toLowerCase() !== ownerEmail && !reactivating) {
+        throw new CalendarInputError("El organizador de la reunión puede cambiar el horario.");
+      }
+      if ((schedule.changed || rebooking) && schedule.start <= activityTime(new Date(calendarMinuteInChile(now)))) {
         throw new CalendarInputError("Elige una fecha y hora futuras.");
       }
-      const historical = status === "completed" && !meeting.joinUrl && !rebooking;
-      if (plan && !cancelling && !rebooking && !schedule.changed) throw new CalendarInputError("Este cambio de estado se registra internamente.");
+      const reservesSlot = !cancelling && !historicalStatus && (status !== "completed" || Boolean(meeting.joinUrl) || rebooking);
+      if (plan && !cancelZoom && !rebooking && !schedule.changed) throw new CalendarInputError("Este cambio de estado se registra internamente.");
 
       // The transaction restores the previous schedule if Zoom rejects the change.
       let changed = await tx.calendarZoomMeeting.update({ where, data: {
-        status, agendaVersion: requestId, slotReservation: cancelling || historical ? null : true,
+        status, agendaVersion: requestId, slotReservation: reservesSlot ? true : null,
         date: new Date(schedule.date + "T00:00:00Z"), time: schedule.time, duration: schedule.duration,
-        ...(cancelling && { zoomId: null, joinUrl: null }),
+        ...(cancelZoom && { zoomId: null, joinUrl: null }),
       } });
-      if ((cancelling && meeting.zoomId) || rebooking || schedule.changed) {
+      if ((cancelZoom && meeting.zoomId) || rebooking || schedule.changed) {
         const config = zoomCalendarConfig(meeting.host);
         if (!config) throw new CalendarInputError("Conecta la cuenta anfitriona de Zoom para guardar este cambio.");
         if (rebooking) {
@@ -147,23 +153,23 @@ export async function PATCH(request: Request, { params }: MeetingRoute) {
           changed = await tx.calendarZoomMeeting.update({ where, data: { zoomId: remote.zoomId, joinUrl: remote.joinUrl } });
         } else {
           if (!meeting.zoomId) throw new CalendarInputError("La reunión no tiene un identificador en Zoom.");
-          const remote = cancelling ? await deleteZoomMeeting(config, meeting.zoomId)
+          const remote = cancelZoom ? await deleteZoomMeeting(config, meeting.zoomId)
             : await updateZoomMeeting(config, meeting.zoomId, {
               title: meeting.title, duration: schedule.duration,
               ...(schedule.start !== schedule.oldStart && { date: schedule.date, time: schedule.time }),
             });
           if (remote.error) throw new CalendarInputError(remote.error);
         }
-      } else if (cancelling && meeting.joinUrl) {
+      } else if (cancelZoom && meeting.joinUrl) {
         throw new CalendarInputError("La reunión no tiene un identificador en Zoom.");
       }
       const content = [
         status !== meeting.status && `Estado: ${activityStatusLabels[meeting.status]} → ${activityStatusLabels[status]}.`,
         schedule.changed && `Horario anterior: ${schedule.oldStart.replace("T", " ")}–${schedule.oldEnd.replace("T", " ")}\nNuevo horario: ${schedule.start.replace("T", " ")}–${schedule.end.replace("T", " ")}`,
-        (cancelling || rebooking || schedule.changed) && (people.length ? `Aviso solicitado para ${people.map(({ label }) => label).join(", ")}.` : "Sin notificaciones."),
+        (cancelZoom || rebooking || schedule.changed) && (people.length ? `Aviso solicitado para ${people.map(({ label }) => label).join(", ")}.` : "Sin notificaciones."),
       ].filter(Boolean).join("\n");
       await tx.calendarZoomMeetingChange.create({ data: { meetingId: id, requestId, authorName, content } });
-      return { meeting: changed, noticeKind: cancelling ? "deleted" as const : schedule.changed || rebooking ? "updated" as const : undefined };
+      return { meeting: changed, noticeKind: cancelZoom ? "deleted" as const : schedule.changed || rebooking ? "updated" as const : undefined };
     }, { timeout: 30_000 });
 
     const { meeting, noticeKind } = result;

@@ -83,7 +83,12 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
     assert.equal(meetingNote.content, meetingNoteInput.content);
     assert.deepEqual(await listMeetingNotes(meetingId, adminViewer), [meetingNote]);
     await assert.rejects(listMeetingNotes(meetingId, otherViewer), { status: 404 });
-    await assert.rejects(createMeetingNote(meetingId, adminViewer, meetingNoteInput), { status: 404 });
+    await assert.rejects(createMeetingNote(meetingId, otherViewer, meetingNoteInput), { status: 404 });
+    const adminNote = await createMeetingNote(meetingId, adminViewer, activityNoteInput.parse({
+      content: "Seguimiento interno de la reunión.", requestId: randomUUID(),
+    }));
+    assert.equal(adminNote.authorName, "Ejecutiva QA");
+    assert.deepEqual(await listMeetingNotes(meetingId, viewer), [adminNote, meetingNote]);
     await assert.rejects(createMeetingNote(meetingId, viewer, { ...meetingNoteInput, content: "Otra nota." }), { status: 409 });
     await prisma.calendarZoomMeeting.update({ where: { id: meetingId }, data: {
       status: "cancelled", joinUrl: null, slotReservation: null, agendaVersion: randomUUID(),
@@ -96,7 +101,7 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
     } });
     const reactivated = await listWorkActivityEvents(from, to, viewer);
     const zoom = reactivated.find((event) => event.id === meetingId)!;
-    assert.deepEqual(await listMeetingNotes(meetingId, viewer), [meetingNote]);
+    assert.deepEqual(await listMeetingNotes(meetingId, viewer), [adminNote, meetingNote]);
     assert.deepEqual(activityConflicts(reactivated, zoom.start, zoom.end, zoom.assigneeIds, meetingId, "meeting")
       .map(({ event }) => event.kind), ["activity"]);
 

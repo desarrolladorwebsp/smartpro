@@ -1,4 +1,4 @@
-import { parseCalendarDate } from "../calendar-slots";
+import { calendarMinuteInChile, parseCalendarDate } from "../calendar-slots";
 
 export const activityEndpoint = "/api/actividades";
 export type ActivityCalendarView = "Día" | "Semana" | "Mes";
@@ -69,6 +69,11 @@ export function activityBlocksSchedule(event: ActivityEvent) {
 
 export function hasActivityStatus(event: ActivityEvent) {
   return event.kind === "activity" || Boolean(event.meeting);
+}
+
+export function meetingHasEnded(end: string, now = new Date()) {
+  const endAt = parseActivityTime(end);
+  return endAt !== null && endAt.getTime() <= calendarMinuteInChile(now);
 }
 
 export function canAdjustActivitySchedule(event: ActivityEvent) {

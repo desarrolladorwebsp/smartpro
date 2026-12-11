@@ -10,7 +10,7 @@ import type { CalendarClient, CalendarZoomMeeting } from "./calendar-types";
 import { parseCalendarDate } from "@/lib/calendar-slots";
 import {
   activityCategories, activityCategoryLabels, activityCategoryStyles, activityDisplayRange, activityIntervals, activityStatuses, activityStatusLabels,
-  activityStatusOf, canAdjustActivitySchedule, hasActivityStatus, visibleActivityConflicts, type ActivityCategory, type ActivityEvent, type ActivityScheduleConflict, type ActivityStatus, type ActivityTypeChoice,
+  activityStatusOf, canAdjustActivitySchedule, hasActivityStatus, meetingHasEnded, visibleActivityConflicts, type ActivityCategory, type ActivityEvent, type ActivityScheduleConflict, type ActivityStatus, type ActivityTypeChoice,
 } from "@/lib/work-activities/calendar";
 import { chileanPublicHoliday } from "@/lib/work-activities/chilean-holidays";
 
@@ -297,7 +297,7 @@ export function ActivityDetails({ event, type, client, meetingDetails, executive
     : isActivity ? "border-violet-200 bg-violet-50 text-violet-900" : "border-border bg-slate-50 text-slate-700";
   const iconTone = isZoom ? "bg-sky-100 text-sky-700"
     : isActivity ? "bg-violet-100 text-violet-700" : "bg-slate-200 text-slate-700";
-  const canAddNote = isActivity || Boolean(event.meeting?.canEdit);
+  const canUpdateDetails = isActivity || isZoom;
   const notesEndpoint = `${activityEndpoint}/${isZoom ? "reuniones/" : ""}${encodeURIComponent(event.id)}/notas`;
   const date = dateLabel.format(parseCalendarDate(event.start.slice(0, 10))!);
   const contact = client?.contacts.find(({ id }) => id === meetingDetails?.contactId);
@@ -323,7 +323,8 @@ export function ActivityDetails({ event, type, client, meetingDetails, executive
 
   async function changeActivityStatus(next: ActivityStatus) {
     if (!event.version || statusSave.saving || next === status) return;
-    if (event.meeting && (next === "cancelled" || (!event.meeting.joinUrl && (next === "pending" || next === "confirmed")))) {
+    if (event.meeting && !meetingHasEnded(event.end) &&
+      (next === "cancelled" || (!event.meeting.joinUrl && (next === "pending" || next === "confirmed")))) {
       onReviewMeetingStatus(next);
       return;
     }
@@ -400,7 +401,7 @@ export function ActivityDetails({ event, type, client, meetingDetails, executive
           </a>
           <CalendarInvitationActions meeting={invitation} />
         </div>}
-        {event.version && canAddNote && <div className="border-t border-border px-4 py-3 sm:px-5">
+        {event.version && canUpdateDetails && <div className="border-t border-border px-4 py-3 sm:px-5">
           <label className="block text-sm font-semibold">Estado
             <select className="dashboard-field mt-1" value={statusSave.saving ?? status} disabled={Boolean(statusSave.saving)}
               onChange={(e) => void changeActivityStatus(e.target.value as ActivityStatus)}>
@@ -414,7 +415,7 @@ export function ActivityDetails({ event, type, client, meetingDetails, executive
           compose={compose} inputRef={noteInput} onFinish={() => { setCompose(false); addNote.current?.focus(); }} />}
         {event.meeting && <AgendaMeetingHistory event={event} />}
       </div>
-      {canAddNote && <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border bg-white px-4 py-3 sm:px-5">
+      {canUpdateDetails && <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border bg-white px-4 py-3 sm:px-5">
         <button type="button" ref={addNote} aria-expanded={compose} aria-controls={notesId}
           onClick={() => { if (compose) noteInput.current?.focus(); else setCompose(true); }}
           className={actionClassName}>
