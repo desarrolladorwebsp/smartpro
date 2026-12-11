@@ -41,6 +41,10 @@ const hourColumnWidth = 62;
 const weekColumnMinimum = 154;
 const readableCardWidth = 118;
 const timelineLaneMinimum = 104;
+const timelineCardInset = 2;
+const stackVerticalStep = 3;
+const timelineCardSurface = "rounded-md ring-1 ring-inset";
+const stackedCardEdge = "shadow-[0_0_0_1px_#fff,0_2px_4px_#0f172a1a]";
 const hourLabel = (hour: number) => String(hour).padStart(2, "0") + ":00";
 const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-white px-3 text-sm font-semibold hover:border-primary/30 hover:bg-primary/5";
 
@@ -72,11 +76,11 @@ function groupTimeLabel(group: TimelineGroup) {
   return `${minuteLabel(group.start)}–${minuteLabel(Math.max(...group.blocks.map(({ end }) => end)))}`;
 }
 
-function stackCardPosition(block: TimelineCard, group: TimelineGroup, hourHeight: number) {
+function stackCardPosition(block: TimelineCard, group: TimelineGroup, hourHeight: number, stagger: number) {
   const minutesToPixels = hourHeight / 60;
   return {
-    top: (block.start - group.start) * minutesToPixels,
-    bottom: (group.end - block.visualEnd) * minutesToPixels,
+    top: (block.start - group.start) * minutesToPixels + timelineCardInset + stagger,
+    bottom: (group.end - block.visualEnd) * minutesToPixels + timelineCardInset,
   };
 }
 
@@ -227,16 +231,23 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                 const frontClientName = front.meeting ? zoomCardClientName(frontClient) : frontClient?.name;
                 const frontServicesId = `${groupPanelId}-${column.key}-${front.id}-services`;
                 const frontStatus = activityStatusOf(front);
-                const backCards = group.blocks.filter((block) => block !== frontBlock).slice(0, 2).reverse();
+                const backCards = group.blocks.filter((block) => block !== frontBlock).slice(0, 3).reverse();
                 const step = Math.min(7, Math.floor(height / (backCards.length + 4)));
                 const offset = backCards.length * step;
-                const frontPosition = stackCardPosition(frontBlock, group, hourHeight);
-                const backPositions = backCards.map((block) => stackCardPosition(block, group, hourHeight));
+                const layers = [...backCards, frontBlock];
+                const positions = layers.map((block, index) => {
+                  const sameStartBelow = layers.slice(0, index).filter(({ start }) => start === block.start).length;
+                  return stackCardPosition(block, group, hourHeight, sameStartBelow * stackVerticalStep);
+                });
+                const frontPosition = positions[backCards.length];
+                const backPositions = positions.slice(0, backCards.length);
                 const frontHeight = height - frontPosition.top - frontPosition.bottom;
                 const adjustable = canAdjustActivitySchedule(front);
                 const hasGrip = adjustable && front.end <= display.end;
                 const { Icon, style: frontColors } = activityCardAppearance(front, types.get(front.typeId ?? ""));
                 const gripHeight = hasGrip ? Math.min(12, frontHeight * 0.4) : 0;
+                // Keep room for the title, time and client in the shortest stacks.
+                const gripPadding = Math.min(gripHeight, Math.max(0, frontHeight - 48));
                 const stackCount = <span className="shrink-0 rounded bg-white/70 px-1 font-bold tabular-nums">+{group.blocks.length - 1}</span>;
                 return <div key={group.start} className="group absolute isolate min-w-0 focus-within:z-10"
                   style={{ ...laneStyle, top: (group.start / 60 - startHour) * hourHeight, height }}>
@@ -255,7 +266,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                     return <button key={stackEventKey(event)} type="button"
                       aria-label={`Traer al frente: ${description}`} title={adjustable ? `${description} · Arrastra para mover` : description}
                       aria-describedby={label.height >= 46 && client?.serviceInterests?.length ? servicesId : undefined}
-                      className={`absolute overflow-hidden rounded-md text-left text-xs leading-tight ring-1 ring-black/10 ring-inset hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary ${adjustable ? "cursor-grab select-none active:cursor-grabbing" : ""} ${previewing ? "opacity-40" : ""}`}
+                      className={`absolute overflow-hidden text-left text-xs leading-tight ${timelineCardSurface} ring-black/15 ${stackedCardEdge} hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary ${adjustable ? "cursor-grab select-none active:cursor-grabbing" : ""} ${previewing ? "opacity-40" : ""}`}
                       style={{ ...style, ...position, left, right: offset - left }}
                       onPointerDown={adjustable ? (e) => gesture.begin(e, event, column.key, "move") : undefined}
                       onClick={(e) => {
@@ -276,10 +287,10 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                   })}
                   <button type="button"
                     data-activity-stack-front=""
-                    className={`absolute right-0 flex flex-col justify-center overflow-hidden rounded-md px-1.5 text-left text-xs leading-tight ring-1 ring-inset hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary motion-safe:transition-opacity
-                      ${selection ? "ring-primary/65" : "ring-black/10"} ${adjustable ? "cursor-grab select-none active:cursor-grabbing" : ""}
+                    className={`absolute right-0 flex flex-col justify-center overflow-hidden px-1.5 text-left text-xs leading-tight ${timelineCardSurface} ${stackedCardEdge} hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary motion-safe:transition-opacity
+                      ${selection ? "ring-primary/65" : "ring-black/15"} ${adjustable ? "cursor-grab select-none active:cursor-grabbing" : ""}
                       ${adjustable && preview?.event.id === front.id ? "opacity-40" : ""}`}
-                    style={{ ...frontColors, ...frontPosition, left: offset, paddingBottom: gripHeight }}
+                    style={{ ...frontColors, ...frontPosition, left: offset, paddingBottom: gripPadding }}
                     aria-expanded={expanded} aria-controls={expanded ? groupPanelId : undefined}
                     title={[adjustable ? `Arrastra «${front.title}» para moverla` : `${caption} · ${time}`, frontClientName].filter(Boolean).join(" · ")}
                     aria-label={[caption, column.label, time, conflicts, `Al frente: ${front.title}`, frontClientName, hasActivityStatus(front) && activityStatusLabels[frontStatus]].filter(Boolean).join(" · ")}
@@ -297,12 +308,14 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                       <span className="flex-1 truncate">{front.title}</span>
                       {conflicts && <ActivityConflictIcon label={conflicts} />}
                       {hasActivityStatus(front) && <ActivityStatusIcon status={frontStatus} compact />}
+                    </span>
+                    <span className="flex w-full items-center justify-between gap-1 tabular-nums" aria-hidden="true">
+                      <span className="min-w-0 truncate">{eventTimeLabel(front)}</span>
                       <span className="flex shrink-0 items-center gap-1">
                         {stackCount}
                         <ChevronDown size={12} className={expanded ? "rotate-180" : ""} />
                       </span>
                     </span>
-                    <span className="w-full tabular-nums" aria-hidden="true">{eventTimeLabel(front)}</span>
                     {(front.meeting || frontClient) && <CalendarCardClient client={frontClient} servicesId={frontServicesId} compact />}
                   </button>
                   {hasGrip && resizeGrip(front, column, { left: offset, bottom: frontPosition.bottom, height: gripHeight, color: frontColors.color })}
@@ -312,7 +325,6 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
               const { Icon, label: typeLabel, style: colors } = activityCardAppearance(event, types.get(event.typeId ?? ""));
               const height = (visualEnd - start) * hourHeight / 60;
               const style = {
-                ...colors,
                 top: (start / 60 - startHour) * hourHeight,
                 height,
                 ...laneStyle,
@@ -328,9 +340,10 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
               const adjustable = canAdjustActivitySchedule(event);
               const hasGrip = adjustable && event.end <= display.end;
               const previewing = adjustable && preview?.event.id === event.id;
-              return <div key={event.kind + event.id} style={style} className={`group absolute min-w-0 rounded-md motion-safe:transition-opacity ${previewing ? "opacity-40" : ""}`}>
+              return <div key={event.kind + event.id} style={style} className={`group absolute min-w-0 motion-safe:transition-opacity ${previewing ? "opacity-40" : ""}`}>
                 <button type="button" title={adjustable ? `${label} · Arrastra para mover` : label} aria-label={label} aria-describedby={client?.serviceInterests?.length ? servicesId : undefined}
-                  className={`flex h-full w-full min-w-0 flex-col justify-center overflow-hidden rounded-md px-1.5 text-left text-xs leading-tight hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary ${adjustable ? "cursor-grab select-none active:cursor-grabbing" : ""} ${hasGrip ? "pb-2" : ""}`}
+                  style={{ ...colors, insetBlock: timelineCardInset }}
+                  className={`absolute inset-x-0 flex min-w-0 flex-col justify-center overflow-hidden ${timelineCardSurface} ring-black/15 px-1.5 text-left text-xs leading-tight hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary ${adjustable ? "cursor-grab select-none active:cursor-grabbing" : ""} ${hasGrip ? "pb-2" : ""}`}
                   onPointerDown={adjustable ? (e) => gesture.begin(e, event, column.key, "move") : undefined}
                   onClick={(e) => { if (!adjustable || !gesture.consumeClick(e)) onSelect(event); }}>
                   <span className="flex w-full min-w-0 items-center gap-1 font-bold">
@@ -343,12 +356,15 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                   {showClient && <CalendarCardClient client={client} servicesId={servicesId} compact />}
                   {view === "Semana" && assignees && (!showClient || height >= 92) && <span className="w-full truncate">{assignees}</span>}
                 </button>
-                {hasGrip && resizeGrip(event, column)}
+                {hasGrip && resizeGrip(event, column, { bottom: timelineCardInset, color: colors.color })}
               </div>;
             })}
             {previewBlock && <div aria-hidden="true"
               className="pointer-events-none absolute inset-x-0.5 z-10 overflow-hidden rounded-md border-2 border-primary/60 bg-violet-100 px-2 py-1 text-xs leading-tight text-violet-950 shadow-sm motion-safe:transition-[top,height] motion-safe:duration-150"
-              style={{ top: (previewBlock.start / 60 - startHour) * hourHeight, height: (activityTimelineCardEnd(previewBlock) - previewBlock.start) * hourHeight / 60 }}>
+              style={{
+                top: (previewBlock.start / 60 - startHour) * hourHeight + timelineCardInset,
+                height: (activityTimelineCardEnd(previewBlock) - previewBlock.start) * hourHeight / 60 - 2 * timelineCardInset,
+              }}>
               <p className="truncate font-bold">{previewBlock.event.title}</p>
               <p className="truncate tabular-nums">{eventTimeLabel(previewBlock.event)}</p>
             </div>}
