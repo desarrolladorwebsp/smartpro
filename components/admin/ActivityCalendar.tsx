@@ -43,7 +43,6 @@ const readableCardWidth = 118;
 const timelineLaneMinimum = 104;
 const hourLabel = (hour: number) => String(hour).padStart(2, "0") + ":00";
 const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-white px-3 text-sm font-semibold hover:border-primary/30 hover:bg-primary/5";
-const normalizeClientSearch = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CL").trim();
 
 function formatMinutes(minutes: number) {
   const hours = Math.floor(minutes / 60);
@@ -416,8 +415,6 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
   const [agencyFilter, setAgencyFilter] = useState<(string | null)[]>([]);
   const [clientFilter, setClientFilter] = useState(initialClient);
   const [onlyMyMeetings, setOnlyMyMeetings] = useState(initiallyOnlyMyMeetings);
-  const [clientSearch, setClientSearch] = useState("");
-  const clientSearchInput = useRef<HTMLInputElement>(null);
   const [types, setTypes] = useState(initialTypes);
   const [editing, setEditing] = useState<OpenEditor | null>(null);
   const [detail, setDetail] = useState<ActivityEvent | null>(null);
@@ -437,7 +434,6 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
   const clients = initialClients.map((client) => ({ ...client, contacts: [...client.contacts,
     ...(addedContacts[client.id] ?? []).filter(({ id }) => !client.contacts.some((contact) => contact.id === id))] }));
   const clientById = new Map(clients.map((client) => [client.id, client]));
-  const clientNames = new Map(clients.map(({ id, name }) => [id, name]));
   const agencyNames = new Map(agencies.map(({ id, name }) => [id, name]));
   const typeById = new Map(types.map((type) => [type.id, type]));
   const getConflictLabel: ActivityConflictLabel = (event, executive, display) => activityConflictLabel(event, names, executive, display);
@@ -448,8 +444,6 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
   const visible = matching.filter(isVisible);
   const activeFilters = filter.length + agencyFilter.length + Number(Boolean(clientFilter)) + Number(showFullDay) + Number(onlyMyMeetings) +
     Number(eventFilter !== "all");
-  const clientSearchTerm = normalizeClientSearch(clientSearch);
-  const matchingClients = clientSearchTerm ? clients.filter(({ name }) => normalizeClientSearch(name).includes(clientSearchTerm)) : [];
   const mobileTimeline = view === "Día" && showMobileTimeline;
   const startHour = showFullDay ? 0 : agendaStartHour;
   const endHour = showFullDay ? 24 : agendaEndHour;
@@ -533,10 +527,13 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
     setAgencyFilter((current) => checked ? [...current, id] : current.filter((item) => item !== id));
   }
 
-  function chooseClient(id: string) {
-    setClientFilter(id);
-    setClientSearch("");
-    clientSearchInput.current?.focus();
+  function clearFilters() {
+    setEventFilter("all");
+    setFilter([]);
+    setAgencyFilter([]);
+    setClientFilter("");
+    setOnlyMyMeetings(false);
+    setShowFullDay(false);
   }
 
   function closeTrash() {
@@ -685,29 +682,6 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
                       </button>)}
                     </div>
                   </fieldset>
-                  <fieldset className="mb-3 space-y-2 border-b border-border pb-3">
-                    <legend className="text-sm font-semibold">Cliente</legend>
-                    {clientFilter && <div className="flex items-center justify-between gap-2 rounded-lg bg-primary/10 px-2 text-sm font-semibold text-primary">
-                      <span className="min-w-0 break-words">{clientNames.get(clientFilter)}</span>
-                      <button type="button" aria-label="Quitar filtro de cliente" title="Quitar filtro de cliente"
-                        onClick={() => chooseClient("")} className="inline-grid size-8 shrink-0 place-items-center rounded-lg hover:bg-primary/15">
-                        <X size={16} aria-hidden="true" />
-                      </button>
-                    </div>}
-                    <input ref={clientSearchInput} type="search" aria-label="Buscar cliente" placeholder="Buscar cliente"
-                      value={clientSearch} onChange={(event) => setClientSearch(event.target.value)}
-                      className="min-h-9 w-full rounded-lg border border-border px-2 text-sm" />
-                    {clientSearchTerm && (matchingClients.length > 0
-                      ? <ul className="max-h-32 overflow-y-auto rounded-lg border border-border">
-                        {matchingClients.map(({ id, name }) => <li key={id}>
-                          <button type="button" onClick={() => chooseClient(id)} aria-pressed={id === clientFilter}
-                            className="min-h-9 w-full break-words px-2 py-1 text-left text-sm hover:bg-primary/5 aria-pressed:font-semibold aria-pressed:text-primary">
-                            {name}
-                          </button>
-                        </li>)}
-                      </ul>
-                      : <p role="status" className="text-xs text-muted">No se encontraron clientes.</p>)}
-                  </fieldset>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold">Ejecutivos</p>
                     {filter.length > 0 && <button className="text-xs font-semibold text-primary" type="button" onClick={() => setFilter([])}>Mostrar todos</button>}
@@ -735,11 +709,14 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
                     </div>
                   </fieldset>
                   <label className="mt-2 flex min-h-10 items-center gap-2 px-3 text-sm font-semibold">
-                    <input type="checkbox" className="accent-primary" checked={onlyMyMeetings} onChange={(e) => setOnlyMyMeetings(e.target.checked)} /> Solo mis reuniones
-                  </label>
-                  <label className="mt-2 flex min-h-10 items-center gap-2 px-3 text-sm font-semibold">
                     <input type="checkbox" className="accent-primary" checked={showFullDay} onChange={(e) => setShowFullDay(e.target.checked)} /> Mostrar 24 horas
                   </label>
+                  <div className="mt-2 border-t border-border pt-2">
+                    <button type="button" onClick={clearFilters} disabled={activeFilters === 0}
+                      className={button + " w-full text-primary disabled:opacity-50"}>
+                      Limpiar filtros
+                    </button>
+                  </div>
                 </div>
               </details>
               <ActivityLegendHelp />
