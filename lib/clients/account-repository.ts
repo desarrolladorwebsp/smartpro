@@ -133,7 +133,7 @@ export function accountApiError(error: unknown) {
   return { error: error instanceof Error ? error.message : "No se pudo guardar el cambio.", status: 400 };
 }
 
-export async function linkImportedContact(tx: Prisma.TransactionClient, client: Client, origin?: ClientAcquisitionOrigin) {
+export async function linkImportedContact(tx: Prisma.TransactionClient, client: Client, origin?: ClientAcquisitionOrigin, responsibleId?: string | null) {
   const { contactFirstName, contactLastName, phone, email } = client;
   let accountId = client.businessId;
   if (!accountId) {
@@ -152,6 +152,7 @@ export async function linkImportedContact(tx: Prisma.TransactionClient, client: 
         crmStage: client.crmStage,
         status: client.status,
         origin,
+        responsibleId,
         createdAt: client.createdAt,
       },
     });

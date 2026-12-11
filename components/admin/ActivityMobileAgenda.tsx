@@ -3,7 +3,7 @@ import { AlertTriangle } from "lucide-react";
 import { ActivityHoliday, ActivityStatusIcon, activityCardAppearance, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
 import { eventTimeLabel } from "@/components/admin/ActivityEditor";
 import { parseCalendarDate } from "@/lib/calendar-slots";
-import { activityDisplayRange, activityIntervals, activityStatusLabels, activityStatusOf, type ActivityEvent, type ActivityTypeChoice } from "@/lib/work-activities/calendar";
+import { activityDisplayRange, activityIntervals, activityStatusLabels, activityStatusOf, hasActivityStatus, type ActivityEvent, type ActivityTypeChoice } from "@/lib/work-activities/calendar";
 import { chileanPublicHoliday } from "@/lib/work-activities/chilean-holidays";
 
 const dateLabel = new Intl.DateTimeFormat("es-CL", {
@@ -24,7 +24,7 @@ export function ActivityAgendaEntry({ event, type, assignees, client, conflictLa
   const { Icon, label, style } = activityCardAppearance(event, type);
   const time = eventTimeLabel(event);
   const status = activityStatusOf(event);
-  const statusLabel = event.kind === "activity" ? activityStatusLabels[status] : "";
+  const statusLabel = hasActivityStatus(event) ? activityStatusLabels[status] : "";
   const people = assignees.join(", ") || "Sin ejecutivo asignado";
 
   return <button
@@ -44,7 +44,7 @@ export function ActivityAgendaEntry({ event, type, assignees, client, conflictLa
         {conflictLabel}
       </span>}
     </span>
-    {event.kind === "activity" && <ActivityStatusIcon status={status} />}
+    {hasActivityStatus(event) && <ActivityStatusIcon status={status} />}
   </button>;
 }
 

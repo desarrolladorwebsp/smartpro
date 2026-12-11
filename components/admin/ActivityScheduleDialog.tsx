@@ -3,13 +3,15 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle, CalendarClock } from "lucide-react";
 
-import { activityBlocksSchedule, activityEndpoint, parseActivityTime, type ActivityChoice, type ActivityEvent } from "@/lib/work-activities/calendar";
+import { activityBlocksSchedule, activityEndpoint, parseActivityTime, type ActivityChoice, type ActivityEvent, type ActivityStatus } from "@/lib/work-activities/calendar";
+import { AgendaMeetingRecipients } from "./AgendaMeetingActions";
 
 export type ActivityScheduleChange = {
   event: ActivityEvent;
   start: string;
   end: string;
   mode: "move" | "resize" | "edit";
+  meetingStatus?: ActivityStatus;
 };
 
 type Overlap = { event: ActivityEvent; assigneeIds: string[] };
@@ -53,7 +55,7 @@ export function ActivityScheduleDialog({ change, saving, error, editEndOnly = fa
   executives: readonly ActivityChoice[];
   assigneeIds?: readonly string[];
   onCancel: () => void;
-  onConfirm: (start: string, end: string) => void;
+  onConfirm: (start: string, end: string, recipients: string[]) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
@@ -61,21 +63,27 @@ export function ActivityScheduleDialog({ change, saving, error, editEndOnly = fa
   const titleId = useId();
   const descriptionId = useId();
   const timeErrorId = useId();
-  const editable = change.mode === "edit";
+  const cancelling = change.meetingStatus === "cancelled";
+  const reactivating = Boolean(change.meetingStatus && !cancelling);
+  const editable = change.mode === "edit" && !cancelling;
   const durationOnly = change.mode === "resize" || (editable && editEndOnly);
   const [start, setStart] = useState(change.start);
   const [end, setEnd] = useState(change.end);
   const [reviewing, setReviewing] = useState(!editable);
+  const [selection, setSelection] = useState<{ mode: "none" | "select"; ids: string[] } | null>(null);
+  const askingRecipients = change.event.kind === "meeting" && reviewing;
+  const recipientsReady = !askingRecipients || selection?.mode === "none" || Boolean(selection?.ids.length);
   const validTime = Boolean(parseActivityTime(start) && parseActivityTime(end) && end > start);
-  const changed = start !== change.event.start || end !== change.event.end;
+  const changed = Boolean(change.meetingStatus) || start !== change.event.start || end !== change.event.end;
   const [conflictResult, setConflictResult] = useState<{ query: string; overlaps: Overlap[]; failed?: boolean } | null>(null);
-  const params = new URLSearchParams({ start, end, editing: change.event.id });
+  const params = new URLSearchParams({ start, end, editing: change.event.id, editingKind: change.event.kind });
   assigneeIds.forEach((id) => params.append("assignee", id));
-  const conflictQuery = reviewing && validTime && changed && assigneeIds.length && activityBlocksSchedule(change.event) ? params.toString() : "";
+  const conflictQuery = reviewing && validTime && changed && assigneeIds.length && !cancelling &&
+    (reactivating || activityBlocksSchedule(change.event)) ? params.toString() : "";
   const conflictCheck = conflictResult?.query === conflictQuery ? conflictResult : null;
   const checkingConflicts = Boolean(conflictQuery && !conflictCheck);
   const names = new Map(executives.map(({ id, name }) => [id, name]));
-  const title = reviewing
+  const title = cancelling ? "Cancelar reunión de Zoom" : reactivating ? "Reactivar reunión de Zoom" : reviewing
     ? durationOnly ? "Confirmar cambio de duración" : "Confirmar cambio de horario"
     : durationOnly ? "Ajustar duración" : "Cambiar horario";
 
@@ -115,8 +123,8 @@ export function ActivityScheduleDialog({ change, saving, error, editEndOnly = fa
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || checkingConflicts || !validTime || !changed) return;
-    if (reviewing) onConfirm(start, end);
+    if (saving || !validTime || !changed || !recipientsReady) return;
+    if (reviewing) onConfirm(start, end, selection?.ids ?? []);
     else setReviewing(true);
   }
 
@@ -144,15 +152,15 @@ export function ActivityScheduleDialog({ change, saving, error, editEndOnly = fa
       </header>
       <div className="space-y-3 overflow-y-auto px-4 py-4 sm:px-5">
         {reviewing ? <>
-          <dl className="grid gap-2 text-sm sm:grid-cols-2">
+          <dl className={cancelling ? "text-sm" : "grid gap-2 text-sm sm:grid-cols-2"}>
             <div className="rounded-xl border border-border p-3">
               <dt className="mb-1 font-semibold text-muted">Horario actual</dt>
               <dd><ScheduleInterval start={change.event.start} end={change.event.end} /></dd>
             </div>
-            <div className="rounded-xl border border-primary/20 bg-primary/5 p-3">
+            {!cancelling && <div className="rounded-xl border border-primary/20 bg-primary/5 p-3">
               <dt className="mb-1 font-semibold text-primary">Nuevo horario</dt>
               <dd><ScheduleInterval start={start} end={end} /></dd>
-            </div>
+            </div>}
           </dl>
           {checkingConflicts && <p role="status" className="text-xs text-muted">Revisando cruces del nuevo horario…</p>}
           {conflictCheck?.failed && <p role="status" className="text-sm text-amber-900">No se pudo revisar si el nuevo horario tiene cruces.</p>}
@@ -164,8 +172,13 @@ export function ActivityScheduleDialog({ change, saving, error, editEndOnly = fa
                 <ScheduleInterval start={start > event.start ? start : event.start} end={end < event.end ? end : event.end} />
               </li>)}
             </ul>
+            <p className="mt-2">Puedes confirmar el cambio de todas formas.</p>
           </div>}
-          <p className="text-sm text-muted">Al confirmar, el cambio quedará registrado en las notas de la actividad con tu nombre.</p>
+          <p className="text-sm text-muted">{cancelling ? "La reunión se cancelará en Zoom y liberará el horario de los ejecutivos."
+            : reactivating ? "Zoom generará un nuevo enlace. El cambio quedará registrado en el historial."
+              : askingRecipients ? "El nuevo horario se actualizará en Zoom y quedará registrado en el historial."
+                : "Al confirmar, el cambio quedará registrado en las notas de la actividad con tu nombre."}</p>
+          {askingRecipients && <AgendaMeetingRecipients meeting={change.event} value={selection} onChange={setSelection} disabled={saving} />}
           {error && <p role="alert" className="rounded-lg bg-rose-50 p-2 text-sm text-rose-800">{error}</p>}
         </> : <>
           {durationOnly ? <dl className="text-sm">
@@ -192,11 +205,11 @@ export function ActivityScheduleDialog({ change, saving, error, editEndOnly = fa
         </button>}
         <button ref={cancel} type="button" disabled={saving} onClick={onCancel}
           className="min-h-10 rounded-xl border border-border px-3 text-sm font-semibold hover:bg-slate-50 disabled:opacity-50">
-          Cancelar
+          {cancelling ? "Volver" : "Cancelar"}
         </button>
-        <button type="submit" disabled={saving || checkingConflicts || !validTime || !changed}
+        <button type="submit" disabled={saving || !validTime || !changed || !recipientsReady}
           className="min-h-10 rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-50">
-          {saving ? "Guardando…" : reviewing ? "Confirmar cambio" : "Revisar cambio"}
+          {saving ? "Guardando…" : cancelling ? "Confirmar cancelación" : reviewing ? "Confirmar cambio" : "Revisar cambio"}
         </button>
       </footer>
     </form>

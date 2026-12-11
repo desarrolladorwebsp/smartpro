@@ -8,7 +8,7 @@ import { createCalendarReminder, bookCalendarZoomMeeting, updateCalendarReminder
 import { formatCalendarTime } from "@/lib/calendar-slots";
 import { parseCommercialClientId } from "@/lib/clients/commercial-clients";
 import { AccountContactForm } from "./ClientAccountForms";
-import { CalendarScheduleFields } from "./CalendarScheduleFields";
+import { CalendarScheduleFields, CalendarZoomConflict } from "./CalendarScheduleFields";
 import { activityNoticeMessage, CalendarNotificationFields } from "./CalendarNotificationFields";
 import { DashboardFormActions, DashboardFormFooter, DashboardFormModal } from "./dashboard-form";
 
@@ -16,14 +16,16 @@ function normalizeSearch(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CL");
 }
 
-export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, participants, initialClientKey, onClose, onSaved, onMeetingSaved, onContactAdded, editing, today = date }: {
+export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, participants, agencies, initialClientKey, onClose, onSaved, onMeetingSaved, onContactAdded, editing, initialMode, today = date }: {
   date: string;
   startTime?: string;
   editing?: CalendarActivity;
+  initialMode?: "zoom";
   today?: string;
   zoomConfigured: boolean;
   clients: CalendarClient[];
   participants: CalendarParticipant[];
+  agencies: { id: string; name: string; active?: boolean }[];
   initialClientKey: string;
   onClose: () => void;
   onSaved: (reminder: CalendarReminder, message?: string) => void;
@@ -31,12 +33,19 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
   onContactAdded: (clientKey: string, contact: CalendarClient["contacts"][number]) => void;
 }) {
   const [mode, setMode] = useState<"choose" | "zoom" | "reminder">(() =>
-    editing ? ("joinUrl" in editing ? "zoom" : "reminder") : "choose");
+    editing ? ("joinUrl" in editing ? "zoom" : "reminder") : initialMode ?? "choose");
   const editingMeeting = editing && "joinUrl" in editing ? editing : null;
+  const meetingAgencies = editingMeeting?.agencyIds ?? [];
+  const availableAgencies = agencies.filter(({ id, active }) => active !== false || meetingAgencies.includes(id));
   const editingReminder = editing && "note" in editing ? editing : null;
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const saving = useRef(false);
+  const bookingRequest = useRef<{ key: string; id: string } | null>(null);
+  const [zoomSchedule, setZoomSchedule] = useState(() => ({
+    date, time: startTime ?? editingMeeting?.time ?? "", duration: editingMeeting?.duration ?? 15,
+    participantIds: editingMeeting?.notificationTargets?.participantIds ?? [],
+  }));
   const [clientKey, setClientKey] = useState(editing ? (editing.clientKey ?? "") : initialClientKey);
   const [clientQuery, setClientQuery] = useState("");
   const searchInput = useRef<HTMLInputElement>(null);
@@ -202,6 +211,9 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
         if ("error" in result) setError(result.error ?? "No se pudo editar el recordatorio.");
         else onSaved(result.reminder, activityNoticeMessage(result.notices));
       } else if (mode === "zoom") {
+        const key = JSON.stringify([...form.entries()]);
+        if (bookingRequest.current?.key !== key) bookingRequest.current = { key, id: crypto.randomUUID() };
+        form.set("bookingRequestId", bookingRequest.current.id);
         const result = await bookCalendarZoomMeeting(form);
         if (result.meeting) {
           setMeeting(result.meeting);
@@ -295,7 +307,14 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
           {copyStatus && <p role="status" className="text-sm text-muted">{copyStatus}</p>}
         </div>
       ) : (
-        <form onSubmit={save} className="flex min-h-0 flex-col">
+        <form onSubmit={save} onChange={(event) => {
+          if (!["date", "time", "duration", "participantIds"].includes(event.target.name)) return;
+          const form = new FormData(event.currentTarget);
+          setZoomSchedule({
+            date: String(form.get("date") ?? ""), time: String(form.get("time") ?? ""),
+            duration: Number(form.get("duration")), participantIds: form.getAll("participantIds").map(String),
+          });
+        }} className="flex min-h-0 flex-col">
           <div className="space-y-4 overflow-y-auto p-4">
             {startTime ? <>
               <input type="hidden" name="date" value={date} />
@@ -318,13 +337,26 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
             <label className="block text-sm font-medium">
               Duración
               <select aria-label="Duración" name="duration" defaultValue={editingMeeting?.duration ?? 15} className="dashboard-field mt-1.5">
+                {editingMeeting && ![15, 30, 40].includes(editingMeeting.duration) &&
+                  <option value={editingMeeting.duration}>{editingMeeting.duration} minutos</option>}
                 <option value="15">15 minutos</option>
                 <option value="30">30 minutos</option>
                 <option value="40">40 minutos</option>
               </select>
             </label>
             {associationFields}
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">Agencias <span className="font-normal text-muted">(opcional)</span></legend>
+              <input type="hidden" name="agencySelection" value="1" />
+              {availableAgencies.length ? <div className="flex flex-wrap gap-x-4 gap-y-2">
+                {availableAgencies.map(({ id, name, active }) => <label key={id} className="inline-flex min-h-8 items-center gap-2 text-sm">
+                  <input type="checkbox" name="agencyIds" value={id} defaultChecked={meetingAgencies.includes(id)} className="accent-primary" />
+                  {name}{active === false && <span className="text-xs text-muted">(inactiva)</span>}
+                </label>)}
+              </div> : <p className="text-sm text-muted">Sin agencias disponibles.</p>}
+            </fieldset>
             {notificationFields}
+            <CalendarZoomConflict {...zoomSchedule} participants={participants} meetingId={editingMeeting?.id} />
             {!zoomConfigured && <p className="text-sm text-muted">Conecta la cuenta de Zoom para agendar.</p>}
           </div>
           <DashboardFormFooter error={error}>

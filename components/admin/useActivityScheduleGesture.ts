@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 
-import { type ActivityEvent } from "@/lib/work-activities/calendar";
+import { canAdjustActivitySchedule, type ActivityEvent } from "@/lib/work-activities/calendar";
 import { activityScheduleRange, type ActivityScheduleAction, type ActivityScheduleProposal } from "@/lib/work-activities/schedule-gesture";
 
 export type { ActivityScheduleProposal } from "@/lib/work-activities/schedule-gesture";
@@ -39,7 +39,7 @@ export function useActivityScheduleGesture({
 
   function begin(pointer: ReactPointerEvent<HTMLElement>, event: ActivityEvent, columnKey: string, action: ActivityScheduleAction) {
     if (!pointer.isPrimary || pointer.button !== 0 || pointer.pointerType === "touch" ||
-      event.kind !== "activity" || !event.version || pending.current) return;
+      !canAdjustActivitySchedule(event) || pending.current) return;
 
     const calendar = scroller.current;
     if (!calendar) return;

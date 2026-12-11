@@ -6,6 +6,28 @@ import { fetchContactProfile, resolveContact, type ContactAction } from "./conta
 
 type ImportContact = NonNullable<ReturnType<typeof resolveContact>>;
 
+const defaultAssignment = {
+  key: "default",
+  emails: ["cgallo@smartpro.cl", "iuribe@smartpro.cl"],
+};
+
+async function nextExecutive(tx: Prisma.TransactionClient, lastExecutiveId: string | null) {
+  const executives = await tx.user.findMany({
+    where: {
+      email: { in: defaultAssignment.emails },
+      role: { in: ["ADMIN", "EXECUTIVE"] },
+      status: "ACTIVE",
+      deletedAt: null,
+    },
+    select: { id: true, email: true },
+  });
+  const byEmail = new Map(executives.map(({ email, id }) => [email.toLowerCase(), id]));
+  const eligible = defaultAssignment.emails.flatMap((email) => byEmail.get(email) ?? []);
+  if (!eligible.length) return null;
+  const last = eligible.findIndex((id) => id === lastExecutiveId);
+  return eligible[(last + 1) % eligible.length];
+}
+
 export async function registerSendpulseContact(action: ContactAction): Promise<200 | 409 | 422 | 503> {
   try {
     if (!prisma) return 503;
@@ -54,6 +76,11 @@ export async function importSendpulseContact(contact: ImportContact) {
   for (let attempt = 0; ; attempt++) {
     try {
       return await db.$transaction(async (tx) => {
+        // Lock the shared turn before checking for matching clients so simultaneous imports use the same order.
+        await tx.$executeRaw`
+          INSERT INTO SendpulseAssignmentCursor (\`key\`) VALUES (${defaultAssignment.key})
+          ON DUPLICATE KEY UPDATE \`key\` = \`key\`
+        `;
         const linked = await tx.sendpulseContact.findUnique({ where: { externalId: contact.externalId } });
         if (linked) return "existing";
 
@@ -69,6 +96,8 @@ export async function importSendpulseContact(contact: ImportContact) {
         let clientId = matches[0]?.id;
         const created = !clientId;
         if (!clientId) {
+          const cursor = await tx.sendpulseAssignmentCursor.findUniqueOrThrow({ where: { key: defaultAssignment.key } });
+          const executiveId = await nextExecutive(tx, cursor.lastExecutiveId);
           const legacy = await tx.client.create({
             data: {
               companyName: "",
@@ -78,9 +107,13 @@ export async function importSendpulseContact(contact: ImportContact) {
               phone: contact.phone,
               status: "ACTIVO",
               crmStage: "SENDPULSE",
+              assignedExecutiveId: executiveId,
             },
           });
-          await linkImportedContact(tx, legacy, "SENDPULSE");
+          await linkImportedContact(tx, legacy, "SENDPULSE", executiveId);
+          if (executiveId) await tx.sendpulseAssignmentCursor.update({
+            where: { key: defaultAssignment.key }, data: { lastExecutiveId: executiveId },
+          });
           clientId = legacy.id;
         }
         await tx.sendpulseContact.create({ data: { externalId: contact.externalId, clientId } });

@@ -54,7 +54,7 @@ function ClientFilterGroup<T extends string>({ label, options, selected, onToggl
   </details>;
 }
 
-export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndicators, contactedWithUnsentQuotes, assignable, preferenceKey, userId, initialPreferences, hasPaused, calendarDate, zoomConfigured }: {
+export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndicators, contactedWithUnsentQuotes, assignable, preferenceKey, userId, initialPreferences, hasPaused, calendarDate, zoomConfigured, agencies }: {
   initialClients: ClientRecord[];
   initialBusinesses: BusinessProfile[];
   quoteIndicators: Record<string, CrmQuoteIndicator>;
@@ -66,6 +66,7 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
   hasPaused: boolean;
   calendarDate: string;
   zoomConfigured: boolean;
+  agencies: { id: string; name: string; active?: boolean }[];
 }) {
   const router = useRouter();
   const quoteResult = useSearchParams().get("cotizacion");
@@ -347,7 +348,7 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
       {openClient && <ClientQuickView key={openClient.id} client={openClient} onClose={() => setOpenClientId(null)}
         onSchedule={() => openScheduler(openClient.id)} />}
       {scheduleClientId && <CalendarSlotDialog key={scheduleClientId} date={calendarDate} initialClientKey={scheduleClientId}
-        zoomConfigured={zoomConfigured}
+        zoomConfigured={zoomConfigured} agencies={agencies}
         participants={assignable.map((person) => ({ id: person.id, name: getAssignedExecutiveName(person) }))}
         clients={allAccounts.map(({ id, name, contacts }) => ({
           id, name, contacts: contacts.map((contact) => ({ id: contact.id, name: personName(contact) || "Contacto sin nombre", email: contact.email })),

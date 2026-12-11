@@ -54,6 +54,7 @@ export type ActivityEvent = {
   status?: ActivityStatus;
   typeId?: string | null;
   clientKey?: string | null;
+  meeting?: { joinUrl: string | null; reason: string | null; canEdit: boolean };
   version?: string;
   conflicts?: ActivityScheduleConflict[];
 };
@@ -63,7 +64,15 @@ export function activityStatusOf(event?: { status?: ActivityStatus | null; pendi
 }
 
 export function activityBlocksSchedule(event: ActivityEvent) {
-  return event.kind !== "activity" || activityStatusOf(event) !== "cancelled";
+  return activityStatusOf(event) !== "cancelled";
+}
+
+export function hasActivityStatus(event: ActivityEvent) {
+  return event.kind === "activity" || Boolean(event.meeting);
+}
+
+export function canAdjustActivitySchedule(event: ActivityEvent) {
+  return Boolean(event.version) && (event.kind === "activity" || Boolean(event.meeting?.canEdit && event.meeting.joinUrl && activityBlocksSchedule(event)));
 }
 
 export const activityNoteMaxLength = 2_000;
@@ -131,10 +140,11 @@ export function moveActivityCalendar(date: string, view: ActivityCalendarView, d
 
 export function activityConflicts(
   events: ActivityEvent[], start: string, end: string, assigneeIds: string[], editingId?: string,
+  editingKind: ActivityEvent["kind"] = "activity",
 ) {
   if (end <= start) return [];
   return events.flatMap((event) => {
-    if (!activityBlocksSchedule(event) || (event.kind === "activity" && event.id === editingId) || event.end <= start || event.start >= end) return [];
+    if (!activityBlocksSchedule(event) || (event.kind === editingKind && event.id === editingId) || event.end <= start || event.start >= end) return [];
     const shared = assigneeIds.filter((id) => event.assigneeIds.includes(id));
     return shared.length ? [{ event, assigneeIds: shared }] : [];
   });

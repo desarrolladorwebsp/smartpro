@@ -17,7 +17,7 @@ import type { CalendarActivity, CalendarClient, CalendarParticipant, CalendarRem
 
 const views = ["Día", "Semana", "Mes"] as const;
 type CalendarView = (typeof views)[number];
-type CalendarEditor = { kind: "create"; time?: string } | { kind: "edit"; activity: CalendarActivity };
+type CalendarEditor = { kind: "create"; time?: string; mode?: "zoom" } | { kind: "edit"; activity: CalendarActivity };
 const meetingScopes = [{ value: "mine", label: "Mis reuniones" }, { value: "all", label: "Todas las reuniones" }] as const;
 type MeetingScope = (typeof meetingScopes)[number]["value"];
 
@@ -280,9 +280,13 @@ function monday(date: Date) {
   return addDays(date, -((date.getUTCDay() + 6) % 7));
 }
 
-export function DashboardCalendar({ initialClientKey, initialToday, initialReminders, initialMeetings, zoomConfigured, clients: initialClients, participants, meetingScope, collectionDues }: {
+export function DashboardCalendar({ initialClientKey, initialToday, initialDate, initialMeetingId, openNewMeeting,
+  initialReminders, initialMeetings, zoomConfigured, clients: initialClients, participants, meetingScope, collectionDues, agencies }: {
   initialClientKey: string;
   initialToday: string;
+  initialDate?: string;
+  initialMeetingId?: string;
+  openNewMeeting?: boolean;
   initialReminders: CalendarReminder[];
   initialMeetings: CalendarZoomMeeting[];
   zoomConfigured: boolean;
@@ -290,6 +294,7 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialRemin
   participants: CalendarParticipant[];
   meetingScope?: MeetingScope;
   collectionDues: CalendarCollectionDue[];
+  agencies: { id: string; name: string; active?: boolean }[];
 }) {
   const [addedContacts, setAddedContacts] = useState<Record<string, CalendarClient["contacts"]>>({});
   const clients = useMemo(() => initialClients.map((client) => {
@@ -302,7 +307,11 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialRemin
   );
   const [deletedMeetingIds, setDeletedMeetingIds] = useState<Set<string>>(() => new Set());
   const [activityToDelete, setActivityToDelete] = useState<CalendarActivity | null>(null);
-  const [editor, setEditor] = useState<CalendarEditor | null>(null);
+  const [editor, setEditor] = useState<CalendarEditor | null>(() => {
+    const meeting = initialMeetings.find(({ id, readOnly }) => id === initialMeetingId && !readOnly);
+    if (meeting) return { kind: "edit", activity: meeting };
+    return openNewMeeting ? { kind: "create", mode: "zoom" } : null;
+  });
   const activityToEdit = editor?.kind === "edit" ? editor.activity : null;
   const timeToCreate = editor?.kind === "create" ? editor.time : undefined;
   const [feedback, setFeedback] = useState("");
@@ -323,8 +332,8 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialRemin
     };
   }, [hasPendingInvitations, router, showCollections]);
   const [reminders, setReminders] = useState(initialReminders);
-  const [view, setView] = useState<CalendarView>(initialClientKey ? "Día" : "Semana");
-  const [selected, setSelected] = useState(() => new Date(`${initialToday}T00:00:00Z`));
+  const [view, setView] = useState<CalendarView>(initialClientKey || initialDate ? "Día" : "Semana");
+  const [selected, setSelected] = useState(() => new Date(`${initialDate ?? initialToday}T00:00:00Z`));
   const selectedDate = selected.toISOString().slice(0, 10);
   const remindersByDate = groupByDate(reminders, ({ date }) => date);
   const meetingsByDate = groupByDate(meetings, ({ date }) => date);
@@ -526,9 +535,10 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialRemin
       {activityToDelete && <DeleteActivityDialog activity={activityToDelete} participants={participants}
         clientEmail={activityToDelete.notificationTargets?.clientEmail || deleteContact?.email || ""}
         onClose={() => setActivityToDelete(null)} onDeleted={removeDeletedActivity} />}
-      {editor && <CalendarSlotDialog key={activityToEdit?.id ?? timeToCreate ?? selectedDate} date={activityToEdit?.date ?? selectedDate}
+      {editor && <CalendarSlotDialog key={activityToEdit?.id ?? timeToCreate ?? "new-calendar-event"} date={activityToEdit?.date ?? selectedDate}
         startTime={timeToCreate} today={initialToday} editing={activityToEdit ?? undefined}
-        zoomConfigured={zoomConfigured} clients={clients} participants={participants} initialClientKey={initialClientKey}
+        initialMode={editor.kind === "create" ? editor.mode : undefined}
+        zoomConfigured={zoomConfigured} clients={clients} participants={participants} initialClientKey={initialClientKey} agencies={agencies}
         onClose={closeEditor}
         onContactAdded={(clientKey, contact) => setAddedContacts((current) => ({
           ...current, [clientKey]: [...(current[clientKey] ?? []), contact],

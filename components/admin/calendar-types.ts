@@ -24,6 +24,7 @@ export type CalendarZoomMeeting = CalendarLink & CalendarRecipients & {
   reason?: string | null;
   duration: number;
   joinUrl: string;
+  agencyIds?: string[];
   readOnly?: boolean;
   clientInvitationStatus?: CalendarInvitationDelivery | null;
   clientInvitationFailure?: string | null;

@@ -385,6 +385,11 @@ model SendpulseContact {
   @@index([clientId])
 }
 
+model SendpulseAssignmentCursor {
+  key String @id @db.VarChar(64)
+  lastExecutiveId String?
+}
+
 model ClientNote {
   id             String   @id @default(cuid())
   clientId       String?
@@ -659,6 +664,7 @@ model Agency {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
   workActivities     WorkActivityAgency[]
+  calendarMeetings   CalendarZoomMeetingAgency[]
 }
 
 model Quote {
@@ -1071,9 +1077,37 @@ model CalendarZoomMeeting {
   clientInvitationResendId String? @unique
   clientInvitationEventAt DateTime?
   clientInvitationFailure String? @db.VarChar(255)
+  status WorkActivityStatus @default(confirmed)
+  slotReservation Boolean? @default(true)
+  agendaVersion String? @db.VarChar(36)
+  agendaChanges CalendarZoomMeetingChange[]
+  agencies CalendarZoomMeetingAgency[]
 
-  @@unique([host, date, time])
+  @@index([host, date], map: "calendar_zoom_host_date_idx")
   @@index([ownerEmail, date])
+}
+
+model CalendarZoomMeetingAgency {
+  meetingId String
+  agencyId String @db.VarChar(64)
+  meeting CalendarZoomMeeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  agency Agency @relation(fields: [agencyId], references: [id], onDelete: Restrict)
+
+  @@id([meetingId, agencyId])
+  @@index([agencyId])
+}
+
+model CalendarZoomMeetingChange {
+  id String @id @default(cuid())
+  meetingId String
+  meeting CalendarZoomMeeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  requestId String @db.VarChar(36)
+  authorName String
+  content String @db.Text
+  createdAt DateTime @default(now())
+
+  @@unique([meetingId, requestId], map: "calendar_zoom_change_request")
+  @@index([meetingId, createdAt], map: "calendar_zoom_change_history")
 }
 
 model WorkActivityType {

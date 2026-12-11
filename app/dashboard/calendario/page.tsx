@@ -7,18 +7,22 @@ import { listCommercialClients, personName } from "@/lib/clients/commercial-clie
 import { zoomCalendarConfig } from "@/lib/zoom-calendar";
 import { prisma } from "@/lib/db";
 import { requireAdminSession } from "@/lib/auth";
-import { calendarToday } from "@/lib/calendar-slots";
+import { calendarToday, parseCalendarDate } from "@/lib/calendar-slots";
 import { listAssignableExecutives } from "@/lib/executives/repository";
 import { readCalendarNotificationTargets } from "@/lib/calendar-notification-targets";
 import { listCollectionDues } from "@/lib/sales/collection-repository";
+import { listWorkActivityAgencies } from "@/lib/work-activities/repository";
 
-type CalendarPageProps = { searchParams: Promise<{ cliente?: string | string[]; reuniones?: string | string[] }> };
+type CalendarPageProps = { searchParams: Promise<{
+  cliente?: string | string[]; reuniones?: string | string[];
+  fecha?: string | string[]; reunion?: string | string[]; nuevaReunion?: string | string[];
+}> };
 
 async function CalendarContent({ searchParams }: CalendarPageProps) {
   const session = await requireAdminSession();
   const db = prisma;
   if (!db) throw new Error("Base de datos no disponible.");
-  const { cliente, reuniones } = await searchParams;
+  const { cliente, reuniones, fecha, reunion, nuevaReunion } = await searchParams;
   const ownerEmail = session.email.toLowerCase();
   const meetingScope = session.role === "ADMIN" ? (reuniones === "todas" ? "all" : "mine") : undefined;
   const executivesRequest = listAssignableExecutives();
@@ -38,10 +42,11 @@ async function CalendarContent({ searchParams }: CalendarPageProps) {
       select: {
         id: true, ownerEmail: true, date: true, time: true, title: true, reason: true, duration: true, joinUrl: true, clientKey: true, contactId: true,
         clientInvitationStatus: true, clientInvitationFailure: true, clientInvitationEmail: true, notificationTargets: true,
+        agencies: { select: { agencyId: true } },
       },
     });
   };
-  const [records, businesses, reminders, zoomMeetings, executives, collectionDues] = await Promise.all([
+  const [records, businesses, reminders, zoomMeetings, executives, collectionDues, agencies] = await Promise.all([
     listClients(),
     listBusinesses(),
     db.calendarReminder.findMany({
@@ -52,6 +57,7 @@ async function CalendarContent({ searchParams }: CalendarPageProps) {
     zoomMeetingsRequest(),
     executivesRequest,
     listCollectionDues(session),
+    listWorkActivityAgencies(),
   ]);
   const participants = executives.map(({ id, firstName, lastName }) => ({
     id, name: [firstName, lastName].filter(Boolean).join(" "),
@@ -61,13 +67,21 @@ async function CalendarContent({ searchParams }: CalendarPageProps) {
     contacts: contacts.map((contact) => ({ id: contact.id, name: personName(contact) || "Contacto sin nombre", email: contact.email })),
   }));
   const initialClientKey = clients.find((client) => client.id === cliente)?.id ?? "";
-  return <DashboardCalendar key={initialClientKey} initialClientKey={initialClientKey} initialToday={calendarToday()} zoomConfigured={Boolean(zoomCalendarConfig())} clients={clients} participants={participants}
-    meetingScope={meetingScope}
+  const meetingToEdit = typeof reunion === "string" ? zoomMeetings.find(({ id, ownerEmail: organizer }) =>
+    id === reunion && organizer.toLowerCase() === ownerEmail) : undefined;
+  const requestedDate = parseCalendarDate(fecha)?.toISOString().slice(0, 10);
+  const initialDate = meetingToEdit?.date.toISOString().slice(0, 10) ?? requestedDate;
+  const openNewMeeting = nuevaReunion === "1";
+  return <DashboardCalendar key={JSON.stringify([initialClientKey, initialDate, meetingToEdit?.id, openNewMeeting])}
+    initialClientKey={initialClientKey} initialToday={calendarToday()} initialDate={initialDate}
+    initialMeetingId={meetingToEdit?.id} openNewMeeting={openNewMeeting} zoomConfigured={Boolean(zoomCalendarConfig())} clients={clients} participants={participants}
+    meetingScope={meetingScope} agencies={agencies}
     collectionDues={initialClientKey ? collectionDues.filter(({ clientKey }) => clientKey === initialClientKey) : collectionDues}
-    initialMeetings={zoomMeetings.flatMap(({ ownerEmail: organizer, clientInvitationEmail, notificationTargets, clientInvitationFailure, ...meeting }) => {
+    initialMeetings={zoomMeetings.flatMap(({ ownerEmail: organizer, clientInvitationEmail, notificationTargets, clientInvitationFailure, agencies: meetingAgencies, ...meeting }) => {
       if (!meeting.joinUrl) return [];
       const isOwner = organizer.toLowerCase() === ownerEmail;
       return [{ ...meeting, joinUrl: meeting.joinUrl, date: meeting.date.toISOString().slice(0, 10), readOnly: !isOwner,
+        agencyIds: meetingAgencies.map(({ agencyId }) => agencyId),
         clientInvitationFailure: isOwner ? clientInvitationFailure : undefined,
         notificationTargets: isOwner ? readCalendarNotificationTargets(notificationTargets, clientInvitationEmail) : undefined }];
     })}

@@ -71,10 +71,37 @@ const steps = [
   ["20261207200000_work_activity_agencies_and_categories", "WorkActivityType", "category"],
   ["20261207203000_work_activity_notes", "WorkActivityNote", "id"],
   ["20261209100000_work_activity_status", "WorkActivity", "status", "'completed'"],
+  ["20261210170000_agenda_meeting_agencies", "CalendarZoomMeetingAgency", "meetingId"],
+  ["20261210180000_sendpulse_round_robin", "SendpulseAssignmentCursor", "key"],
 ];
 
 const protectedTables = ["Business", "Client", "ClientNote", "Contact", "ClientContact", "ClientCrmHistory", "Quote", "QuoteItem", "Sale", "SalePayment", "SaleInternalComment"];
 const migrationColumns = new Set(["businessId", "agencyId", "agencySnapshot", "contactId", "contactSnapshot"]);
+
+async function ensureAgendaZoomSchema() {
+  const changes = "20261210150000_agenda_zoom_changes";
+  const conflicts = "20261210160000_agenda_advisory_zoom_conflicts";
+  const sql = await readFile(new URL(`./${changes}/migration.sql`, import.meta.url), "utf8");
+  const [addColumns, addHistory] = sql.split(/;\s*(?:\r?\n|$)/).filter((part) => part.trim());
+  const [status] = await connection.query(
+    "SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'CalendarZoomMeeting' AND COLUMN_NAME = 'status'",
+  );
+  if (!status) await connection.query(addColumns);
+
+  const [history] = await connection.query(
+    "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'CalendarZoomMeetingChange'",
+  );
+  if (!history) await connection.query(addHistory);
+
+  const [hostDateIndex] = await connection.query(
+    "SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'CalendarZoomMeeting' AND INDEX_NAME = 'calendar_zoom_host_date_idx'",
+  );
+  if (!hostDateIndex) {
+    const indexSql = await readFile(new URL(`./${conflicts}/migration.sql`, import.meta.url), "utf8");
+    await connection.query(indexSql);
+  }
+  console.log("[smartpro:crm] Esquema de reuniones y cruces de Agenda verificado.");
+}
 
 async function ensureClientSoftDeleteSchema() {
   const folder = "20261123120000_client_soft_delete";
@@ -300,6 +327,7 @@ try {
     console.log(`[smartpro:crm] Migración aplicada: ${folder}`);
   }
 
+  await ensureAgendaZoomSchema();
   await ensureDefaultCollectionEmailReminderSchema();
   await ensureOptionalQuoteRecipientSchema();
   await ensureClientSoftDeleteSchema();

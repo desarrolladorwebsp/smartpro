@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 
-import { activityConflicts, parseActivityTime } from "./calendar";
+import { activityConflicts, calendarEventsWithConflicts, parseActivityTime } from "./calendar";
 
 test("crea, edita, confirma y recupera actividades con sus asignaciones y notas", async () => {
   const connection = process.env.WORK_ACTIVITIES_TEST_DATABASE_URL;
@@ -20,6 +20,8 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
   assert.ok(prisma);
   const id = randomUUID();
   const otherId = randomUUID();
+  const meetingId = randomUUID();
+  const parallelMeetingId = randomUUID();
   let legacyId: string | undefined;
   const firstAssignee = randomUUID();
   const secondAssignee = randomUUID();
@@ -28,7 +30,7 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
   const end = "2037-06-06T21:00";
   const from = parseActivityTime("2037-06-06T00:00")!;
   const to = parseActivityTime("2037-06-07T00:00")!;
-  const active = () => listWorkActivityEvents(from, to, false);
+  const active = () => listWorkActivityEvents(from, to);
   const savedItem = { kind: "activity" as const, id, version: null, title: "Grabación de prueba", start, end, pending: true,
     assigneeIds: [firstAssignee, secondAssignee].sort(), agencyIds, typeId: null, clientKey: null };
 
@@ -42,6 +44,55 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
 
     const { event: created } = await saveWorkActivity({ ...savedItem, agencyIds: [...agencyIds, agencyIds[0]] });
     assert.ok(created?.version);
+    const meeting = {
+      id: meetingId, ownerEmail: `${firstAssignee}@example.invalid`, host: `${meetingId}@example.invalid`,
+      date: from, time: "20:30", duration: 30, title: "Reunión de prueba", reason: "Motivo privado",
+      joinUrl: "https://zoom.example.invalid/j/123", clientKey: "business:qa-agenda",
+      notificationTargets: { participantIds: [secondAssignee] },
+    };
+    await prisma.calendarZoomMeeting.create({ data: { ...meeting, agencies: { create: [{ agencyId: agencyIds[0] }] } } });
+    const ownerEvents = await listWorkActivityEvents(from, to, { email: meeting.ownerEmail, role: "EXECUTIVE" });
+    const ownerMeeting = ownerEvents.find((event) => event.id === meetingId);
+    assert.equal(ownerMeeting?.clientKey, meeting.clientKey);
+    assert.deepEqual(ownerMeeting?.agencyIds, [agencyIds[0]]);
+    assert.deepEqual(ownerMeeting.meeting, { joinUrl: meeting.joinUrl, reason: meeting.reason, canEdit: true });
+    const adminEvents = await listWorkActivityEvents(from, to, { email: "admin@example.invalid", role: "ADMIN" });
+    assert.equal(adminEvents.find((event) => event.id === meetingId)?.meeting?.canEdit, false);
+    assert.deepEqual(adminEvents.find((event) => event.id === meetingId)?.agencyIds, [agencyIds[0]]);
+    const otherEvents = await listWorkActivityEvents(from, to, { email: "other@example.invalid", role: "EXECUTIVE" });
+    const busy = otherEvents.find((event) => event.id === meetingId);
+    assert.deepEqual(busy, {
+      id: meetingId, kind: "meeting", title: "Horario ocupado",
+      start: "2037-06-06T20:30", end, assigneeIds: [secondAssignee, firstAssignee],
+    });
+    const visible = calendarEventsWithConflicts(otherEvents, false);
+    assert.ok(!visible.some((event) => event.id === meetingId));
+    assert.equal(visible.find((event) => event.id === id)?.conflicts?.[0]?.kind, "meeting");
+    const viewer = { email: meeting.ownerEmail, role: "EXECUTIVE" as const };
+    await prisma.calendarZoomMeeting.update({ where: { id: meetingId }, data: {
+      status: "cancelled", joinUrl: null, slotReservation: null, agendaVersion: randomUUID(),
+    } });
+    const cancelledEvents = calendarEventsWithConflicts(await listWorkActivityEvents(from, to, viewer), true);
+    assert.equal(cancelledEvents.find((event) => event.id === meetingId)?.status, "cancelled");
+    assert.equal(cancelledEvents.find((event) => event.id === id)?.conflicts, undefined);
+    await prisma.calendarZoomMeeting.update({ where: { id: meetingId }, data: {
+      status: "confirmed", joinUrl: meeting.joinUrl, slotReservation: true,
+    } });
+    const reactivated = await listWorkActivityEvents(from, to, viewer);
+    const zoom = reactivated.find((event) => event.id === meetingId)!;
+    assert.deepEqual(activityConflicts(reactivated, zoom.start, zoom.end, zoom.assigneeIds, meetingId, "meeting")
+      .map(({ event }) => event.kind), ["activity"]);
+
+    // A shared Zoom account can schedule simultaneous meetings. Only shared staff create a conflict.
+    await prisma.calendarZoomMeeting.update({ where: { id: meetingId }, data: { notificationTargets: { participantIds: [] } } });
+    await prisma.calendarZoomMeeting.create({ data: {
+      ...meeting, id: parallelMeetingId, ownerEmail: `${secondAssignee}@example.invalid`, notificationTargets: { participantIds: [] },
+    } });
+    const parallel = (await listWorkActivityEvents(from, to, { ...viewer, role: "ADMIN" }))
+      .filter((event) => event.kind === "meeting");
+    assert.equal(parallel.length, 2);
+    assert.ok(calendarEventsWithConflicts(parallel, true).every(({ conflicts }) => !conflicts));
+
     assert.deepEqual(created.agencyIds, agencyIds);
     assert.equal(created.pending, true);
     assert.deepEqual((await saveWorkActivity(savedItem)).event, created);
@@ -120,7 +171,7 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
     assert.ok(moved.version && moved.version > resized.version);
     assert.deepEqual(moved, { ...resized, start: move.start, end: move.end, version: moved.version });
     assert.ok(!(await active()).some((event) => event.id === otherId));
-    assert.ok((await listWorkActivityEvents(to, parseActivityTime("2037-06-08T00:00")!, false)).some((event) => event.id === otherId));
+    assert.ok((await listWorkActivityEvents(to, parseActivityTime("2037-06-08T00:00")!)).some((event) => event.id === otherId));
     assert.deepEqual(await rescheduleWorkActivity({ ...move, version: moved.version, requestId: randomUUID() }, secondAssignee), moved);
     const notesAfterMove = await listActivityNotes(otherId);
     assert.equal(notesAfterMove.length, 2);
@@ -137,7 +188,7 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
     const confirmedEdit = { ...manualEdit, scheduleChangeRequestId: randomUUID() };
     await assert.rejects(saveWorkActivity(confirmedEdit, randomUUID()), /sesión de ejecutivo/);
     await assert.rejects(saveWorkActivity({ ...confirmedEdit, agencyIds: [randomUUID()] }, secondAssignee), /Selecciona agencias activas/);
-    const dayAfter = () => listWorkActivityEvents(to, parseActivityTime("2037-06-08T00:00")!, false);
+    const dayAfter = () => listWorkActivityEvents(to, parseActivityTime("2037-06-08T00:00")!);
     assert.deepEqual((await dayAfter()).find((event) => event.id === otherId), moved);
     assert.deepEqual(await listActivityNotes(otherId), notesAfterMove);
 
@@ -210,6 +261,7 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
     assert.ok(legacyEdited.version);
     await setWorkActivityArchive(activityArchive.parse({ id: legacyId, version: legacyEdited.version, archived: true }));
   } finally {
+    await prisma.calendarZoomMeeting.deleteMany({ where: { id: { in: [meetingId, parallelMeetingId] } } });
     await prisma.workActivity.deleteMany({ where: { id: { in: legacyId ? [id, otherId, legacyId] : [id, otherId] } } });
     await prisma.agency.deleteMany({ where: { id: { in: agencyIds } } });
     await prisma.user.deleteMany({ where: { id: { in: [firstAssignee, secondAssignee] } } });

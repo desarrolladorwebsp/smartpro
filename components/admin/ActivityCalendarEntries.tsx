@@ -1,12 +1,14 @@
+import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
-import { AlertTriangle, CalendarClock, CalendarOff, Check, Clapperboard, Clock3, Film, FolderUp, ListTodo, Radio, StickyNote, Video, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarClock, CalendarOff, Check, Clapperboard, Clock3, Film, FolderUp, Info, ListTodo, Radio, StickyNote, Video, X, type LucideIcon } from "lucide-react";
 
 import { activityEndpoint, eventTimeLabel } from "@/components/admin/ActivityEditor";
 import { ActivityNotes } from "@/components/admin/ActivityNotes";
+import { AgendaMeetingHistory, saveAgendaMeeting } from "@/components/admin/AgendaMeetingActions";
 import { parseCalendarDate } from "@/lib/calendar-slots";
 import {
   activityCategories, activityCategoryLabels, activityCategoryStyles, activityDisplayRange, activityIntervals, activityStatuses, activityStatusLabels,
-  activityStatusOf, visibleActivityConflicts, type ActivityCategory, type ActivityEvent, type ActivityScheduleConflict, type ActivityStatus, type ActivityTypeChoice,
+  activityStatusOf, canAdjustActivitySchedule, hasActivityStatus, visibleActivityConflicts, type ActivityCategory, type ActivityEvent, type ActivityScheduleConflict, type ActivityStatus, type ActivityTypeChoice,
 } from "@/lib/work-activities/calendar";
 import { chileanPublicHoliday } from "@/lib/work-activities/chilean-holidays";
 
@@ -22,7 +24,7 @@ const categoryIcons: Record<ActivityCategory, LucideIcon> = {
   closure: CalendarOff,
   other: ListTodo,
 };
-const meetingColors = { background: "#F1EDF8", foreground: "#51416B" };
+const meetingColors = { background: "#D9F3F1", foreground: "#155853" };
 const statusAppearance: Record<ActivityStatus, { Icon: LucideIcon; background: string; foreground: string }> = {
   pending: { Icon: Clock3, background: "#FFD54F", foreground: "#5A3E00" },
   cancelled: { Icon: X, background: "#FEE2E2", foreground: "#B91C1C" },
@@ -36,7 +38,9 @@ function background({ background, foreground }: { background: string; foreground
 }
 
 export function activityCardAppearance(event: ActivityEvent, type?: ActivityTypeChoice) {
-  if (event.kind === "meeting") return { Icon: Video, label: "Reunión de Zoom", style: background(meetingColors) };
+  if (event.kind === "meeting") return event.meeting
+    ? { Icon: Video, label: "Reunión de Zoom", style: background(meetingColors) }
+    : { Icon: CalendarClock, label: "Bloque reservado", style: background(activityCategoryStyles.closure) };
   const category = type?.category ?? "other";
   return { Icon: categoryIcons[category], label: type?.name ?? "Actividad", style: background(activityCategoryStyles[category]) };
 }
@@ -88,8 +92,10 @@ function LegendItem({ Icon, label, colors }: { Icon: LucideIcon; label: string; 
   </li>;
 }
 
-export function ActivityLegend({ showMeetings, showConflicts }: { showMeetings: boolean; showConflicts: boolean }) {
-  return <ul aria-label="Colores de las actividades" className="flex max-h-[25dvh] shrink-0 flex-wrap content-start gap-x-4 gap-y-1 overflow-y-auto border-t border-border bg-white px-3 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:px-4">
+type LegendItemsProps = { showMeetings: boolean; showConflicts: boolean };
+
+function ActivityLegendItems({ showMeetings, showConflicts }: LegendItemsProps) {
+  return <>
     {activityCategories.map((category) => <LegendItem key={category} Icon={categoryIcons[category]} label={activityCategoryLabels[category]}
       colors={activityCategoryStyles[category]} />)}
     {activityStatuses.map((status) => <li key={status} className="inline-flex items-center gap-1.5 text-xs text-muted">
@@ -99,7 +105,41 @@ export function ActivityLegend({ showMeetings, showConflicts }: { showMeetings: 
       <span aria-hidden="true" className="inline-flex"><ActivityConflictIcon label="Cruce de horario" /></span> Cruce de horario
     </li>}
     {showMeetings && <LegendItem Icon={Video} label="Reunión de Zoom" colors={meetingColors} />}
+  </>;
+}
+
+export function ActivityLegend(props: LegendItemsProps) {
+  return <ul aria-label="Colores de las actividades" className="hidden max-h-[25dvh] shrink-0 flex-wrap content-start gap-x-4 gap-y-1 overflow-y-auto border-t border-border bg-white px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] lg:flex">
+    <ActivityLegendItems {...props} />
   </ul>;
+}
+
+export function ActivityLegendHelp() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  return <>
+    <button type="button" aria-label="Ver leyenda de Agenda" title="Ver leyenda de Agenda" aria-haspopup="dialog"
+      className="inline-grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-white text-primary hover:bg-primary/5 lg:hidden"
+      onClick={() => dialog.current?.showModal()}>
+      <Info size={19} aria-hidden="true" />
+    </button>
+    <dialog ref={dialog} aria-labelledby={titleId}
+      className="fixed inset-0 m-auto w-[calc(100%_-_1.5rem)] max-w-sm overflow-hidden rounded-[22px] border border-border bg-white text-foreground shadow-xl backdrop:bg-black/40">
+      <div className="flex max-h-[85dvh] flex-col">
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border px-4 py-2">
+          <h2 id={titleId} className="min-w-0 text-lg font-bold tracking-tight">Leyenda de Agenda</h2>
+          <button type="button" aria-label="Cerrar leyenda" autoFocus onClick={() => dialog.current?.close()}
+            className="inline-grid size-11 shrink-0 place-items-center rounded-xl text-muted hover:bg-slate-100 hover:text-foreground">
+            <X size={19} aria-hidden="true" />
+          </button>
+        </header>
+        <ul className="grid min-h-0 gap-2 overflow-y-auto overscroll-contain p-4 [&>li]:text-sm">
+          <ActivityLegendItems showMeetings showConflicts />
+        </ul>
+      </div>
+    </dialog>
+  </>;
 }
 
 function ActivityCard({ event, type, inMonth, conflictLabel, onSelect }: {
@@ -108,7 +148,7 @@ function ActivityCard({ event, type, inMonth, conflictLabel, onSelect }: {
   const { Icon, label, style } = activityCardAppearance(event, type);
   const time = eventTimeLabel(event);
   const status = activityStatusOf(event);
-  const statusLabel = event.kind === "activity" ? activityStatusLabels[status] : "";
+  const statusLabel = hasActivityStatus(event) ? activityStatusLabels[status] : "";
   const description = [event.title, label, time, statusLabel, conflictLabel].filter(Boolean).join(" · ");
   return <button type="button" aria-label={description} title={description} style={style}
     className={`flex w-full min-w-0 items-start gap-1.5 rounded-lg text-left leading-snug hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary ${inMonth ? "px-1.5 py-1.5 text-xs" : "min-h-11 px-3 py-2 text-sm"}`}
@@ -119,7 +159,7 @@ function ActivityCard({ event, type, inMonth, conflictLabel, onSelect }: {
       {!inMonth && <span className="text-xs">{label} · {time}</span>}
     </span>
     <span className="grid shrink-0 gap-1">
-      {event.kind === "activity" && <ActivityStatusIcon status={status} compact={inMonth} />}
+      {hasActivityStatus(event) && <ActivityStatusIcon status={status} compact={inMonth} />}
       {conflictLabel && <ActivityConflictIcon label={conflictLabel} />}
     </span>
   </button>;
@@ -211,10 +251,11 @@ export function ActivityMonth({ days, today, selected, events, types, ready, get
   </div>;
 }
 
-export function ActivityDetails({ event, type, client, executives, agencies, conflicts, executiveNames, onClose, onEdit, onReschedule, onStatusChange }: {
+export function ActivityDetails({ event, type, client, executives, agencies, conflicts, executiveNames, onClose, onEdit, onReschedule, onStatusChange, onReviewMeetingStatus }: {
   event: ActivityEvent; type?: ActivityTypeChoice; client?: string; executives: string[]; agencies: string[];
   conflicts: ActivityScheduleConflict[]; executiveNames: ReadonlyMap<string, string>;
   onClose: () => void; onEdit: () => void; onReschedule: () => void; onStatusChange: (event: ActivityEvent) => void;
+  onReviewMeetingStatus: (status: ActivityStatus) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const addNote = useRef<HTMLButtonElement>(null);
@@ -238,9 +279,19 @@ export function ActivityDetails({ event, type, client, executives, agencies, con
   }, []);
 
   async function changeActivityStatus(next: ActivityStatus) {
-    if (event.kind !== "activity" || !event.version || statusSave.saving || next === status) return;
+    if (!event.version || statusSave.saving || next === status) return;
+    if (event.meeting && (next === "cancelled" || (!event.meeting.joinUrl && (next === "pending" || next === "confirmed")))) {
+      onReviewMeetingStatus(next);
+      return;
+    }
     setStatusSave({ saving: next });
     try {
+      if (event.meeting) {
+        const saved = await saveAgendaMeeting(event, { status: next, requestId: crypto.randomUUID() });
+        onStatusChange(saved.event);
+        setStatusSave({ feedback: "Estado actualizado." });
+        return;
+      }
       const response = await fetch(activityEndpoint, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -253,8 +304,8 @@ export function ActivityDetails({ event, type, client, executives, agencies, con
       }
       onStatusChange(result.event);
       setStatusSave({ feedback: "Estado actualizado." });
-    } catch {
-      setStatusSave({ error: "No se pudo guardar el estado." });
+    } catch (error) {
+      setStatusSave({ error: error instanceof Error ? error.message : "No se pudo guardar el estado." });
     }
   }
 
@@ -267,7 +318,7 @@ export function ActivityDetails({ event, type, client, executives, agencies, con
         <div className="min-w-0 flex-1 self-center">
           <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span style={{ color: style.color }} className="max-w-full wrap-anywhere text-[11px] font-bold tracking-wide uppercase">{label}</span>
-            {event.kind === "activity" && <ActivityStatusIcon status={status} />}
+            {hasActivityStatus(event) && <ActivityStatusIcon status={status} />}
           </div>
           <h2 id={titleId} className="wrap-anywhere text-lg leading-tight font-bold tracking-tight sm:text-xl">{event.title}</h2>
         </div>
@@ -283,10 +334,11 @@ export function ActivityDetails({ event, type, client, executives, agencies, con
             <dd className="capitalize text-muted">{date} · {eventTimeLabel(event)}</dd>
           </div>
           {client && <div className="sm:col-span-2"><dt className="font-semibold">Cliente</dt><dd className="wrap-anywhere text-muted">{client}</dd></div>}
+          {event.meeting?.reason && <div className="sm:col-span-2"><dt className="font-semibold">Motivo interno</dt><dd className="whitespace-pre-wrap wrap-anywhere text-muted">{event.meeting.reason}</dd></div>}
           <div><dt className="font-semibold">Ejecutivos</dt><dd className="wrap-anywhere text-muted">{executives.join(", ") || "Sin ejecutivos disponibles"}</dd></div>
-          {event.kind === "activity" && <div><dt className="font-semibold">Agencias</dt><dd className="wrap-anywhere text-muted">{agencies.join(", ") || "Sin agencia asociada"}</dd></div>}
+          {hasActivityStatus(event) && <div><dt className="font-semibold">Agencias</dt><dd className="wrap-anywhere text-muted">{agencies.join(", ") || "Sin agencia asociada"}</dd></div>}
         </dl>
-        {event.kind === "activity" && event.version && <div className="border-t border-border px-4 py-3 sm:px-5">
+        {event.version && (event.kind === "activity" || event.meeting?.canEdit) && <div className="border-t border-border px-4 py-3 sm:px-5">
           <label className="block text-sm font-semibold">Estado
             <select className="dashboard-field mt-1" value={statusSave.saving ?? status} disabled={Boolean(statusSave.saving)}
               onChange={(e) => void changeActivityStatus(e.target.value as ActivityStatus)}>
@@ -307,6 +359,7 @@ export function ActivityDetails({ event, type, client, executives, agencies, con
         </div>}
         {event.kind === "activity" && <ActivityNotes key={event.id} activityId={event.id} sectionId={notesId}
           compose={compose} inputRef={noteInput} onFinish={() => { setCompose(false); addNote.current?.focus(); }} />}
+        {event.meeting && <AgendaMeetingHistory event={event} />}
       </div>
       {event.kind === "activity" && <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border bg-white px-4 py-3 sm:px-5">
         <button type="button" ref={addNote} aria-expanded={compose} aria-controls={notesId}
@@ -320,6 +373,20 @@ export function ActivityDetails({ event, type, client, executives, agencies, con
         </button>}
         <button type="button" onClick={onEdit} disabled={Boolean(statusSave.saving)}
           className="inline-flex min-h-10 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90">Editar actividad</button>
+      </footer>}
+      {event.meeting?.joinUrl && <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border bg-white px-4 py-3 sm:px-5">
+        {canAdjustActivitySchedule(event) && <button type="button" onClick={onReschedule} disabled={Boolean(statusSave.saving)}
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold text-primary hover:bg-primary/5">
+          <CalendarClock size={16} aria-hidden="true" /> Cambiar horario
+        </button>}
+        {event.meeting.canEdit && <Link href={`/dashboard/calendario?reunion=${encodeURIComponent(event.id)}`}
+          className="inline-flex min-h-10 items-center rounded-xl border border-border px-3 text-sm font-semibold text-primary hover:bg-primary/5">
+          Editar reunión
+        </Link>}
+        <a href={event.meeting.joinUrl} target="_blank" rel="noopener noreferrer"
+          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90">
+          <Video size={16} aria-hidden="true" /> Abrir Zoom
+        </a>
       </footer>}
     </div>
   </dialog>;

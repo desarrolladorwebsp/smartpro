@@ -9,14 +9,14 @@ import { activityCalendarRange, calendarEventsWithConflicts } from "@/lib/work-a
 import { listWorkActivityAgencies, listWorkActivityEvents, listWorkActivityTypes } from "@/lib/work-activities/repository";
 
 export default async function ActivitiesPage() {
-  await requireAdminSession();
+  const session = await requireAdminSession();
   const today = calendarToday();
   const { from, to } = activityCalendarRange(today, "Semana");
   const [staff, agencies, records, businesses, types, events] = await Promise.all([
     listAssignableExecutives(), listWorkActivityAgencies(), listClients(), listBusinesses(), listWorkActivityTypes(),
-    listWorkActivityEvents(parseCalendarDate(from)!, parseCalendarDate(to)!, true),
+    listWorkActivityEvents(parseCalendarDate(from)!, parseCalendarDate(to)!, session),
   ]);
   const executives = staff.map(({ id, firstName, lastName }) => ({ id, name: [firstName, lastName].filter(Boolean).join(" ") }));
   const clients = listCommercialClients(records, businesses).map(({ id, name }) => ({ id, name }));
-  return <ActivityCalendar today={today} executives={executives} agencies={agencies} clients={clients} initialTypes={types} initialEvents={calendarEventsWithConflicts(events, false)} />;
+  return <ActivityCalendar today={today} executives={executives} agencies={agencies} clients={clients} initialTypes={types} initialEvents={calendarEventsWithConflicts(events, true)} />;
 }

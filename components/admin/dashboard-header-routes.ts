@@ -22,8 +22,8 @@ const pages: Record<string, DashboardPageHeaderProps> = {
   "/dashboard/actividades": {
     icon: "actividades",
     eyebrow: "Agenda del equipo",
-    title: "Actividades",
-    action: { label: "Nueva actividad" },
+    title: "Agenda",
+    action: { label: "Nuevo" },
   },
   "/dashboard/cotizaciones": {
     icon: "cotizaciones",

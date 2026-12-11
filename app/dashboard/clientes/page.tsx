@@ -17,6 +17,7 @@ import type { ClientRecord } from "@/lib/clients/types";
 import { listContactedClientsWithUnsentQuotes } from "@/lib/quotes/repository";
 import { loadClientBoardPreferences } from "@/lib/clients/board-preferences-repository";
 import { resolveClientBoardPreferences } from "@/lib/clients/board-preferences";
+import { listWorkActivityAgencies } from "@/lib/work-activities/repository";
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +35,7 @@ async function ClientsPageContent({ searchParams }: { searchParams: Promise<{ em
   let clients: ClientRecord[] = [];
   let businesses: BusinessProfile[] = [];
   let executives: Awaited<ReturnType<typeof listAssignableExecutives>> = [];
+  let agencies: Awaited<ReturnType<typeof listWorkActivityAgencies>> = [];
   let quoteIndicators: Awaited<ReturnType<typeof listCrmQuoteIndicators>> = {};
   let contactedWithUnsentQuotes: string[] = [];
   let preferences = resolveClientBoardPreferences(null);
@@ -41,12 +43,13 @@ async function ClientsPageContent({ searchParams }: { searchParams: Promise<{ em
 
   try {
     await reactivatePausedCrmClients();
-    [clients, businesses, executives, quoteIndicators, contactedWithUnsentQuotes, preferences] = await Promise.all([
+    [clients, businesses, executives, quoteIndicators, contactedWithUnsentQuotes, preferences, agencies] = await Promise.all([
       listClients(), listBusinesses(), listAssignableExecutives(), listCrmQuoteIndicators(), listContactedClientsWithUnsentQuotes(),
       loadClientBoardPreferences(session.id).catch((error) => {
         console.error("[smartpro:clients:board-preferences]", error);
         return resolveClientBoardPreferences(null);
       }),
+      listWorkActivityAgencies(),
     ]);
   } catch (error) {
     console.error("[smartpro:dashboard:clientes] Error de conexión a la base de datos", error);
@@ -76,6 +79,7 @@ async function ClientsPageContent({ searchParams }: { searchParams: Promise<{ em
     hasPaused={hasPaused}
     calendarDate={calendarToday()}
     zoomConfigured={Boolean(zoomCalendarConfig())}
+    agencies={agencies}
     initialClients={clients}
     initialBusinesses={businesses}
     quoteIndicators={quoteIndicators}

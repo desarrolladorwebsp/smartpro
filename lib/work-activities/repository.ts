@@ -98,7 +98,9 @@ export async function listArchivedWorkActivities(startAt: Date, endAt: Date): Pr
   return activities.map(asEvent);
 }
 
-export async function listWorkActivityEvents(startAt: Date, endAt: Date, showMeetings: boolean): Promise<ActivityEvent[]> {
+export async function listWorkActivityEvents(
+  startAt: Date, endAt: Date, viewer?: { email: string; role: "ADMIN" | "EXECUTIVE" },
+): Promise<ActivityEvent[]> {
   const database = db();
   const meetingStart = parseCalendarDate(addActivityDays(activityTime(startAt).slice(0, 10), -1))!;
   const [activities, meetings, staff] = await Promise.all([
@@ -106,26 +108,38 @@ export async function listWorkActivityEvents(startAt: Date, endAt: Date, showMee
       where: { deletedAt: null, startAt: { lt: endAt }, endAt: { gt: startAt } },
       select: activitySelect, orderBy: [{ startAt: "asc" }, { id: "asc" }],
     }),
-    showMeetings ? database.calendarZoomMeeting.findMany({
-      where: { joinUrl: { not: null }, date: { gte: meetingStart, lte: endAt } },
-      select: { id: true, title: true, date: true, time: true, duration: true, ownerEmail: true, notificationTargets: true },
+    viewer ? database.calendarZoomMeeting.findMany({
+      where: { OR: [{ joinUrl: { not: null } }, { agendaVersion: { not: null } }], date: { gte: meetingStart, lte: endAt } },
+      select: {
+        id: true, title: true, date: true, time: true, duration: true, ownerEmail: true, notificationTargets: true,
+        clientKey: true, reason: true, joinUrl: true, status: true, agendaVersion: true,
+        agencies: { select: { agencyId: true } },
+      },
       orderBy: [{ date: "asc" }, { time: "asc" }],
     }) : [],
-    showMeetings ? listAssignableExecutives() : [],
+    viewer ? listAssignableExecutives() : [],
   ]);
   const staffIds = new Set(staff.map(({ id }) => id));
   const byEmail = new Map(staff.map(({ email, id }) => [email.toLowerCase(), id]));
   return [...activities.map(asEvent), ...meetings.flatMap<ActivityEvent>((meeting) => {
     const start = parseActivityTime(activityTime(meeting.date).slice(0, 10) + "T" + meeting.time);
-    if (!start || meeting.duration <= 0) return [];
+    if (!start || meeting.duration <= 0 || !viewer) return [];
     const end = new Date(start.getTime() + meeting.duration * 60_000);
     if (end <= startAt || start >= endAt) return [];
-    const owner = byEmail.get(meeting.ownerEmail.toLowerCase());
+    const ownerEmail = meeting.ownerEmail.toLowerCase();
+    const owner = byEmail.get(ownerEmail);
     const { participantIds } = readCalendarNotificationTargets(meeting.notificationTargets);
     const assigneeIds = [...new Set([...participantIds.filter((id) => staffIds.has(id)), ...(owner ? [owner] : [])])];
-    return assigneeIds.length ? [{
-      id: meeting.id, kind: "meeting", title: meeting.title, start: activityTime(start), end: activityTime(end), assigneeIds,
-    }] : [];
+    const canEdit = ownerEmail === viewer.email.toLowerCase();
+    const canView = canEdit || viewer.role === "ADMIN";
+    if (!canView && (assigneeIds.length === 0 || !meeting.joinUrl)) return [];
+    return [{
+      id: meeting.id, kind: "meeting", title: canView ? meeting.title : "Horario ocupado",
+      start: activityTime(start), end: activityTime(end), assigneeIds,
+      ...(canView && { status: meeting.status, version: meeting.agendaVersion ?? "initial",
+        agencyIds: meeting.agencies.map(({ agencyId }) => agencyId).sort(),
+        clientKey: meeting.clientKey, meeting: { joinUrl: meeting.joinUrl, reason: meeting.reason, canEdit } }),
+    }];
   })];
 }
 

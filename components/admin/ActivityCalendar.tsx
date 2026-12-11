@@ -1,24 +1,32 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Move, SlidersHorizontal, Trash2, Video, X } from "lucide-react";
+import { CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Move, SlidersHorizontal, Trash2, Video, X } from "lucide-react";
 
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
-import { ActivityConflictIcon, ActivityDetails, ActivityHoliday, ActivityLegend, ActivityMonth, ActivityStatusIcon, activityCardAppearance, activityConflictLabel, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
+import { ActivityConflictIcon, ActivityDetails, ActivityHoliday, ActivityLegend, ActivityLegendHelp, ActivityMonth, ActivityStatusIcon, activityCardAppearance, activityConflictLabel, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
 import { ActivityEditor, activityEndpoint, eventTimeLabel, updateActivityArchive, updateActivitySchedule } from "@/components/admin/ActivityEditor";
 import { ActivityAgendaEntry, ActivityMobileAgenda } from "@/components/admin/ActivityMobileAgenda";
+import { saveAgendaMeeting } from "@/components/admin/AgendaMeetingActions";
 import { ActivityScheduleDialog, type ActivityScheduleChange } from "@/components/admin/ActivityScheduleDialog";
+import { DashboardFormModal } from "@/components/admin/dashboard-form";
 import { useActivityScheduleGesture } from "@/components/admin/useActivityScheduleGesture";
 import { parseCalendarDate } from "@/lib/calendar-slots";
 import {
   activityBlocksSchedule, activityCalendarRange, activityDisplayRange, activityIntervals, activityStatusLabels, activityStatusOf,
-  moveActivityCalendar, occupiedActivityMinutes, placeActivityBlocks,
-  type ActivityCalendarView, type ActivityChoice, type ActivityEvent, type ActivityTypeChoice,
+  canAdjustActivitySchedule, hasActivityStatus, moveActivityCalendar, occupiedActivityMinutes, placeActivityBlocks,
+  type ActivityCalendarView, type ActivityChoice, type ActivityEvent, type ActivityStatus, type ActivityTypeChoice,
 } from "@/lib/work-activities/calendar";
 import { chileanPublicHoliday } from "@/lib/work-activities/chilean-holidays";
 import { type ActivityScheduleProposal } from "@/lib/work-activities/schedule-gesture";
 
 const views: ActivityCalendarView[] = ["Día", "Semana", "Mes"];
+const eventFilters = [
+  { value: "all", label: "Todo" },
+  { value: "activity", label: "Actividades" },
+  { value: "meeting", label: "Reuniones" },
+] as const;
 const fullDate = new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const dayLabel = new Intl.DateTimeFormat("es-CL", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 const monthDate = new Intl.DateTimeFormat("es-CL", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -229,7 +237,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                 const frontPosition = stackCardPosition(frontBlock, group, hourHeight, offset);
                 const backPositions = backCards.map((block, index) => stackCardPosition(block, group, hourHeight, index * step));
                 const frontHeight = height - frontPosition.top - frontPosition.bottom;
-                const adjustable = front.kind === "activity" && Boolean(front.version);
+                const adjustable = canAdjustActivitySchedule(front);
                 const hasGrip = adjustable && front.end <= display.end;
                 const { Icon, style: frontColors } = activityCardAppearance(front, types.get(front.typeId ?? ""));
                 const gripHeight = hasGrip ? Math.min(12, frontHeight * 0.4) : 0;
@@ -245,7 +253,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                     const label = visibleStackLabel(position, [...backPositions.slice(index + 1), frontPosition], height);
                     const time = eventTimeLabel(event);
                     const status = activityStatusOf(event);
-                    const description = [event.title, time, event.kind === "activity" && activityStatusLabels[status]].filter(Boolean).join(" · ");
+                    const description = [event.title, time, hasActivityStatus(event) && activityStatusLabels[status]].filter(Boolean).join(" · ");
                     const left = index * step;
                     return <button key={stackEventKey(event)} type="button"
                       aria-label={`Traer al frente: ${description}`} title={description}
@@ -257,7 +265,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                         <span className="flex min-w-0 items-start gap-1 font-bold">
                           <Icon size={13} className="mt-px shrink-0" />
                           <span className={`min-w-0 flex-1 ${label.height >= 52 ? "line-clamp-2" : "truncate"}`}>{event.title}</span>
-                          {event.kind === "activity" && <ActivityStatusIcon status={status} compact />}
+                          {hasActivityStatus(event) && <ActivityStatusIcon status={status} compact />}
                         </span>
                         {label.height >= 36 && <span className="truncate tabular-nums">{time}</span>}
                       </span>}
@@ -271,7 +279,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                     style={{ ...frontColors, ...frontPosition, left: offset, paddingBottom: contentHeight >= 19 ? gripHeight : 0 }}
                     aria-expanded={expanded} aria-controls={expanded ? groupPanelId : undefined}
                     title={adjustable ? `Arrastra «${front.title}» para moverla` : `${caption} · ${time}`}
-                    aria-label={[caption, column.label, time, conflicts, `Al frente: ${front.title}`, front.kind === "activity" && activityStatusLabels[frontStatus]].filter(Boolean).join(" · ")}
+                    aria-label={[caption, column.label, time, conflicts, `Al frente: ${front.title}`, hasActivityStatus(front) && activityStatusLabels[frontStatus]].filter(Boolean).join(" · ")}
                     onPointerDown={adjustable ? (e) => gesture.begin(e, front, column.key, "move") : undefined}
                     onClick={(e) => {
                       if (gesture.consumeClick(e)) return;
@@ -284,7 +292,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                       {!compact && <Icon size={13} className="shrink-0" />}
                       <span className="flex-1 truncate">{compact ? caption : front.title}</span>
                       {conflicts && <ActivityConflictIcon label={conflicts} />}
-                      {front.kind === "activity" && <ActivityStatusIcon status={frontStatus} compact />}
+                      {hasActivityStatus(front) && <ActivityStatusIcon status={frontStatus} compact />}
                       {!compact && !showTime && stackCount}
                     </span>
                     {showTime && <span className="mt-0.5 flex items-center justify-between gap-1 tabular-nums" aria-hidden="true">
@@ -313,8 +321,8 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                 const time = eventTimeLabel(event);
                 const status = activityStatusOf(event);
                 const conflict = getConflictLabel(event, column.executive, display);
-                const label = [event.title, typeLabel, time, assignees, client, event.kind === "activity" && activityStatusLabels[status], conflict].filter(Boolean).join(" · ");
-                const adjustable = event.kind === "activity" && Boolean(event.version);
+                const label = [event.title, typeLabel, time, assignees, client, hasActivityStatus(event) && activityStatusLabels[status], conflict].filter(Boolean).join(" · ");
+                const adjustable = canAdjustActivitySchedule(event);
                 const hasGrip = adjustable && event.end <= display.end;
                 const previewing = adjustable && preview?.event.id === event.id;
                 return <div key={event.kind + event.id} style={style} className={`group absolute min-w-0 rounded-md motion-safe:transition-opacity ${previewing ? "opacity-40" : ""}`}>
@@ -326,7 +334,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                       <Icon aria-hidden="true" size={12} className="shrink-0" />
                       <span className="flex-1 truncate">{event.title}</span>
                       {conflict && <ActivityConflictIcon label={conflict} />}
-                      {event.kind === "activity" && <ActivityStatusIcon status={status} compact />}
+                      {hasActivityStatus(event) && <ActivityStatusIcon status={status} compact />}
                     </span>
                     {height >= 34 && <span className="w-full truncate tabular-nums">{time}</span>}
                     {height >= 60 && <span className="w-full truncate">{[view === "Semana" ? assignees : null, client].filter(Boolean).join(" · ")}</span>}
@@ -358,7 +366,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
           <button type="button" className={button} aria-label="Cerrar grupo de actividades" onClick={closeGroup}><X size={16} aria-hidden="true" /></button>
         </div>
       </div>
-      {selectedGroup.blocks.some(({ event }) => event.kind === "activity" && event.version) &&
+      {selectedGroup.blocks.some(({ event }) => canAdjustActivitySchedule(event)) &&
         <p className="text-sm text-muted">Selecciona una actividad para moverla o ajustar su duración desde la tarjeta superior.</p>}
       <ul className="grid gap-2 xl:grid-cols-2">
         {selectedGroup.blocks.map(({ event }) => <li key={event.kind + event.id} className="flex min-w-0 items-center gap-2">
@@ -368,7 +376,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
               conflictLabel={getConflictLabel(event, undefined, activityDisplayRange(selectedLayout.column.day, startHour * 60, endHour * 60))}
               onSelect={onSelect} />
           </div>
-          {event.kind === "activity" && event.version && <button type="button"
+          {canAdjustActivitySchedule(event) && <button type="button"
             className={button} aria-label={`Seleccionar para arrastrar: ${event.title}`}
             onClick={() => bringToFront(selectedLayout.column.day, event)}>
             <Move size={15} aria-hidden="true" /> Seleccionar
@@ -385,7 +393,8 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
 }) {
   const [view, setView] = useState<ActivityCalendarView>("Semana");
   const [selected, setSelected] = useState(today);
-  const [showMeetings, setShowMeetings] = useState(false);
+  const [eventFilter, setEventFilter] = useState<(typeof eventFilters)[number]["value"]>("all");
+  const [choosingEvent, setChoosingEvent] = useState(false);
   const [showFullDay, setShowFullDay] = useState(false);
   const [showMobileTimeline, setShowMobileTimeline] = useState(false);
   const mobileTimelineId = useId();
@@ -393,7 +402,7 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
   const trashButton = useRef<HTMLButtonElement>(null);
   const closeTrashButton = useRef<HTMLButtonElement>(null);
   const [filter, setFilter] = useState<string[]>([]);
-  const [agencyFilter, setAgencyFilter] = useState<string[]>([]);
+  const [agencyFilter, setAgencyFilter] = useState<(string | null)[]>([]);
   const [clientFilter, setClientFilter] = useState("");
   const [clientSearch, setClientSearch] = useState("");
   const clientSearchInput = useRef<HTMLInputElement>(null);
@@ -404,13 +413,13 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [scheduleError, setScheduleError] = useState("");
   const writingSchedule = useRef(false);
-  const scheduleRequest = useRef<{ start: string; end: string; id: string } | null>(null);
+  const scheduleRequest = useRef<{ key: string; id: string } | null>(null);
   const [notice, setNotice] = useState("");
   const [restoreError, setRestoreError] = useState("");
   const [restoring, setRestoring] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   const { from, to, days } = activityCalendarRange(selected, view);
-  const query = new URLSearchParams({ from, to, ...(showTrash ? { archived: "1" } : { meetings: view === "Día" || showMeetings ? "1" : "0" }) }).toString();
+  const query = new URLSearchParams({ from, to, ...(showTrash ? { archived: "1" } : {}) }).toString();
   const [loaded, setLoaded] = useState<{ query: string; events: ActivityEvent[]; error?: string }>({ query, events: initialEvents });
   const names = new Map(executives.map(({ id, name }) => [id, name]));
   const clientNames = new Map(clients.map(({ id, name }) => [id, name]));
@@ -422,8 +431,7 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
   const ready = loadedPeriod && !loaded.error;
   const matching = (loadedPeriod ? loaded.events : []).filter((event) => showTrash || filter.length === 0 || event.assigneeIds.some((id) => filter.includes(id)));
   const visible = matching.filter(isVisible);
-  const showMeetingCards = showMeetings && !clientFilter;
-  const activeFilters = filter.length + agencyFilter.length + Number(Boolean(clientFilter)) + Number(showMeetingCards) + Number(showFullDay);
+  const activeFilters = filter.length + agencyFilter.length + Number(Boolean(clientFilter)) + Number(showFullDay);
   const clientSearchTerm = normalizeClientSearch(clientSearch);
   const matchingClients = clientSearchTerm ? clients.filter(({ name }) => normalizeClientSearch(name).includes(clientSearchTerm)) : [];
   const mobileTimeline = view === "Día" && showMobileTimeline;
@@ -484,9 +492,16 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
   }
 
   function isVisible(event: ActivityEvent) {
-    if (event.kind === "meeting") return showMeetingCards;
-    return (!clientFilter || event.clientKey === clientFilter) &&
-      (agencyFilter.length === 0 || (event.agencyIds ?? []).some((id) => agencyFilter.includes(id)));
+    const agencies = event.agencyIds ?? [];
+    const matchesAgency = agencyFilter.length === 0 || (hasActivityStatus(event) &&
+      (agencies.length ? agencies.some((id) => agencyFilter.includes(id)) : agencyFilter.includes(null)));
+    return (eventFilter === "all" || event.kind === eventFilter) &&
+      (!clientFilter || event.clientKey === clientFilter) &&
+      matchesAgency;
+  }
+
+  function toggleAgency(id: string | null, checked: boolean) {
+    setAgencyFilter((current) => checked ? [...current, id] : current.filter((item) => item !== id));
   }
 
   function chooseClient(id: string) {
@@ -512,30 +527,44 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
     proposeSchedule({ event, start: event.start, end: event.end, mode: "edit", editEndOnly });
   }
 
-  async function confirmSchedule(start: string, end: string) {
+  function reviewMeetingStatus(event: ActivityEvent, meetingStatus: ActivityStatus) {
+    setDetail(null);
+    proposeSchedule({ event, start: event.start, end: event.end, mode: "edit", meetingStatus });
+  }
+
+  async function confirmSchedule(start: string, end: string, recipients: string[]) {
     if (!pendingSchedule || writingSchedule.current) return;
-    const { event } = pendingSchedule;
+    const { event, meetingStatus } = pendingSchedule;
+    const key = JSON.stringify([start, end, recipients]);
     let request = scheduleRequest.current;
-    if (!request || request.start !== start || request.end !== end) {
-      request = { start, end, id: crypto.randomUUID() };
+    if (!request || request.key !== key) {
+      request = { key, id: crypto.randomUUID() };
       scheduleRequest.current = request;
     }
     writingSchedule.current = true;
     setSavingSchedule(true);
     setScheduleError("");
     try {
-      const saved = await updateActivitySchedule(event, start, end, request.id);
+      const meetingChange = event.kind === "meeting" ? await saveAgendaMeeting(event, {
+        status: meetingStatus, schedule: meetingStatus === "cancelled" ? undefined : { start, end }, recipients, requestId: request.id,
+      }) : null;
+      const saved = meetingChange?.event ?? await updateActivitySchedule(event, start, end, request.id);
       setLoaded((current) => ({
         ...current,
         events: current.events.map((item) => item.kind === saved.kind && item.id === saved.id ? saved : item),
       }));
       setSelected(saved.start.slice(0, 10));
       setPendingSchedule(null);
-      setNotice("Horario actualizado. El cambio quedó registrado en Notas.");
+      const message = meetingStatus === "cancelled" ? "Reunión cancelada. Se liberó el horario."
+        : meetingStatus ? "Reunión reactivada. El cambio quedó registrado en el historial."
+          : meetingChange ? "Horario de Zoom actualizado. El cambio quedó registrado en el historial."
+            : "Horario actualizado. El cambio quedó registrado en Notas.";
+      setNotice(meetingChange?.notificationFailed ? message + " Algunos avisos no se pudieron enviar." : message);
       announceAgendaChange();
       setRefresh((value) => value + 1);
     } catch (error) {
       setScheduleError(error instanceof Error ? error.message : "No se pudo actualizar el horario.");
+      if (event.meeting) setPendingSchedule((current) => current ? { ...current, columnKey: undefined } : current);
     } finally {
       writingSchedule.current = false;
       setSavingSchedule(false);
@@ -544,8 +573,9 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
 
   function activityStatusChanged(updated: ActivityEvent) {
     function merge(event: ActivityEvent) {
-      return event.kind === "activity" && event.id === updated.id && (event.version ?? "") <= (updated.version ?? "")
-        ? { ...updated, conflicts: activityBlocksSchedule(updated) ? event.conflicts : undefined } : event;
+      if (event.kind !== updated.kind || event.id !== updated.id) return event;
+      if (event.kind === "activity" && (event.version ?? "") > (updated.version ?? "")) return event;
+      return { ...updated, conflicts: activityBlocksSchedule(updated) ? event.conflicts : undefined };
     }
 
     setDetail((current) => current ? merge(current) : current);
@@ -582,9 +612,9 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
   ) ?? detail : detail).conflicts;
 
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-    <DashboardPageHeader icon="actividades" title="Actividades" eyebrow="Agenda del equipo"
-      action={{ label: "Nueva actividad", onClick: () => setEditing({ start: selected + "T09:00" }) }} />
-    <section aria-label="Calendario de actividades" className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
+    <DashboardPageHeader icon="actividades" title="Agenda" eyebrow="Agenda del equipo"
+      action={{ label: "Nuevo", onClick: () => setChoosingEvent(true) }} />
+    <section aria-label="Agenda de actividades y reuniones" className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="shrink-0 space-y-2 border-b border-border px-3 py-2">
           <div className="relative flex flex-wrap items-center gap-2 sm:gap-x-2.5">
@@ -642,31 +672,35 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
                         onChange={(e) => { const checked = e.target.checked; setFilter((current) => checked ? [...current, id] : current.filter((item) => item !== id)); }} />{name}
                     </label>)}
                   </div>
-                  {agencies.length > 0 && <fieldset className="mt-2 border-t border-border pt-2">
+                  <fieldset className="mt-2 border-t border-border pt-2">
                     <legend className="text-sm font-semibold">Agencias</legend>
                     {agencyFilter.length > 0 && <button type="button" onClick={() => setAgencyFilter([])}
                       className="text-xs font-semibold text-primary hover:underline">Mostrar todas las agencias</button>}
                     <div className="max-h-28 space-y-1 overflow-y-auto">
-                      {agencies.map(({ id, name }) => <label key={id} className="flex min-h-8 items-center gap-2 text-sm">
-                        <input type="checkbox" className="accent-primary" checked={agencyFilter.includes(id)} onChange={(e) => {
-                          const checked = e.target.checked;
-                          setAgencyFilter((current) => checked ? [...current, id] : current.filter((item) => item !== id));
-                        }} />{name}
+                      {agencies.map(({ id, name, active }) => <label key={id} className="flex min-h-8 items-center gap-2 text-sm">
+                        <input type="checkbox" className="accent-primary" checked={agencyFilter.includes(id)}
+                          onChange={(event) => toggleAgency(id, event.target.checked)} />{name}
+                        {active === false && <span className="text-xs text-muted">(inactiva)</span>}
                       </label>)}
+                      <label className="flex min-h-8 items-center gap-2 text-sm">
+                        <input type="checkbox" className="accent-primary" checked={agencyFilter.includes(null)}
+                          onChange={(event) => toggleAgency(null, event.target.checked)} />Sin agencia
+                      </label>
                     </div>
-                  </fieldset>}
-                  <button type="button" aria-pressed={showMeetingCards} disabled={Boolean(clientFilter)} onClick={() => setShowMeetings((current) => !current)}
-                    title={clientFilter ? "Quita el filtro de cliente para ver las reuniones del Calendario" : undefined}
-                    className={`mt-2 flex min-h-10 w-full items-center gap-2 rounded-xl border px-3 text-sm font-semibold disabled:opacity-50 ${showMeetingCards ? "border-amber-300 bg-amber-50 text-amber-950" : "border-border hover:bg-slate-50"}`}>
-                    <Video size={15} aria-hidden="true" /> Ver reuniones
-                  </button>
+                  </fieldset>
                   <label className="mt-2 flex min-h-10 items-center gap-2 px-3 text-sm font-semibold">
                     <input type="checkbox" className="accent-primary" checked={showFullDay} onChange={(e) => setShowFullDay(e.target.checked)} /> Mostrar 24 horas
                   </label>
                 </div>
               </details>
+              <ActivityLegendHelp />
             </div>}
           </div>
+          {!showTrash && <div role="group" aria-label="Tipo de evento" className="inline-flex max-w-full flex-wrap rounded-xl border border-border bg-slate-50 p-1">
+            {eventFilters.map(({ value, label }) => <button key={value} type="button" aria-pressed={eventFilter === value}
+              onClick={() => setEventFilter(value)}
+              className={`min-h-8 rounded-lg px-3 text-sm font-semibold ${eventFilter === value ? "bg-white text-primary shadow-sm" : "text-muted hover:text-foreground"}`}>{label}</button>)}
+          </div>}
           {!showTrash && view === "Día" && <>
             <button type="button" aria-controls={mobileTimelineId} aria-expanded={mobileTimeline}
               className="block min-h-9 text-sm font-semibold text-primary hover:underline lg:hidden"
@@ -722,17 +756,28 @@ export function ActivityCalendar({ today, executives, clients, agencies, initial
             </>}
         </div>
       </div>
-      {!showTrash && <ActivityLegend showMeetings={showMeetingCards} showConflicts={visible.some((event) => event.conflicts?.length)} />}
+      {!showTrash && <ActivityLegend showMeetings={eventFilter !== "activity"} showConflicts={visible.some((event) => event.conflicts?.length)} />}
     </section>
+    {choosingEvent && <DashboardFormModal eyebrow="Agenda" title="Agregar a la agenda" onClose={() => setChoosingEvent(false)}>
+      <div className="flex flex-wrap gap-2 p-4">
+        <button type="button" className={button} onClick={() => {
+          setChoosingEvent(false);
+          setEditing({ start: selected + "T09:00" });
+        }}><CalendarClock size={16} aria-hidden="true" /> Actividad interna</button>
+        <Link href={`/dashboard/calendario?fecha=${selected}&nuevaReunion=1`} className={button}>
+          <Video size={16} aria-hidden="true" /> Reunión de Zoom
+        </Link>
+      </div>
+    </DashboardFormModal>}
     {detail && <ActivityDetails event={detail} type={typeById.get(detail.typeId ?? "")} client={clientNames.get(detail.clientKey ?? "")}
       executives={detail.assigneeIds.flatMap((id) => names.get(id) ?? [])} agencies={(detail.agencyIds ?? []).flatMap((id) => agencyNames.get(id) ?? [])}
       conflicts={detailConflicts ?? []} executiveNames={names}
       onStatusChange={activityStatusChanged}
       onClose={() => setDetail(null)} onEdit={() => { setDetail(null); setEditing({ start: detail.start, event: detail }); }}
-      onReschedule={() => editSchedule(detail)} />}
+      onReschedule={() => editSchedule(detail)} onReviewMeetingStatus={(status) => reviewMeetingStatus(detail, status)} />}
     {pendingSchedule && <ActivityScheduleDialog change={pendingSchedule} editEndOnly={pendingSchedule.editEndOnly}
       executives={executives} saving={savingSchedule} error={scheduleError} onCancel={() => { if (!writingSchedule.current) setPendingSchedule(null); }}
-      onConfirm={(start, end) => void confirmSchedule(start, end)} />}
+      onConfirm={(start, end, recipients) => void confirmSchedule(start, end, recipients)} />}
     {editing && <ActivityEditor event={editing.event} initialStart={editing.start} initialAssignees={editing.executive ? [editing.executive] : filter}
       executives={executives} clients={clients} agencies={agencies} types={types} onClose={() => { setEditing(null); setRefresh((n) => n + 1); }}
       onTypeAdded={(added) => setTypes((current) => [...current.filter(({ id }) => id !== added.id), added].sort((a, b) => a.name.localeCompare(b.name, "es")))}

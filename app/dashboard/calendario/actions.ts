@@ -41,6 +41,23 @@ function readMeetingReason(form: FormData) {
   return reason || null;
 }
 
+function readMeetingAgencies(form: FormData) {
+  const entries = [...new Set(form.getAll("agencyIds"))];
+  if (!form.has("agencySelection") && !entries.length) return undefined;
+  if (entries.some((value) => typeof value !== "string" || !value || value.length > 64)) {
+    throw new CalendarInputError("Revisa las agencias seleccionadas.");
+  }
+  return (entries as string[]).sort();
+}
+
+async function checkMeetingAgencies(db: Pick<Prisma.TransactionClient, "agency">, ids: string[]) {
+  if (ids.length && await db.agency.count({ where: { id: { in: ids }, active: true } }) !== ids.length) {
+    throw new CalendarInputError("Selecciona agencias activas.");
+  }
+}
+
+const meetingAgencies = { select: { agencyId: true } } as const;
+
 function validActivityId(id: string) {
   return typeof id === "string" && Boolean(id.trim()) && id.length <= 191;
 }
@@ -60,10 +77,11 @@ function reminderView(row: Pick<ReminderRow,
 
 function meetingView(row: Pick<MeetingRow,
   "id" | "date" | "time" | "title" | "reason" | "duration" | "clientKey" | "contactId" | "notificationTargets" |
-  "clientInvitationEmail" | "clientInvitationStatus" | "clientInvitationFailure">, joinUrl: string): CalendarZoomMeeting {
+  "clientInvitationEmail" | "clientInvitationStatus" | "clientInvitationFailure"> & { agencies?: { agencyId: string }[] },
+  joinUrl: string): CalendarZoomMeeting {
   const { id, date, time, title, reason, duration, clientKey, contactId, clientInvitationStatus, clientInvitationFailure } = row;
   return { id, date: date.toISOString().slice(0, 10), time, title, reason, duration, clientKey, contactId, joinUrl,
-    clientInvitationStatus, clientInvitationFailure,
+    clientInvitationStatus, clientInvitationFailure, agencyIds: row.agencies?.map(({ agencyId }) => agencyId),
     notificationTargets: readCalendarNotificationTargets(row.notificationTargets, row.clientInvitationEmail) };
 }
 
@@ -194,10 +212,12 @@ export async function bookCalendarZoomMeeting(form: FormData): Promise<ZoomBooki
 
   const date = form.get("date");
   const time = form.get("time");
+  const requestId = form.get("bookingRequestId") ?? crypto.randomUUID();
   const rawTitle = form.get("title");
   const title = typeof rawTitle === "string" ? rawTitle.trim() : "";
   const duration = Number(form.get("duration"));
-  if (typeof date !== "string" || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(date) ||
+  if (typeof requestId !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(requestId) ||
+      typeof date !== "string" || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(date) ||
       typeof time !== "string" || !/^(09|1[0-9]):(00|30)$/.test(time) ||
       !title || title.length > 191 || ![15, 30, 40].includes(duration)) {
     return { error: "Revisa el horario, el título y la duración." };
@@ -210,12 +230,17 @@ export async function bookCalendarZoomMeeting(form: FormData): Promise<ZoomBooki
   const ownerEmail = session.email.toLowerCase();
   try {
     const reason = readMeetingReason(form) ?? null;
+    const agencyIds = readMeetingAgencies(form) ?? [];
     const link = await resolveCalendarLink(form);
     if (!link) return { error: "Revisa el cliente y el contacto seleccionados." };
     const plan = await planCalendarNotifications(prisma, form, link, true);
     const { recipient } = plan;
+    await checkMeetingAgencies(prisma, agencyIds);
     const meeting = await prisma.calendarZoomMeeting.create({
-      data: { ownerEmail, host: config.host, date: meetingDate, time, title, reason, duration, ...link, notificationTargets: plan.targets },
+      data: {
+        id: requestId, ownerEmail, host: config.host, date: meetingDate, time, title, reason, duration, status: "pending",
+        ...link, notificationTargets: plan.targets, agencies: { create: agencyIds.map((agencyId) => ({ agencyId })) },
+      },
     });
     const zoom = await createZoomMeeting(config, { date, time, title, duration });
     if (zoom.status === "rejected") {
@@ -232,19 +257,19 @@ export async function bookCalendarZoomMeeting(form: FormData): Promise<ZoomBooki
         ...(recipient ? { clientInvitationEmail: recipient.toLowerCase(), clientInvitationStatus: "PENDING" } : {}),
       },
     });
-    const bookedMeeting = { id: meeting.id, date, time, title, reason, duration, ...link, joinUrl: zoom.joinUrl, notificationTargets: plan.targets };
+    const bookedMeeting = { id: meeting.id, date, time, title, reason, duration, agencyIds, ...link, joinUrl: zoom.joinUrl, notificationTargets: plan.targets };
     // Only the request that creates the reservation sends invitations.
     const { internalInvitation, ...delivery } = await inviteZoomMeetingAttendees(prisma, bookedMeeting, plan);
     return { meeting: { ...bookedMeeting, ...delivery }, internalInvitation };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      const existing = await prisma.calendarZoomMeeting.findUnique({
-        where: { host_date_time: { host: config.host, date: meetingDate, time } },
+      const existing = await prisma.calendarZoomMeeting.findFirst({
+        where: { id: requestId, ownerEmail }, include: { agencies: meetingAgencies },
       });
-      if (existing?.ownerEmail === ownerEmail && existing.joinUrl) {
+      if (existing?.joinUrl) {
         return { meeting: meetingView(existing, existing.joinUrl), existing: true };
       }
-      return { error: "Ese horario ya está ocupado o tiene una reserva pendiente de confirmar." };
+      return { error: "Esta solicitud está pendiente de confirmación en Zoom. Revisa la reunión antes de volver a agendar." };
     }
     return calendarError(error, "No se pudo completar el registro. Revisa el calendario y Zoom antes de volver a reservar.");
   }
@@ -310,14 +335,15 @@ export async function updateCalendarZoomMeeting(id: string, form: FormData) {
   const rawTitle = form.get("title");
   const title = typeof rawTitle === "string" ? rawTitle.trim() : "";
   const duration = Number(form.get("duration"));
-  if (typeof date !== "string" || !parsedDate || typeof time !== "string" || !validTime.test(time) ||
-      !title || title.length > 191 || ![15, 30, 40].includes(duration)) {
+  if (typeof date !== "string" || !parsedDate || typeof time !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time) ||
+      !title || title.length > 191 || !Number.isInteger(duration) || duration < 1 || duration > 1440) {
     return { error: "Revisa el horario, el título y la duración." };
   }
 
   const where = { id, ownerEmail: session.email.toLowerCase() };
   try {
     const requestedReason = readMeetingReason(form);
+    const requestedAgencies = readMeetingAgencies(form);
     const prior = await prisma.calendarZoomMeeting.findFirst({ where });
     if (!prior?.joinUrl) return { error: "La reunión ya no está disponible." };
     const link = await resolveCalendarLink(form);
@@ -325,7 +351,7 @@ export async function updateCalendarZoomMeeting(id: string, form: FormData) {
     const plan = await planCalendarNotifications(prisma, form, link, true, savedRecipient(prior, link));
     const result = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM CalendarZoomMeeting WHERE id = ${id} AND ownerEmail = ${where.ownerEmail} FOR UPDATE`;
-      const current = await tx.calendarZoomMeeting.findFirst({ where });
+      const current = await tx.calendarZoomMeeting.findFirst({ where, include: { agencies: meetingAgencies } });
       if (!current?.joinUrl) throw new CalendarInputError("La reunión ya no está disponible.");
       const moved = current.date.getTime() !== parsedDate.getTime() || current.time !== time;
       if (moved && !isFuture(date, time)) throw new CalendarInputError("Elige una fecha y hora futuras.");
@@ -333,12 +359,24 @@ export async function updateCalendarZoomMeeting(id: string, form: FormData) {
       const changedForClient = changedInZoom || current.clientKey !== link.clientKey || current.contactId !== link.contactId ||
         !sameTargets(current.notificationTargets, plan.targets);
       const reason = requestedReason === undefined ? current.reason : requestedReason;
-      const changed = changedForClient || reason !== current.reason;
+      const previousAgencies = new Set(current.agencies.map(({ agencyId }) => agencyId));
+      const addedAgencies = requestedAgencies?.filter((agencyId) => !previousAgencies.has(agencyId)) ?? [];
+      const agenciesChanged = Boolean(requestedAgencies && (addedAgencies.length || previousAgencies.size !== requestedAgencies.length));
+      const scheduleDetailsChanged = changedForClient || reason !== current.reason;
+      const changed = scheduleDetailsChanged || agenciesChanged;
       if (!changed) return { meeting: meetingView(current, current.joinUrl), changed, changedForClient };
-      // Reserve the new slot before calling Zoom. An occupied slot fails before sending a change to Zoom.
+      await checkMeetingAgencies(tx, addedAgencies);
+      // The transaction restores the previous schedule if Zoom rejects the change.
       const row = await tx.calendarZoomMeeting.update({
         where,
-        data: { date: parsedDate, time, title, reason, duration, ...link, notificationTargets: plan.targets },
+        data: {
+          date: parsedDate, time, title, reason, duration, ...link, notificationTargets: plan.targets, agendaVersion: crypto.randomUUID(),
+          ...(agenciesChanged && requestedAgencies && { agencies: {
+            deleteMany: { agencyId: { notIn: requestedAgencies } },
+            create: addedAgencies.map((agencyId) => ({ agencyId })),
+          } }),
+        },
+        include: { agencies: meetingAgencies },
       });
       if (changedInZoom) {
         const config = zoomCalendarConfig(current.host);
@@ -346,14 +384,11 @@ export async function updateCalendarZoomMeeting(id: string, form: FormData) {
         const remote = await updateZoomMeeting(config, current.zoomId, { title, duration, ...(moved ? { date, time } : {}) });
         if (remote.error) throw new CalendarInputError(remote.error);
       }
-      return { meeting: meetingView(row, current.joinUrl), changed, changedForClient };
+      return { meeting: meetingView(row, current.joinUrl), changed: scheduleDetailsChanged, changedForClient };
     }, { timeout: 30_000 });
     const notices = result.changed ? await notifyCalendarActivity(result.meeting, "updated", plan, { notifyClient: result.changedForClient }) : undefined;
     return { meeting: result.meeting, notices };
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      return { error: "Ese horario ya está ocupado." };
-    }
     return calendarError(error, "No se pudo editar la reunión. Vuelve a intentarlo.");
   }
 }
