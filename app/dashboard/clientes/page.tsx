@@ -81,6 +81,7 @@ async function ClientsPageContent({ searchParams }: { searchParams: Promise<{ em
   return <ClientsDashboard
     key={session.id}
     userId={session.id}
+    canManageSendpulseRules={session.role === "ADMIN"}
     initialPreferences={preferences}
     preferenceKey={`smartpro:crm:collapsed:${session.email.trim().toLowerCase()}`}
     hasPaused={hasPaused}

@@ -1,5 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { clientServiceInterestFromName, parseClientServiceInterests } from "@/lib/clients/service-interests";
 import { emailPattern } from "@/lib/clients/validation";
+import { parseSendpulseAdId } from "./ad-rules";
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -24,11 +26,40 @@ export function matchesToken(token: string, secret: string) {
   return timingSafeEqual(hash(token), hash(secret));
 }
 
+function readServiceRequest(value: unknown) {
+  const text = readText(value, 140).normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+  const request = /^(?:(?:hola|buen(?:os dias|as tardes|as noches))[,.! ]+)?(?:quiero|quisiera|necesito|me interesa|busco|deseo|podrian|pueden)\s+(?:(?:cotizar|contratar|hacer|crear|desarrollar|administrar)\s+)?(?:un[ao]?\s+)?(.+)$/u.exec(text);
+  const name = (request?.[1] ?? text).replace(/[.!?]+$/u, "").trim();
+  if (/^(?:(?:una? )?pagina web|(?:un )?sitio web)(?: para .+)?$/u.test(name)) return "WEB_DEVELOPMENT";
+  if (/^(?:(?:administracion|gestion|manejo) de )?(?:rrss|redes sociales)(?: para .+)?$/u.test(name)) return "SOCIAL_CONTENT";
+  return clientServiceInterestFromName(name);
+}
+
+function readRequestDate(value: unknown) {
+  const timestamp = typeof value === "string" && /^\d{10,13}$/.test(value) ? Number(value) : value;
+  if (typeof timestamp === "string" && !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(timestamp)) return;
+  if (typeof timestamp !== "number" && typeof timestamp !== "string") return;
+  const date = new Date(typeof timestamp === "number" && timestamp < 1e12 ? timestamp * 1000 : timestamp);
+  if (date.getUTCFullYear() >= 2000 && date.getTime() <= Date.now() + 300_000) return date;
+}
+
 export function parseContactAction(value: unknown) {
   const input = asRecord(value);
   const id = readText(input.id, 129);
   if (!id || id.length > 128) return null;
-  return { id, name: readText(input.nombre, 160), phone: readText(input.telefono, 40) };
+  const adId = parseSendpulseAdId(input.anuncio_id ?? input.adId);
+  const adTitle = readText(input.anuncio_nombre ?? input.adTitle, 160).normalize("NFKC");
+  const service = input.servicio;
+  const selected = parseClientServiceInterests([service])?.[0] ?? readServiceRequest(service);
+  const serviceInterests = parseClientServiceInterests(input.serviceInterests) ?? (selected ? [selected] : []);
+  const requestedAt = serviceInterests.length ? readRequestDate(input.solicitado_en) : undefined;
+  return {
+    id,
+    name: readText(input.nombre, 160),
+    phone: readText(input.telefono, 40),
+    ...(adId && { ad: { id: adId, title: adTitle } }),
+    ...(serviceInterests.length > 0 && { serviceInterests, requestedAt }),
+  };
 }
 
 export type ContactAction = NonNullable<ReturnType<typeof parseContactAction>>;
@@ -37,7 +68,7 @@ export function parseIncomingContacts(events: unknown[], botId: string): Contact
   const contacts = new Map<string, ContactAction>();
 
   for (const event of events) {
-    const { service, title, bot, contact, info } = asRecord(event);
+    const { service, title, bot, contact, info, date } = asRecord(event);
     if (service !== "whatsapp" || title !== "incoming_message" || asRecord(bot).id !== botId) continue;
 
     const message = asRecord(asRecord(asRecord(asRecord(info).message).channel_data).message);
@@ -47,8 +78,34 @@ export function parseIncomingContacts(events: unknown[], botId: string): Contact
       ? String(message.from)
       : message.from;
     const subscriber = asRecord(contact);
-    const action = parseContactAction({ id: subscriber.id, nombre: subscriber.name, telefono: sender });
-    if (action && !contacts.has(action.id)) contacts.set(action.id, action);
+    const referral = asRecord(message.referral);
+    const ad = referral.source_type === "ad" || !referral.source_type ? referral : {};
+    const reply = asRecord(message.interactive);
+    const selected = asRecord(reply.button_reply ?? reply.list_reply ?? message.button);
+    const action = parseContactAction({
+      id: subscriber.id,
+      nombre: subscriber.name,
+      telefono: sender,
+      anuncio_id: ad.source_id,
+      anuncio_nombre: ad.headline,
+      servicio: selected.title ?? selected.text ?? asRecord(message.text).body,
+      solicitado_en: message.timestamp ?? date,
+    });
+    if (!action) continue;
+    const previous = contacts.get(action.id);
+    if (!previous) {
+      contacts.set(action.id, action);
+      continue;
+    }
+    const latestRequest = action.serviceInterests &&
+      (!previous.serviceInterests || (action.requestedAt && (!previous.requestedAt || action.requestedAt > previous.requestedAt)));
+    contacts.set(action.id, {
+      ...previous,
+      phone: previous.phone || action.phone,
+      name: previous.name || action.name,
+      ...(!previous.ad && action.ad && { ad: action.ad }),
+      ...(latestRequest && { serviceInterests: action.serviceInterests, requestedAt: action.requestedAt }),
+    });
   }
   return [...contacts.values()];
 }
@@ -89,5 +146,8 @@ export function resolveContact(action: ContactAction, profile?: Awaited<ReturnTy
 
   const name = (profile?.name || action.name || phone || validEmail).replace(/\s+/g, " ");
   const [firstName, ...lastName] = name.split(" ");
-  return { externalId: action.id, firstName, lastName: lastName.join(" "), phone, email: validEmail };
+  return {
+    externalId: action.id, firstName, lastName: lastName.join(" "), phone, email: validEmail,
+    ad: action.ad, serviceInterests: action.serviceInterests, requestedAt: action.requestedAt,
+  };
 }

@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   const events: unknown = await request.json().catch(() => null);
   if (!Array.isArray(events)) return new Response(null, { status: 400 });
 
-  // Only pass contact fields to the CRM. Never store or log the message payload.
+  // Pass only the contact, ad reference, and recognized service. Never store or log the message payload.
   let status = 200;
   for (const action of parseIncomingContacts(events, botId)) {
     status = Math.max(status, await registerSendpulseContact(action));

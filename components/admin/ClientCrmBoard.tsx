@@ -282,6 +282,11 @@ export function ClientCrmBoard({ clients, columns, cardOrder, onReorder, quoteIn
                     const contact = client.contacts[0];
                     const responsible = client.kind === "business" ? client.responsible : contact?.assignedExecutive;
                     const responsibleId = assigned[client.id] ?? responsible?.id ?? "";
+                    const compactResponsible = compact && responsibleId
+                      ? (responsibleId === responsible?.id ? responsible : assignable.find(({ id }) => id === responsibleId))
+                      : undefined;
+                    const firstName = compactResponsible?.firstName.trim().split(/\s+/, 1)[0].toLocaleLowerCase("es-CL");
+                    const compactResponsibleName = firstName ? firstName.charAt(0).toLocaleUpperCase("es-CL") + firstName.slice(1) : "";
                     const contactName = contact ? personName(contact) : "";
                     const initials = client.name.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join("").toLocaleUpperCase("es-CL");
                     return <li key={client.id} data-client-id={client.id}
@@ -314,6 +319,9 @@ export function ClientCrmBoard({ clients, columns, cardOrder, onReorder, quoteIn
                           </button>}
                           {!archivedColumn && <GripVertical aria-hidden="true" size={15} className="shrink-0 self-center cursor-grab text-muted/70" />}
                         </div>
+                        {compactResponsibleName && <p className="truncate pb-1 text-xs leading-snug text-muted" title={compactResponsibleName}>
+                          <span className="sr-only">Responsable: </span>{compactResponsibleName}
+                        </p>}
                         {stage.id === "SENDPULSE" && <p className="pb-1 text-xs leading-snug text-muted">
                           Ingreso · <ClientCreationDate createdAt={client.createdAt} showTime />
                         </p>}

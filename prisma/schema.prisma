@@ -378,11 +378,21 @@ model Client {
 }
 
 model SendpulseContact {
-  externalId String @id @db.VarChar(128)
-  clientId   String
-  client     Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  externalId         String    @id @db.VarChar(128)
+  clientId           String
+  client             Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  adId               String?   @db.VarChar(32)
+  serviceRequestedAt DateTime?
 
   @@index([clientId])
+}
+
+model SendpulseAdRule {
+  adId             String  @id @db.VarChar(32)
+  title            String  @default("") @db.VarChar(160)
+  executiveEmail   String? @db.VarChar(191)
+  serviceInterests Json?
+  active           Boolean @default(false)
 }
 
 model SendpulseAssignmentCursor {

@@ -53,12 +53,12 @@ test("los webhooks reparten solo altas nuevas y omiten a la ejecutiva suspendida
       body: JSON.stringify({ id: externalId(index), nombre: prefix, telefono: contactPhone }),
     }));
   }
-  function firstMessage(index: number) {
+  function firstMessage(index: number, message: Record<string, unknown> = {}) {
     return incoming(new Request("http://127.0.0.1/api/webhooks/sendpulse/incoming?key=token-local-entrante", {
       method: "POST", body: JSON.stringify([{
         service: "whatsapp", title: "incoming_message", bot: { id: "bot-local-sendpulse" },
         contact: { id: externalId(index), name: prefix },
-        info: { message: { channel_data: { message: { from: phone(index), type: "text" } } } },
+        info: { message: { channel_data: { message: { from: phone(index), type: "text", ...message } } } },
       }]),
     }));
   }
@@ -71,6 +71,15 @@ test("los webhooks reparten solo altas nuevas y omiten a la ejecutiva suspendida
     return association.client;
   }
 
+  const socialAdId = "52885902938327";
+  const webAdId = "52876798868527";
+  const pendingAdId = "99981999000001";
+  const referral = (id: string, name: string) => ({ source_id: id, headline: name, source_type: "ad" });
+  const socialAd = referral(socialAdId, "Administración RRSS");
+  const websiteAd = referral(webAdId, "Desde 199.990");
+  const unknownAd = referral(pendingAdId, "Anuncio pendiente QA");
+  const requestText = (body: string, timestamp: number) => ({ text: { body }, timestamp });
+
   try {
     await prisma.user.createMany({ data: people.map((person) => ({ ...person, role: "EXECUTIVE" })) });
     const account = await prisma.business.create({ data: { name: prefix, responsibleId: other.id } });
@@ -82,6 +91,20 @@ test("los webhooks reparten solo altas nuevas y omiten a la ejecutiva suspendida
         businessId, assignedExecutiveId, companyName: prefix, contactFirstName: prefix, contactLastName: "", phone: phone(index),
       } });
     }
+
+    assert.equal((await firstMessage(30, { referral: socialAd })).status, 200);
+    assert.deepEqual((await expectOwner(30, first.id)).business?.serviceInterests, ["SOCIAL_CONTENT"]);
+    assert.equal((await firstMessage(31, { referral: websiteAd })).status, 200);
+    assert.deepEqual((await expectOwner(31, second.id)).business?.serviceInterests, ["WEB_DEVELOPMENT"]);
+    assert.equal((await firstMessage(32, {
+      referral: socialAd, ...requestText("Quiero una página web para mi negocio", 1733841120),
+    })).status, 200);
+    assert.deepEqual((await expectOwner(32, first.id)).business?.serviceInterests, ["WEB_DEVELOPMENT"]);
+    assert.equal((await firstMessage(30, requestText("Necesito una página web", 1733841180))).status, 200);
+    assert.equal((await firstMessage(30, requestText("Quiero redes sociales", 1733841060))).status, 200);
+    assert.deepEqual((await expectOwner(30, first.id)).business?.serviceInterests, ["WEB_DEVELOPMENT"]);
+    assert.equal((await prisma.sendpulseContact.findUniqueOrThrow({ where: { externalId: externalId(30) } })).adId, socialAdId);
+    assert.equal((await prisma.sendpulseAssignmentCursor.findUniqueOrThrow({ where: { key: "default" } })).lastExecutiveId, null);
 
     assert.equal((await fromFlow(1)).status, 200);
     const saved = await expectOwner(1, first.id);
@@ -97,8 +120,24 @@ test("los webhooks reparten solo altas nuevas y omiten a la ejecutiva suspendida
     await expectOwner(2, second.id);
     assert.equal((await fromFlow(3)).status, 200);
     await expectOwner(3, first.id);
+    assert.equal((await firstMessage(33, { referral: unknownAd })).status, 200);
+    assert.equal((await firstMessage(34, { referral: unknownAd })).status, 200);
+    await expectOwner(33, second.id);
+    await expectOwner(34, first.id);
+    const pending = await prisma.sendpulseAdRule.findUniqueOrThrow({ where: { adId: pendingAdId } });
+    assert.equal(pending.title, "Anuncio pendiente QA");
+    assert.equal(pending.active, false);
+    assert.equal(pending.executiveEmail, null);
 
     await prisma.user.update({ where: { id: first.id }, data: { status: "INACTIVE" } });
+    assert.equal((await firstMessage(35, { referral: socialAd })).status, 200);
+    assert.deepEqual((await expectOwner(35, second.id)).business?.serviceInterests, ["SOCIAL_CONTENT"]);
+    await prisma.sendpulseAdRule.update({
+      where: { adId: pendingAdId },
+      data: { executiveEmail: first.email, active: false, serviceInterests: ["PODCAST"] },
+    });
+    assert.equal((await firstMessage(36, { referral: unknownAd })).status, 200);
+    assert.equal((await expectOwner(36, second.id)).business?.serviceInterests, null);
     for (const index of [4, 5]) {
       assert.equal((await fromFlow(index)).status, 200);
       await expectOwner(index, second.id);
@@ -138,6 +177,7 @@ test("los webhooks reparten solo altas nuevas y omiten a la ejecutiva suspendida
     await prisma.business.deleteMany({ where: { name: prefix } });
     await prisma.sendpulseAssignmentCursor.deleteMany({ where: { key: "default" } });
     await prisma.user.deleteMany({ where: { id: { in: people.map(({ id }) => id) } } });
+    await prisma.sendpulseAdRule.deleteMany({ where: { adId: pendingAdId } });
     await prisma.$disconnect();
   }
 });

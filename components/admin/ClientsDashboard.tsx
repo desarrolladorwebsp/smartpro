@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Search, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Megaphone, Search, SlidersHorizontal } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ClientAccountForm } from "@/components/admin/ClientAccountForms";
@@ -10,6 +10,7 @@ import { ClientQuickView } from "@/components/admin/ClientQuickView";
 import { ClientServiceIcons } from "@/components/admin/ClientServiceInterests";
 import { ClientStageSelect } from "@/components/admin/ClientStageSelect";
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
+import { SendpulseAdRulesDialog } from "@/components/admin/SendpulseAdRulesDialog";
 import { DashboardSuccessToast } from "@/components/admin/DashboardSuccessToast";
 import { DashboardFormActions, DashboardFormFooter, DashboardFormModal } from "@/components/admin/dashboard-form";
 import { useClientBoardPreferences } from "@/components/admin/useClientBoardPreferences";
@@ -56,7 +57,7 @@ function ClientFilterGroup<T extends string>({ label, options, selected, onToggl
   </details>;
 }
 
-export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndicators, contactedWithUnsentQuotes, assignable, preferenceKey, userId, initialPreferences, hasPaused, calendarDate, initialNow, zoomMeetings, zoomConfigured, agencies }: {
+export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndicators, contactedWithUnsentQuotes, assignable, preferenceKey, userId, initialPreferences, hasPaused, calendarDate, initialNow, zoomMeetings, zoomConfigured, agencies, canManageSendpulseRules }: {
   initialClients: ClientRecord[];
   initialBusinesses: BusinessProfile[];
   quoteIndicators: Record<string, CrmQuoteIndicator>;
@@ -64,6 +65,7 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
   assignable: ClientAssignedExecutive[];
   preferenceKey: string;
   userId: string;
+  canManageSendpulseRules: boolean;
   initialPreferences: ClientBoardPreferences;
   hasPaused: boolean;
   calendarDate: string;
@@ -73,6 +75,7 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
   agencies: { id: string; name: string; active?: boolean }[];
 }) {
   const router = useRouter();
+  const [sendpulseRulesOpen, setSendpulseRulesOpen] = useState(false);
   const quoteResult = useSearchParams().get("cotizacion");
   const quoteMessage = quoteResult === "enviada" ? "Cotización enviada al cliente."
     : quoteResult === "guardada" ? "Cotización guardada en la ficha del cliente." : "";
@@ -281,6 +284,11 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
             value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
 
+        {canManageSendpulseRules && <button type="button" aria-haspopup="dialog" onClick={() => setSendpulseRulesOpen(true)}
+          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-white px-2.5 text-sm font-semibold hover:bg-primary/10 sm:px-3 2xl:h-11">
+          <Megaphone size={16} aria-hidden="true" /> Anuncios de SendPulse
+        </button>}
+
         <div ref={filtersMenu} className="relative shrink-0 max-sm:ml-auto" onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) setFiltersOpen(false);
         }} onKeyDown={(event) => {
@@ -369,6 +377,7 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
             </div>}
           </div>)}
         </div>}
+      {sendpulseRulesOpen && <SendpulseAdRulesDialog executives={assignable} onClose={() => setSendpulseRulesOpen(false)} />}
       {archiveMove && <DashboardFormModal eyebrow="Clientes" title="Reactivar cliente" onClose={closeArchiveMove}>
         <form ref={focusArchiveMove} onKeyDown={(event) => { if (event.key === "Escape") closeArchiveMove(); }}
           onSubmit={(event) => { event.preventDefault(); void reactivateClient(); }}>
