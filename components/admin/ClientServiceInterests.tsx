@@ -18,19 +18,24 @@ const serviceIcons: Record<ClientServiceInterest, { icon: LucideIcon; color: str
   BRAND_REGISTRATION: { icon: FileBadge, color: "bg-amber-100 text-amber-800" },
 };
 
-function ServiceIcon({ service }: { service: ClientServiceInterest }) {
+function ServiceIcon({ service, compact = false }: { service: ClientServiceInterest; compact?: boolean }) {
   const { icon: Icon, color } = serviceIcons[service];
   return <span aria-hidden="true" title={CLIENT_SERVICE_INTERESTS[service]}
-    className={`inline-flex size-5 shrink-0 items-center justify-center rounded-md ${color}`}>
-    <Icon size={13} strokeWidth={2} />
+    className={`inline-flex shrink-0 items-center justify-center ${compact ? "size-4 rounded-sm" : "size-5 rounded-md"} ${color}`}>
+    <Icon size={compact ? 11 : 13} strokeWidth={2} />
   </span>;
 }
 
-export function ClientServiceIcons({ services, descriptionId }: { services: ClientServiceInterest[]; descriptionId: string }) {
+export function ClientServiceIcons({ services, descriptionId, compact = false, limit = services.length }: {
+  services: ClientServiceInterest[]; descriptionId: string; compact?: boolean; limit?: number;
+}) {
   if (!services.length) return null;
+  const remaining = services.slice(limit);
   return <>
-    <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-0.5">
-      {services.map((service) => <ServiceIcon key={service} service={service} />)}
+    <span className={`inline-flex min-w-0 max-w-full items-center gap-0.5 ${compact ? "overflow-hidden" : "flex-wrap"}`}>
+      {services.slice(0, limit).map((service) => <ServiceIcon key={service} service={service} compact={compact} />)}
+      {remaining.length > 0 && <span aria-hidden="true" title={remaining.map((service) => CLIENT_SERVICE_INTERESTS[service]).join(", ")}
+        className="shrink-0 rounded-sm bg-white/80 px-0.5 text-[10px] tabular-nums">+{remaining.length}</span>}
     </span>
     <span hidden id={descriptionId}>{services.map((service) => CLIENT_SERVICE_INTERESTS[service]).join(", ")}</span>
   </>;

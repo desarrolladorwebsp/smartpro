@@ -200,8 +200,8 @@ export function occupiedActivityMinutes(intervals: { start: number; end: number 
   return occupied;
 }
 
-export function placeActivityBlocks(intervals: ReturnType<typeof activityIntervals>) {
-  const blocks: (ReturnType<typeof activityIntervals>[number] & { column: number; columns: number })[] = [];
+export function placeActivityBlocks<Interval extends ReturnType<typeof activityIntervals>[number]>(intervals: Interval[]) {
+  const blocks: (Interval & { column: number; columns: number })[] = [];
   let groupStart = 0;
   let groupEnd = 0;
   let columnEnds: number[] = [];

@@ -58,7 +58,7 @@ export function AgendaMeetingRecipients({ meeting, value, onChange, disabled }: 
   const result = useMeetingDetails(meeting.id, meeting.version);
   const options = result?.data?.recipients ?? [];
   return <fieldset disabled={disabled} className="space-y-2 rounded-xl border border-border p-3 text-sm">
-    <legend className="px-1 font-semibold">¿A quién quieres notificar?</legend>
+    <legend className="px-1 font-semibold">¿A quién quieres notificar por correo?</legend>
     <label className="flex cursor-pointer items-center gap-2">
       <input type="radio" name={name} checked={value?.mode === "none"} onChange={() => onChange({ mode: "none", ids: [] })}
         className="size-4 accent-primary" />
@@ -89,8 +89,8 @@ const historyDate = new Intl.DateTimeFormat("es-CL", {
 
 export function AgendaMeetingHistory({ event }: { event: ActivityEvent }) {
   const result = useMeetingDetails(event.id, event.version);
-  return <section aria-label="Historial de la reunión" className="border-t border-border px-4 py-3 text-sm sm:px-5">
-    <h3 className="font-semibold">Historial</h3>
+  return <details className="border-t border-border px-4 py-3 text-sm sm:px-5">
+    <summary className="cursor-pointer rounded-md font-semibold focus-visible:outline-2 focus-visible:outline-primary">Historial de cambios</summary>
     {!result && <p role="status" className="mt-1 text-muted">Cargando historial…</p>}
     {result?.error && <p role="alert" className="mt-1 text-rose-800">{result.error}</p>}
     {result?.data && result.data.history.length === 0 && <p className="mt-1 text-muted">Todavía no hay cambios registrados.</p>}
@@ -100,5 +100,5 @@ export function AgendaMeetingHistory({ event }: { event: ActivityEvent }) {
         <p className="whitespace-pre-wrap wrap-anywhere text-muted">{content}</p>
       </li>)}
     </ul>
-  </section>;
+  </details>;
 }

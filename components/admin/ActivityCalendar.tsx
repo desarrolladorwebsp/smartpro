@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
 import { Bell, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, Move, SlidersHorizontal, Trash2, Video, Wallet, X } from "lucide-react";
 
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
-import { ActivityConflictIcon, ActivityDetails, ActivityHoliday, ActivityLegend, ActivityLegendHelp, ActivityMonth, ActivityStatusIcon, activityCardAppearance, activityConflictLabel, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
+import { ActivityConflictIcon, ActivityDetails, ActivityHoliday, ActivityLegend, ActivityLegendHelp, ActivityMonth, ActivityStatusIcon, ZoomCardClient, activityCardAppearance, activityConflictLabel, zoomCardClientName, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
 import { ActivityEditor, activityEndpoint, eventTimeLabel, updateActivityArchive, updateActivitySchedule } from "@/components/admin/ActivityEditor";
 import { ActivityAgendaEntry, ActivityMobileAgenda } from "@/components/admin/ActivityMobileAgenda";
 import { saveAgendaMeeting } from "@/components/admin/AgendaMeetingActions";
@@ -18,7 +18,7 @@ import type { CalendarCollectionDue } from "@/lib/sales/collections";
 import { ActivityScheduleDialog, type ActivityScheduleChange } from "@/components/admin/ActivityScheduleDialog";
 import { DashboardFormModal } from "@/components/admin/dashboard-form";
 import { useActivityScheduleGesture } from "@/components/admin/useActivityScheduleGesture";
-import { parseCalendarDate } from "@/lib/calendar-slots";
+import { announceCalendarChange, calendarUpdateChannel, parseCalendarDate } from "@/lib/calendar-slots";
 import {
   activityBlocksSchedule, activityCalendarRange, activityDisplayRange, activityIntervals, activityStatusLabels, activityStatusOf,
   canAdjustActivitySchedule, hasActivityStatus, moveActivityCalendar, occupiedActivityMinutes, placeActivityBlocks,
@@ -41,17 +41,10 @@ const agendaEndHour = 20;
 const hourColumnWidth = 62;
 const weekColumnMinimum = 154;
 const readableCardWidth = 118;
+const zoomCardMinimumHeight = 76;
 const hourLabel = (hour: number) => String(hour).padStart(2, "0") + ":00";
 const button = "inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-border bg-white px-3 text-sm font-semibold hover:border-primary/30 hover:bg-primary/5";
-const agendaChannel = "smartpro-work-activities";
 const normalizeClientSearch = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CL").trim();
-
-function announceAgendaChange() {
-  if (typeof BroadcastChannel === "undefined") return;
-  const channel = new BroadcastChannel(agendaChannel);
-  channel.postMessage("updated");
-  channel.close();
-}
 
 function formatMinutes(minutes: number) {
   const hours = Math.floor(minutes / 60);
@@ -63,7 +56,8 @@ type Column = { key: string; day: string; label: string; executive?: string; occ
 type OpenEditor = { start: string; event?: ActivityEvent; executive?: string };
 type PendingScheduleChange = ActivityScheduleChange & { columnKey?: string; editEndOnly?: boolean };
 
-type PlacedBlock = ReturnType<typeof placeActivityBlocks>[number];
+type TimelineInterval = ReturnType<typeof activityIntervals>[number] & { scheduledEnd: number };
+type PlacedBlock = ReturnType<typeof placeActivityBlocks<TimelineInterval>>[number];
 type TimelineGroup = { start: number; end: number; blocks: PlacedBlock[] };
 
 function groupTimelineBlocks(blocks: PlacedBlock[]) {
@@ -82,18 +76,25 @@ function groupTimelineBlocks(blocks: PlacedBlock[]) {
 
 function groupCaption(group: TimelineGroup) {
   const count = group.blocks.length;
-  return group.blocks[0].columns === count ? `${count} actividades simultáneas` : `${count} actividades en este tramo`;
+  const latestStart = group.blocks[count - 1].start;
+  return group.blocks.every(({ scheduledEnd }) => latestStart < scheduledEnd)
+    ? `${count} actividades simultáneas` : `${count} actividades en este tramo`;
 }
 
 function minuteLabel(minutes: number) {
   return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
+function groupTimeLabel(group: TimelineGroup) {
+  return `${minuteLabel(group.start)}–${minuteLabel(Math.max(...group.blocks.map(({ scheduledEnd }) => scheduledEnd)))}`;
+}
+
 function stackCardPosition(block: PlacedBlock, group: TimelineGroup, hourHeight: number, offset: number) {
   const minutesToPixels = hourHeight / 60;
   const height = (block.end - block.start) * minutesToPixels;
+  const minimum = block.event.meeting ? zoomCardMinimumHeight : 19;
   return {
-    top: (block.start - group.start) * minutesToPixels + Math.min(offset, Math.max(0, height - 19)),
+    top: (block.start - group.start) * minutesToPixels + Math.min(offset, Math.max(0, height - minimum)),
     bottom: (group.end - block.end) * minutesToPixels,
   };
 }
@@ -116,9 +117,9 @@ function visibleStackLabel(
 
 const stackEventKey = (event: ActivityEvent) => `${event.kind}:${event.id}`;
 
-function Timeline({ columns, view, selected, ready, startHour, endHour, names, clientNames, clientById, types, getConflictLabel,
+function Timeline({ columns, view, selected, ready, startHour, endHour, names, clientById, types, getConflictLabel,
   pendingSchedule, onProposeSchedule, onEditSchedule, onCreate, onSelect, onDay }: {
-  columns: Column[]; view: "Día" | "Semana"; selected: string; names: Map<string, string>; clientNames: Map<string, string>;
+  columns: Column[]; view: "Día" | "Semana"; selected: string; names: Map<string, string>;
   clientById: ReadonlyMap<string, CalendarClient>;
   types: ReadonlyMap<string, ActivityTypeChoice>;
   ready: boolean; startHour: number; endHour: number;
@@ -167,7 +168,12 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
   const layouts = columns.map((column) => ({
     column,
     holiday: chileanPublicHoliday(column.day),
-    groups: groupTimelineBlocks(placeActivityBlocks(column.intervals)),
+    // Reserve room for Zoom metadata only in the layout. Dragging and conflicts use the real event times.
+    groups: groupTimelineBlocks(placeActivityBlocks(column.intervals.map((interval) => ({
+      ...interval,
+      scheduledEnd: interval.end,
+      end: interval.event.meeting ? Math.max(interval.end, interval.start + zoomCardMinimumHeight * 60 / hourHeight) : interval.end,
+    })))),
   }));
   function needsGroup(group: TimelineGroup) {
     const lanes = group.blocks[0].columns;
@@ -230,13 +236,16 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                 const expanded = selectedGroup === group;
                 const caption = groupCaption(group);
                 const conflicts = [...new Set(group.blocks.flatMap(({ event }) => getConflictLabel(event, undefined, display) ?? []))].join(" · ");
-                const time = `${minuteLabel(group.start)}–${minuteLabel(group.end)}`;
+                const time = groupTimeLabel(group);
                 const height = (group.end - group.start) * hourHeight / 60;
                 const selection = frontSelection?.day === column.day
                   ? group.blocks.find(({ event }) => stackEventKey(event) === frontSelection.eventKey)
                   : undefined;
                 const frontBlock = selection ?? group.blocks[0];
                 const front = frontBlock.event;
+                const frontClient = clientById.get(front.clientKey ?? "");
+                const frontClientName = front.meeting ? zoomCardClientName(frontClient) : undefined;
+                const frontServicesId = `${groupPanelId}-${column.key}-${front.id}-services`;
                 const frontStatus = activityStatusOf(front);
                 const backCards = group.blocks.filter((block) => block !== frontBlock).slice(0, 2).reverse();
                 const step = Math.min(7, Math.floor(height / (backCards.length + 4)));
@@ -260,21 +269,31 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                     const label = visibleStackLabel(position, [...backPositions.slice(index + 1), frontPosition], height);
                     const time = eventTimeLabel(event);
                     const status = activityStatusOf(event);
-                    const description = [event.title, time, hasActivityStatus(event) && activityStatusLabels[status]].filter(Boolean).join(" · ");
+                    const client = clientById.get(event.clientKey ?? "");
+                    const servicesId = `${groupPanelId}-${column.key}-${event.id}-services`;
+                    const description = [event.title, time, event.meeting && zoomCardClientName(client), hasActivityStatus(event) && activityStatusLabels[status]].filter(Boolean).join(" · ");
+                    const adjustable = canAdjustActivitySchedule(event);
+                    const previewing = adjustable && preview?.event.id === event.id;
                     const left = index * step;
                     return <button key={stackEventKey(event)} type="button"
-                      aria-label={`Traer al frente: ${description}`} title={description}
-                      className="absolute overflow-hidden rounded-md text-left text-xs leading-tight ring-1 ring-black/10 ring-inset hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary"
+                      aria-label={`Traer al frente: ${description}`} title={adjustable ? `${description} · Arrastra para mover` : description}
+                      aria-describedby={event.meeting && label.height >= 60 && client?.serviceInterests?.length ? servicesId : undefined}
+                      className={`absolute overflow-hidden rounded-md text-left text-xs leading-tight ring-1 ring-black/10 ring-inset hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary ${adjustable ? "cursor-grab select-none active:cursor-grabbing" : ""} ${previewing ? "opacity-40" : ""}`}
                       style={{ ...style, ...position, left, right: offset - left }}
-                      onClick={(e) => bringToFront(column.day, event,
-                        e.currentTarget.parentElement?.querySelector<HTMLButtonElement>("[data-activity-stack-front]") ?? null)}>
+                      onPointerDown={adjustable ? (e) => gesture.begin(e, event, column.key, "move") : undefined}
+                      onClick={(e) => {
+                        if (adjustable && gesture.consumeClick(e)) return;
+                        bringToFront(column.day, event,
+                          e.currentTarget.parentElement?.querySelector<HTMLButtonElement>("[data-activity-stack-front]") ?? null);
+                      }}>
                       {label.height >= 22 && <span className="pointer-events-none absolute inset-x-0 flex min-w-0 flex-col justify-center px-1.5" style={label} aria-hidden="true">
                         <span className="flex min-w-0 items-start gap-1 font-bold">
                           <Icon size={13} className="mt-px shrink-0" />
-                          <span className={`min-w-0 flex-1 ${label.height >= 52 ? "line-clamp-2" : "truncate"}`}>{event.title}</span>
+                          <span className={`min-w-0 flex-1 ${!event.meeting && label.height >= 52 ? "line-clamp-2" : "truncate"}`}>{event.title}</span>
                           {hasActivityStatus(event) && <ActivityStatusIcon status={status} compact />}
                         </span>
                         {label.height >= 36 && <span className="truncate tabular-nums">{time}</span>}
+                        {event.meeting && label.height >= 46 && <ZoomCardClient client={client} servicesId={servicesId} compact showServices={label.height >= 60} />}
                       </span>}
                     </button>;
                   })}
@@ -285,8 +304,9 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                       ${adjustable && preview?.event.id === front.id ? "opacity-40" : ""}`}
                     style={{ ...frontColors, ...frontPosition, left: offset, paddingBottom: contentHeight >= 19 ? gripHeight : 0 }}
                     aria-expanded={expanded} aria-controls={expanded ? groupPanelId : undefined}
-                    title={adjustable ? `Arrastra «${front.title}» para moverla` : `${caption} · ${time}`}
-                    aria-label={[caption, column.label, time, conflicts, `Al frente: ${front.title}`, hasActivityStatus(front) && activityStatusLabels[frontStatus]].filter(Boolean).join(" · ")}
+                    title={[adjustable ? `Arrastra «${front.title}» para moverla` : `${caption} · ${time}`, frontClientName].filter(Boolean).join(" · ")}
+                    aria-label={[caption, column.label, time, conflicts, `Al frente: ${front.title}`, frontClientName, hasActivityStatus(front) && activityStatusLabels[frontStatus]].filter(Boolean).join(" · ")}
+                    aria-describedby={front.meeting && frontClient?.serviceInterests?.length ? frontServicesId : undefined}
                     onPointerDown={adjustable ? (e) => gesture.begin(e, front, column.key, "move") : undefined}
                     onClick={(e) => {
                       if (gesture.consumeClick(e)) return;
@@ -309,6 +329,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                         <ChevronDown size={12} className={expanded ? "rotate-180" : ""} />
                       </span>
                     </span>}
+                    {front.meeting && <ZoomCardClient client={frontClient} servicesId={frontServicesId} compact />}
                   </button>
                   {hasGrip && resizeGrip(front, column, { left: offset, bottom: frontPosition.bottom, height: gripHeight, color: frontColors.color })}
                 </div>;
@@ -324,18 +345,18 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                   width: `calc(${100 / count}% - 4px)`,
                 };
                 const assignees = event.assigneeIds.map((id) => names.get(id)).filter(Boolean).join(", ");
-                const client = event.clientKey ? clientNames.get(event.clientKey) : "";
-                const services = height >= 60 ? clientById.get(event.clientKey ?? "")?.serviceInterests ?? [] : [];
+                const client = clientById.get(event.clientKey ?? "");
+                const services = event.meeting || height >= 60 ? client?.serviceInterests ?? [] : [];
                 const servicesId = `${groupPanelId}-${column.key}-${event.id}-services`;
                 const time = eventTimeLabel(event);
                 const status = activityStatusOf(event);
                 const conflict = getConflictLabel(event, column.executive, display);
-                const label = [event.title, typeLabel, time, assignees, client, hasActivityStatus(event) && activityStatusLabels[status], conflict].filter(Boolean).join(" · ");
+                const label = [event.title, typeLabel, time, event.meeting ? zoomCardClientName(client) : client?.name, assignees, hasActivityStatus(event) && activityStatusLabels[status], conflict].filter(Boolean).join(" · ");
                 const adjustable = canAdjustActivitySchedule(event);
                 const hasGrip = adjustable && event.end <= display.end;
                 const previewing = adjustable && preview?.event.id === event.id;
                 return <div key={event.kind + event.id} style={style} className={`group absolute min-w-0 rounded-md motion-safe:transition-opacity ${previewing ? "opacity-40" : ""}`}>
-                  <button type="button" title={label} aria-label={label} aria-describedby={services.length ? servicesId : undefined}
+                  <button type="button" title={adjustable ? `${label} · Arrastra para mover` : label} aria-label={label} aria-describedby={services.length ? servicesId : undefined}
                     className={`flex h-full w-full min-w-0 flex-col justify-center overflow-hidden rounded-md px-1.5 text-left text-xs leading-tight hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary ${adjustable ? "cursor-grab select-none active:cursor-grabbing" : ""} ${hasGrip && height >= 34 ? "pb-2" : ""}`}
                     onPointerDown={adjustable ? (e) => gesture.begin(e, event, column.key, "move") : undefined}
                     onClick={(e) => { if (!adjustable || !gesture.consumeClick(e)) onSelect(event); }}>
@@ -346,8 +367,10 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                       {hasActivityStatus(event) && <ActivityStatusIcon status={status} compact />}
                     </span>
                     {height >= 34 && <span className="w-full truncate tabular-nums">{time}</span>}
-                    {height >= 60 && <span className="flex w-full min-w-0 items-center gap-1 overflow-hidden">
-                      <span className="truncate">{[view === "Semana" ? assignees : null, client].filter(Boolean).join(" · ")}</span>
+                    {event.meeting && <ZoomCardClient client={client} servicesId={servicesId} compact />}
+                    {event.meeting && view === "Semana" && height >= 92 && assignees && <span className="w-full truncate">{assignees}</span>}
+                    {!event.meeting && height >= 60 && <span className="flex w-full min-w-0 items-center gap-1 overflow-hidden">
+                      <span className="truncate">{[view === "Semana" ? assignees : null, client?.name].filter(Boolean).join(" · ")}</span>
                       <ClientServiceIcons services={services} descriptionId={servicesId} />
                     </span>}
                   </button>
@@ -371,7 +394,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 id={`${groupPanelId}-title`} ref={groupHeading} tabIndex={-1} className="font-bold outline-none">{groupCaption(selectedGroup)}</h3>
-          <p className="text-sm text-muted first-letter:uppercase">{selectedLayout.column.label} · {minuteLabel(selectedGroup.start)}–{minuteLabel(selectedGroup.end)}</p>
+          <p className="text-sm text-muted first-letter:uppercase">{selectedLayout.column.label} · {groupTimeLabel(selectedGroup)}</p>
         </div>
         <div className="flex items-center gap-2">
           <button type="button" className={button} onClick={() => { setOpenGroup(null); onDay(selectedLayout.column.day); }}>Ver día</button>
@@ -379,12 +402,12 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
         </div>
       </div>
       {selectedGroup.blocks.some(({ event }) => canAdjustActivitySchedule(event)) &&
-        <p className="text-sm text-muted">Selecciona una actividad para moverla o ajustar su duración desde la tarjeta superior.</p>}
+        <p className="text-sm text-muted">Arrastra una tarjeta visible para moverla. Para ajustar su duración, selecciónala primero.</p>}
       <ul className="grid gap-2 xl:grid-cols-2">
         {selectedGroup.blocks.map(({ event }) => <li key={event.kind + event.id} className="flex min-w-0 items-center gap-2">
           <div className="min-w-0 flex-1">
             <ActivityAgendaEntry event={event} type={types.get(event.typeId ?? "")} assignees={event.assigneeIds.flatMap((id) => names.get(id) ?? [])}
-              client={clientNames.get(event.clientKey ?? "")}
+              client={clientById.get(event.clientKey ?? "")}
               conflictLabel={getConflictLabel(event, undefined, activityDisplayRange(selectedLayout.column.day, startHour * 60, endHour * 60))}
               onSelect={onSelect} />
           </div>
@@ -492,7 +515,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
 
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
-    const channel = new BroadcastChannel(agendaChannel);
+    const channel = new BroadcastChannel(calendarUpdateChannel);
     channel.onmessage = () => setRefresh((value) => value + 1);
     return () => channel.close();
   }, []);
@@ -603,7 +626,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
           : meetingChange ? "Horario de Zoom actualizado. El cambio quedó registrado en el historial."
             : "Horario actualizado. El cambio quedó registrado en Notas.";
       setNotice(meetingChange?.notificationFailed ? message + " Algunos avisos no se pudieron enviar." : message);
-      announceAgendaChange();
+      announceCalendarChange();
       setRefresh((value) => value + 1);
       if (meetingChange) router.refresh();
     } catch (error) {
@@ -624,7 +647,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
 
     setDetail((current) => current ? merge(current) : current);
     setLoaded((current) => ({ ...current, events: current.events.map(merge) }));
-    announceAgendaChange();
+    announceCalendarChange();
     setRefresh((value) => value + 1);
   }
 
@@ -635,7 +658,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
     setNotice("");
     try {
       await updateActivityArchive(event, false);
-      announceAgendaChange();
+      announceCalendarChange();
       setLoaded((previous) => ({ ...previous, events: previous.events.filter(({ id }) => id !== event.id) }));
       setNotice("Actividad recuperada. Ya aparece en la agenda.");
     } catch (error) {
@@ -794,17 +817,17 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
             </ul>}
             </div> : view === "Mes" ? <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain max-lg:[@media(max-height:640px)]:overflow-visible">
               <ActivityMonth key={selected.slice(0, 7)} days={days} today={today} selected={selected} events={visible}
-                types={typeById} ready={ready} getConflictLabel={getConflictLabel} onSelect={setDetail} onSelectDay={setSelected} onOpenDay={openDay} />
+                types={typeById} clientById={clientById} ready={ready} getConflictLabel={getConflictLabel} onSelect={setDetail} onSelectDay={setSelected} onOpenDay={openDay} />
             </div>
             : <>
               <div id={mobileTimelineId} className={`min-h-0 flex-1 flex-col ${mobileTimeline ? "flex" : "hidden lg:flex"}`}>
                 {dayHoliday && <div className="shrink-0 border-b border-border px-3 py-2 sm:px-4"><ActivityHoliday name={dayHoliday} /></div>}
-                <Timeline columns={columns} view={view} selected={selected} ready={ready} startHour={startHour} endHour={endHour} names={names} clientNames={clientNames} clientById={clientById}
+                <Timeline columns={columns} view={view} selected={selected} ready={ready} startHour={startHour} endHour={endHour} names={names} clientById={clientById}
                   types={typeById} getConflictLabel={getConflictLabel} pendingSchedule={pendingSchedule}
                   onProposeSchedule={(proposal) => proposeSchedule({ ...proposal, mode: proposal.action })} onEditSchedule={editSchedule}
                   onCreate={(start, executive) => setEditing({ start, executive })} onSelect={setDetail} onDay={openDay} />
               </div>
-              {!mobileTimeline && <ActivityMobileAgenda days={days} events={visible} types={typeById} names={names} clientNames={clientNames} ready={ready}
+              {!mobileTimeline && <ActivityMobileAgenda days={days} events={visible} types={typeById} names={names} clientById={clientById} ready={ready}
                 startMinute={startHour * 60} endMinute={endHour * 60} getConflictLabel={getConflictLabel} onSelect={setDetail} />}
             </>}
         </div>
@@ -865,7 +888,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
         router.refresh();
       }}
       onMeetingSaved={(meeting, message) => {
-        announceAgendaChange();
+        announceCalendarChange();
         setSelected(meeting.date);
         setNotice([calendarEditor.event ? "Reunión actualizada." : "Reunión agendada.", message].filter(Boolean).join(" "));
         setRefresh((n) => n + 1);
@@ -878,14 +901,14 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
       executives={executives} clients={clients} agencies={agencies} types={types} onClose={() => { setEditing(null); setRefresh((n) => n + 1); }}
       onTypeAdded={(added) => setTypes((current) => [...current.filter(({ id }) => id !== added.id), added].sort((a, b) => a.name.localeCompare(b.name, "es")))}
       onArchived={() => {
-        announceAgendaChange();
+        announceCalendarChange();
         setLoaded((previous) => ({ ...previous, events: previous.events.filter(({ id, kind }) => kind !== "activity" || id !== editing.event?.id) }));
         setEditing(null);
         setNotice("Actividad movida a la papelera.");
         setRefresh((n) => n + 1);
       }}
       onSaved={(event) => {
-        announceAgendaChange();
+        announceCalendarChange();
         setEditing(null);
         setSelected(event.start.slice(0, 10));
         setNotice("Actividad guardada.");

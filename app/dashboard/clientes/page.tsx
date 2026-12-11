@@ -18,6 +18,7 @@ import { listContactedClientsWithUnsentQuotes } from "@/lib/quotes/repository";
 import { loadClientBoardPreferences } from "@/lib/clients/board-preferences-repository";
 import { resolveClientBoardPreferences } from "@/lib/clients/board-preferences";
 import { listWorkActivityAgencies } from "@/lib/work-activities/repository";
+import { listClientZoomMeetings } from "@/lib/clients/zoom-meetings-repository";
 
 export const dynamic = "force-dynamic";
 
@@ -31,11 +32,13 @@ export default function ClientsPage({ searchParams }: { searchParams: Promise<{ 
 
 async function ClientsPageContent({ searchParams }: { searchParams: Promise<{ empresa?: string }> }) {
   const session = await requireAdminSession();
+  const now = new Date();
 
   let clients: ClientRecord[] = [];
   let businesses: BusinessProfile[] = [];
   let executives: Awaited<ReturnType<typeof listAssignableExecutives>> = [];
   let agencies: Awaited<ReturnType<typeof listWorkActivityAgencies>> = [];
+  let zoomMeetings: Awaited<ReturnType<typeof listClientZoomMeetings>> = [];
   let quoteIndicators: Awaited<ReturnType<typeof listCrmQuoteIndicators>> = {};
   let contactedWithUnsentQuotes: string[] = [];
   let preferences = resolveClientBoardPreferences(null);
@@ -43,13 +46,17 @@ async function ClientsPageContent({ searchParams }: { searchParams: Promise<{ em
 
   try {
     await reactivatePausedCrmClients();
-    [clients, businesses, executives, quoteIndicators, contactedWithUnsentQuotes, preferences, agencies] = await Promise.all([
+    [clients, businesses, executives, quoteIndicators, contactedWithUnsentQuotes, preferences, agencies, zoomMeetings] = await Promise.all([
       listClients(), listBusinesses(), listAssignableExecutives(), listCrmQuoteIndicators(), listContactedClientsWithUnsentQuotes(),
       loadClientBoardPreferences(session.id).catch((error) => {
         console.error("[smartpro:clients:board-preferences]", error);
         return resolveClientBoardPreferences(null);
       }),
       listWorkActivityAgencies(),
+      listClientZoomMeetings(session, now).catch((error) => {
+        console.error("[smartpro:clients:zoom-meetings]", error);
+        return [];
+      }),
     ]);
   } catch (error) {
     console.error("[smartpro:dashboard:clientes] Error de conexión a la base de datos", error);
@@ -77,7 +84,9 @@ async function ClientsPageContent({ searchParams }: { searchParams: Promise<{ em
     initialPreferences={preferences}
     preferenceKey={`smartpro:crm:collapsed:${session.email.trim().toLowerCase()}`}
     hasPaused={hasPaused}
-    calendarDate={calendarToday()}
+    calendarDate={calendarToday(now)}
+    initialNow={now.getTime()}
+    zoomMeetings={zoomMeetings}
     zoomConfigured={Boolean(zoomCalendarConfig())}
     agencies={agencies}
     initialClients={clients}

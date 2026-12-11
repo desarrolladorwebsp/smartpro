@@ -30,7 +30,7 @@ export async function GET(request: Request) {
       listQuotes(businessId ? { businessId } : { clientId, individualOnly: true }),
       prisma.calendarZoomMeeting.findMany({
         where: { clientKey, ownerEmail: session.email.toLowerCase(), joinUrl: { not: null } },
-        select: { id: true, date: true, time: true, title: true, duration: true, joinUrl: true },
+        select: { id: true, date: true, time: true, title: true, duration: true, joinUrl: true, status: true },
         orderBy: [{ date: "asc" }, { time: "asc" }],
       }),
       businessId ? listSendpulseConversationOptions(businessId, session) : [],

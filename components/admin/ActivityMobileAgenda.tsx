@@ -1,7 +1,9 @@
 import { AlertTriangle } from "lucide-react";
+import { useId } from "react";
 
-import { ActivityHoliday, ActivityStatusIcon, activityCardAppearance, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
+import { ActivityHoliday, ActivityStatusIcon, ZoomCardClient, activityCardAppearance, zoomCardClientName, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
 import { eventTimeLabel } from "@/components/admin/ActivityEditor";
+import type { CalendarClient } from "./calendar-types";
 import { parseCalendarDate } from "@/lib/calendar-slots";
 import { activityDisplayRange, activityIntervals, activityStatusLabels, activityStatusOf, hasActivityStatus, type ActivityEvent, type ActivityTypeChoice } from "@/lib/work-activities/calendar";
 import { chileanPublicHoliday } from "@/lib/work-activities/chilean-holidays";
@@ -17,11 +19,12 @@ export function ActivityAgendaEntry({ event, type, assignees, client, conflictLa
   event: ActivityEvent;
   type?: ActivityTypeChoice;
   assignees: string[];
-  client?: string;
+  client?: CalendarClient;
   conflictLabel?: string;
   onSelect: (event: ActivityEvent) => void;
 }) {
   const { Icon, label, style } = activityCardAppearance(event, type);
+  const servicesId = useId();
   const time = eventTimeLabel(event);
   const status = activityStatusOf(event);
   const statusLabel = hasActivityStatus(event) ? activityStatusLabels[status] : "";
@@ -30,7 +33,8 @@ export function ActivityAgendaEntry({ event, type, assignees, client, conflictLa
   return <button
     type="button"
     style={style}
-    aria-label={[event.title, label, time, people, client, statusLabel, conflictLabel].filter(Boolean).join(" · ")}
+    aria-label={[event.title, label, time, event.meeting ? zoomCardClientName(client) : client?.name, people, statusLabel, conflictLabel].filter(Boolean).join(" · ")}
+    aria-describedby={event.meeting && client?.serviceInterests?.length ? servicesId : undefined}
     onClick={() => onSelect(event)}
     className="flex min-h-11 w-full min-w-0 items-start gap-2 rounded-lg px-3 py-2.5 text-left leading-snug hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary"
   >
@@ -38,7 +42,8 @@ export function ActivityAgendaEntry({ event, type, assignees, client, conflictLa
     <span className="flex min-w-0 flex-1 flex-col gap-1 wrap-anywhere">
       <span className="text-sm font-semibold">{event.title}</span>
       <span className="text-xs tabular-nums">{label} · {time}</span>
-      <span className="text-xs">{people}{client && ` · ${client}`}</span>
+      {event.meeting && <ZoomCardClient client={client} servicesId={servicesId} />}
+      <span className="text-xs">{people}{!event.meeting && client && ` · ${client.name}`}</span>
       {conflictLabel && <span className="inline-flex w-fit max-w-full items-start gap-1 rounded bg-rose-100 px-1.5 py-0.5 text-xs font-semibold text-rose-900">
         <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
         {conflictLabel}
@@ -52,12 +57,12 @@ function minuteLabel(minute: number) {
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 }
 
-export function ActivityMobileAgenda({ days, events, types, names, clientNames, startMinute, endMinute, ready, getConflictLabel, onSelect }: {
+export function ActivityMobileAgenda({ days, events, types, names, clientById, startMinute, endMinute, ready, getConflictLabel, onSelect }: {
   days: readonly string[];
   events: ActivityEvent[];
   types: ReadonlyMap<string, ActivityTypeChoice>;
   names: ReadonlyMap<string, string>;
-  clientNames?: ReadonlyMap<string, string>;
+  clientById: ReadonlyMap<string, CalendarClient>;
   startMinute: number;
   endMinute: number;
   ready: boolean;
@@ -94,7 +99,7 @@ export function ActivityMobileAgenda({ days, events, types, names, clientNames, 
               event={event}
               type={types.get(event.typeId ?? "")}
               assignees={event.assigneeIds.flatMap((id) => names.get(id) ?? [])}
-              client={event.clientKey ? clientNames?.get(event.clientKey) : undefined}
+              client={clientById.get(event.clientKey ?? "")}
               conflictLabel={getConflictLabel(event, undefined, display)}
               onSelect={onSelect}
             />

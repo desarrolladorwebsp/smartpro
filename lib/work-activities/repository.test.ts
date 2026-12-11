@@ -14,6 +14,7 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
   process.env.DB_HOST = "";
 
   const { prisma } = await import("../db");
+  const { createMeetingNote, listMeetingNotes } = await import("./meeting-notes");
   const { activityNoteInput, createActivityNote, listActivityNotes } = await import("./notes");
   const { activityArchive, activityReschedule, activityWrite, confirmWorkActivity, listArchivedWorkActivities, listWorkActivityEvents, rescheduleWorkActivity,
     saveWorkActivity, setWorkActivityArchive, setWorkActivityStatus } = await import("./repository");
@@ -68,7 +69,22 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
     const visible = calendarEventsWithConflicts(otherEvents, false);
     assert.ok(!visible.some((event) => event.id === meetingId));
     assert.equal(visible.find((event) => event.id === id)?.conflicts?.[0]?.kind, "meeting");
-    const viewer = { email: meeting.ownerEmail, role: "EXECUTIVE" as const };
+    const viewer = { id: firstAssignee, email: meeting.ownerEmail, role: "EXECUTIVE" as const };
+    const otherViewer = { id: secondAssignee, email: `${secondAssignee}@example.invalid`, role: "EXECUTIVE" as const };
+    const adminViewer = { ...otherViewer, role: "ADMIN" as const };
+    const meetingNoteInput = activityNoteInput.parse({ content: "Preparar el material para Zoom.", requestId: randomUUID() });
+    assert.deepEqual(await listMeetingNotes(meetingId, viewer), []);
+    const [meetingNote, retriedMeetingNote] = await Promise.all([
+      createMeetingNote(meetingId, viewer, meetingNoteInput),
+      createMeetingNote(meetingId, viewer, meetingNoteInput),
+    ]);
+    assert.deepEqual(meetingNote, retriedMeetingNote);
+    assert.equal(meetingNote.authorName, "Equipo QA");
+    assert.equal(meetingNote.content, meetingNoteInput.content);
+    assert.deepEqual(await listMeetingNotes(meetingId, adminViewer), [meetingNote]);
+    await assert.rejects(listMeetingNotes(meetingId, otherViewer), { status: 404 });
+    await assert.rejects(createMeetingNote(meetingId, adminViewer, meetingNoteInput), { status: 404 });
+    await assert.rejects(createMeetingNote(meetingId, viewer, { ...meetingNoteInput, content: "Otra nota." }), { status: 409 });
     await prisma.calendarZoomMeeting.update({ where: { id: meetingId }, data: {
       status: "cancelled", joinUrl: null, slotReservation: null, agendaVersion: randomUUID(),
     } });
@@ -80,6 +96,7 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
     } });
     const reactivated = await listWorkActivityEvents(from, to, viewer);
     const zoom = reactivated.find((event) => event.id === meetingId)!;
+    assert.deepEqual(await listMeetingNotes(meetingId, viewer), [meetingNote]);
     assert.deepEqual(activityConflicts(reactivated, zoom.start, zoom.end, zoom.assigneeIds, meetingId, "meeting")
       .map(({ event }) => event.kind), ["activity"]);
 

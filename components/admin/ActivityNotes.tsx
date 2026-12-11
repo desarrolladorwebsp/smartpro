@@ -7,14 +7,13 @@ const noteDate = new Intl.DateTimeFormat("es-CL", {
 });
 type NoteHistory = { status: "loading" | "ready" | "error"; notes: ActivityNote[] };
 
-export function ActivityNotes({ activityId, sectionId, compose, inputRef, onFinish }: {
-  activityId: string;
+export function ActivityNotes({ endpoint, sectionId, compose, inputRef, onFinish }: {
+  endpoint: string;
   sectionId: string;
   compose: boolean;
   inputRef: RefObject<HTMLTextAreaElement | null>;
   onFinish: () => void;
 }) {
-  const endpoint = `/api/actividades/${encodeURIComponent(activityId)}/notas`;
   const headingId = useId();
   const inputId = useId();
   const submission = useRef<{ content: string; requestId: string } | null>(null);
@@ -110,7 +109,7 @@ export function ActivityNotes({ activityId, sectionId, compose, inputRef, onFini
       <button type="button" className="rounded-md px-1.5 py-1 font-semibold text-primary hover:bg-primary/5"
         onClick={() => { setHistory((current) => ({ ...current, status: "loading" })); setReload((current) => current + 1); }}>Reintentar</button>
     </div>}
-    {history.status === "ready" && history.notes.length === 0 && <p className="text-sm text-muted">Todavía no hay notas para esta actividad.</p>}
+    {history.status === "ready" && history.notes.length === 0 && <p className="text-sm text-muted">Todavía no hay notas.</p>}
     {history.notes.length > 0 && <ol className="divide-y divide-border overflow-hidden rounded-xl border border-border">
       {history.notes.map((note) => <li key={note.id} className="space-y-1.5 px-3 py-2.5">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { AlertTriangle, CalendarClock, CalendarOff, Check, Clapperboard, Clock3, Film, FolderUp, Info, ListTodo, Radio, StickyNote, Video, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarClock, CalendarOff, Check, Clapperboard, Clock3, Film, FolderUp, Info, ListTodo, Radio, StickyNote, UserRound, Video, X, type LucideIcon } from "lucide-react";
 
 import { activityEndpoint, eventTimeLabel } from "@/components/admin/ActivityEditor";
 import { ActivityNotes } from "@/components/admin/ActivityNotes";
@@ -34,6 +34,23 @@ const statusAppearance: Record<ActivityStatus, { Icon: LucideIcon; background: s
   completed: { Icon: Check, background: "#6EE7A0", foreground: "#0F5132" },
 };
 const executiveList = new Intl.ListFormat("es-CL");
+
+export function zoomCardClientName(client: CalendarClient | undefined) {
+  return client?.name || "Sin cliente asociado";
+}
+
+export function ZoomCardClient({ client, servicesId, compact, showServices = true }: {
+  client?: CalendarClient; servicesId: string; compact?: boolean; showServices?: boolean;
+}) {
+  const name = zoomCardClientName(client);
+  return <span className="flex w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-none">
+    <span className={`flex min-w-0 max-w-full items-center gap-1 ${compact ? "w-full" : ""}`}>
+      <UserRound size={12} className="shrink-0" aria-hidden="true" />
+      <span className={`min-w-0 ${compact ? "truncate" : "wrap-anywhere"}`} title={name}>{name}</span>
+    </span>
+    {showServices && <ClientServiceIcons services={client?.serviceInterests ?? []} descriptionId={servicesId} compact={compact} limit={compact ? 5 : undefined} />}
+  </span>;
+}
 
 function background({ background, foreground }: { background: string; foreground: string }) {
   return { backgroundColor: background, color: foreground };
@@ -144,21 +161,23 @@ export function ActivityLegendHelp() {
   </>;
 }
 
-function ActivityCard({ event, type, inMonth, conflictLabel, onSelect }: {
-  event: ActivityEvent; type?: ActivityTypeChoice; inMonth?: boolean; conflictLabel?: string; onSelect: (event: ActivityEvent) => void;
+function ActivityCard({ event, type, client, inMonth, conflictLabel, onSelect }: {
+  event: ActivityEvent; type?: ActivityTypeChoice; client?: CalendarClient; inMonth?: boolean; conflictLabel?: string; onSelect: (event: ActivityEvent) => void;
 }) {
+  const servicesId = useId();
   const { Icon, label, style } = activityCardAppearance(event, type);
   const time = eventTimeLabel(event);
   const status = activityStatusOf(event);
   const statusLabel = hasActivityStatus(event) ? activityStatusLabels[status] : "";
-  const description = [event.title, label, time, statusLabel, conflictLabel].filter(Boolean).join(" · ");
-  return <button type="button" aria-label={description} title={description} style={style}
+  const description = [event.title, label, time, event.meeting && zoomCardClientName(client), statusLabel, conflictLabel].filter(Boolean).join(" · ");
+  return <button type="button" aria-label={description} aria-describedby={event.meeting && client?.serviceInterests?.length ? servicesId : undefined} title={description} style={style}
     className={`flex w-full min-w-0 items-start gap-1.5 rounded-lg text-left leading-snug hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary ${inMonth ? "px-1.5 py-1.5 text-xs" : "min-h-11 px-3 py-2 text-sm"}`}
     onClick={() => onSelect(event)}>
     <Icon size={14} className="mt-px shrink-0" aria-hidden="true" />
     <span className="flex min-w-0 flex-1 flex-col gap-1">
       <span className={`font-semibold ${inMonth ? "line-clamp-2 break-words" : "wrap-anywhere"}`}>{event.title}</span>
-      {!inMonth && <span className="text-xs">{label} · {time}</span>}
+      {(!inMonth || event.meeting) && <span className="text-xs tabular-nums">{inMonth ? time : `${label} · ${time}`}</span>}
+      {event.meeting && <ZoomCardClient client={client} servicesId={servicesId} />}
     </span>
     <span className="grid shrink-0 gap-1">
       {hasActivityStatus(event) && <ActivityStatusIcon status={status} compact={inMonth} />}
@@ -167,8 +186,9 @@ function ActivityCard({ event, type, inMonth, conflictLabel, onSelect }: {
   </button>;
 }
 
-export function ActivityMonth({ days, today, selected, events, types, ready, getConflictLabel, onSelect, onSelectDay, onOpenDay }: {
+export function ActivityMonth({ days, today, selected, events, types, clientById, ready, getConflictLabel, onSelect, onSelectDay, onOpenDay }: {
   days: string[]; today: string; selected: string; events: ActivityEvent[]; types: ReadonlyMap<string, ActivityTypeChoice>; ready: boolean;
+  clientById: ReadonlyMap<string, CalendarClient>;
   getConflictLabel: ActivityConflictLabel;
   onSelect: (event: ActivityEvent) => void; onSelectDay: (date: string) => void; onOpenDay: (date: string) => void;
 }) {
@@ -224,7 +244,8 @@ export function ActivityMonth({ days, today, selected, events, types, ready, get
           <div className="hidden space-y-1 @min-[680px]:block">
             {holiday && <ActivityHoliday name={holiday} />}
             {entries.slice(0, monthLimit).map(({ event }) =>
-              <ActivityCard key={event.kind + event.id} event={event} type={types.get(event.typeId ?? "")} inMonth conflictLabel={getConflictLabel(event, undefined, display)} onSelect={onSelect} />)}
+              <ActivityCard key={event.kind + event.id} event={event} type={types.get(event.typeId ?? "")} client={clientById.get(event.clientKey ?? "")}
+                inMonth conflictLabel={getConflictLabel(event, undefined, display)} onSelect={onSelect} />)}
             {extra > 0 && <button type="button" onClick={(e) => openList(day, e.currentTarget)}
               aria-expanded={overflowDay === day} aria-controls={agendaId}
               className="min-h-7 rounded px-1 text-left text-xs font-semibold text-primary hover:underline">Ver {extra} más</button>}
@@ -247,7 +268,7 @@ export function ActivityMonth({ days, today, selected, events, types, ready, get
       {ready && listEvents.length === 0 && <p className="text-sm text-muted">Sin actividades para este día.</p>}
       <div className="grid gap-1.5">
         {listEvents.map(({ event }) => <ActivityCard key={event.kind + event.id} event={event} type={types.get(event.typeId ?? "")}
-          conflictLabel={getConflictLabel(event, undefined, activityDisplayRange(listDay))} onSelect={onSelect} />)}
+          client={clientById.get(event.clientKey ?? "")} conflictLabel={getConflictLabel(event, undefined, activityDisplayRange(listDay))} onSelect={onSelect} />)}
       </div>
     </div>
   </div>;
@@ -269,7 +290,15 @@ export function ActivityDetails({ event, type, client, meetingDetails, executive
   const notesId = useId();
   const servicesId = useId();
   const status = activityStatusOf(event);
-  const { Icon, label, style } = activityCardAppearance(event, type);
+  const { Icon, label } = activityCardAppearance(event, type);
+  const isActivity = event.kind === "activity";
+  const isZoom = Boolean(event.meeting);
+  const headerTone = isZoom ? "border-sky-200 bg-sky-50 text-sky-900"
+    : isActivity ? "border-violet-200 bg-violet-50 text-violet-900" : "border-border bg-slate-50 text-slate-700";
+  const iconTone = isZoom ? "bg-sky-100 text-sky-700"
+    : isActivity ? "bg-violet-100 text-violet-700" : "bg-slate-200 text-slate-700";
+  const canAddNote = isActivity || Boolean(event.meeting?.canEdit);
+  const notesEndpoint = `${activityEndpoint}/${isZoom ? "reuniones/" : ""}${encodeURIComponent(event.id)}/notas`;
   const date = dateLabel.format(parseCalendarDate(event.start.slice(0, 10))!);
   const contact = client?.contacts.find(({ id }) => id === meetingDetails?.contactId);
   const invitation = event.meeting?.joinUrl ? {
@@ -278,6 +307,9 @@ export function ActivityDetails({ event, type, client, meetingDetails, executive
     clientKey: event.clientKey ?? null, contactId: meetingDetails?.contactId ?? null,
     duration: (Date.parse(event.end + "Z") - Date.parse(event.start + "Z")) / 60_000, joinUrl: event.meeting.joinUrl,
   } : null;
+  const editableMeeting = event.meeting?.canEdit && meetingDetails ? invitation : null;
+  const canReschedule = canAdjustActivitySchedule(event);
+  const actionClassName = "inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold text-primary hover:bg-primary/5";
   const overlapDetails = [...new Set(conflicts.map((conflict) => [
     conflictNames(conflict.assigneeIds, executiveNames),
     eventTimeLabel(conflict),
@@ -324,26 +356,32 @@ export function ActivityDetails({ event, type, client, meetingDetails, executive
     className="fixed inset-0 m-auto w-[calc(100%_-_1.5rem)] max-w-lg overflow-hidden rounded-[22px] border border-border bg-white text-foreground shadow-xl backdrop:bg-black/40"
     onCancel={(e) => { e.preventDefault(); onClose(); }}>
     <div className="flex max-h-[90dvh] flex-col">
-      <header className="flex shrink-0 items-start gap-3 border-b border-border bg-slate-50/60 px-4 py-4 sm:px-5">
-        <span style={style} className="grid size-11 shrink-0 place-items-center rounded-xl"><Icon size={21} aria-hidden="true" /></span>
+      <header className={`flex shrink-0 items-start gap-3 border-b px-4 py-4 sm:px-5 ${headerTone}`}>
+        <span className={`grid size-11 shrink-0 place-items-center rounded-xl ${iconTone}`}><Icon size={21} aria-hidden="true" /></span>
         <div className="min-w-0 flex-1 self-center">
           <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-            <span style={{ color: style.color }} className="max-w-full wrap-anywhere text-[11px] font-bold tracking-wide uppercase">{label}</span>
+            <span className="max-w-full wrap-anywhere text-[11px] font-bold tracking-wide uppercase">{label}</span>
             {hasActivityStatus(event) && <ActivityStatusIcon status={status} />}
           </div>
-          <h2 id={titleId} className="wrap-anywhere text-lg leading-tight font-bold tracking-tight sm:text-xl">{event.title}</h2>
+          <h2 id={titleId} className="wrap-anywhere text-lg leading-tight font-bold tracking-tight text-foreground sm:text-xl">{event.title}</h2>
         </div>
         <button type="button" aria-label="Cerrar detalle" onClick={onClose}
           className="grid size-9 shrink-0 place-items-center rounded-lg border border-border bg-white text-muted hover:bg-slate-100">
           <X size={18} aria-hidden="true" />
         </button>
       </header>
-      <div className="min-h-0 overflow-y-auto">
+      <div className="min-h-0 overflow-y-auto overscroll-contain">
         <dl className="grid gap-x-5 gap-y-3 px-4 py-4 text-sm sm:grid-cols-2 sm:px-5">
           <div className="sm:col-span-2">
             <dt className="font-semibold">Fecha y hora</dt>
             <dd className="capitalize text-muted">{date} · {eventTimeLabel(event)}</dd>
           </div>
+          {overlapDetails.length > 0 && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-900 sm:col-span-2">
+            <dt className="flex items-center gap-2 font-semibold"><AlertTriangle size={17} aria-hidden="true" /> Cruce de horario</dt>
+            <dd><ul className="mt-1 space-y-1 wrap-anywhere">
+              {overlapDetails.map((line) => <li key={line}>{line}</li>)}
+            </ul></dd>
+          </div>}
           {client && <div className="sm:col-span-2"><dt className="font-semibold">Cliente</dt>
             <dd className="flex flex-wrap items-center gap-1.5 wrap-anywhere text-muted"
               aria-describedby={client.serviceInterests?.length ? servicesId : undefined}>
@@ -355,7 +393,14 @@ export function ActivityDetails({ event, type, client, meetingDetails, executive
           <div><dt className="font-semibold">Ejecutivos</dt><dd className="wrap-anywhere text-muted">{executives.join(", ") || "Sin ejecutivos disponibles"}</dd></div>
           {hasActivityStatus(event) && <div><dt className="font-semibold">Agencias</dt><dd className="wrap-anywhere text-muted">{agencies.join(", ") || "Sin agencia asociada"}</dd></div>}
         </dl>
-        {event.version && (event.kind === "activity" || event.meeting?.canEdit) && <div className="border-t border-border px-4 py-3 sm:px-5">
+        {invitation && <div className="mx-4 mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-sky-50/60 px-3 py-2 sm:mx-5">
+          <a href={invitation.joinUrl} target="_blank" rel="noopener noreferrer"
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-sky-700 px-3 text-sm font-semibold text-white hover:bg-sky-800">
+            <Video size={16} aria-hidden="true" /> Abrir Zoom
+          </a>
+          <CalendarInvitationActions meeting={invitation} />
+        </div>}
+        {event.version && canAddNote && <div className="border-t border-border px-4 py-3 sm:px-5">
           <label className="block text-sm font-semibold">Estado
             <select className="dashboard-field mt-1" value={statusSave.saving ?? status} disabled={Boolean(statusSave.saving)}
               onChange={(e) => void changeActivityStatus(e.target.value as ActivityStatus)}>
@@ -365,46 +410,25 @@ export function ActivityDetails({ event, type, client, meetingDetails, executive
           {statusSave.error && <p role="alert" className="mt-1 text-xs text-rose-700">{statusSave.error}</p>}
           <p role="status" className="text-xs text-muted empty:hidden">{statusSave.saving ? "Guardando estado…" : statusSave.feedback}</p>
         </div>}
-        {overlapDetails.length > 0 && <div className="mx-4 mb-4 flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900 sm:mx-5">
-          <AlertTriangle className="mt-0.5 shrink-0" size={17} aria-hidden="true" />
-          <div className="min-w-0">
-            <h3 className="font-semibold">Cruce de horario</h3>
-            <ul className="mt-1 space-y-1 wrap-anywhere">
-              {overlapDetails.map((line) => <li key={line}>{line}</li>)}
-            </ul>
-          </div>
-        </div>}
-        {event.kind === "activity" && <ActivityNotes key={event.id} activityId={event.id} sectionId={notesId}
+        {(isActivity || isZoom) && <ActivityNotes key={notesEndpoint} endpoint={notesEndpoint} sectionId={notesId}
           compose={compose} inputRef={noteInput} onFinish={() => { setCompose(false); addNote.current?.focus(); }} />}
         {event.meeting && <AgendaMeetingHistory event={event} />}
       </div>
-      {event.kind === "activity" && <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border bg-white px-4 py-3 sm:px-5">
+      {canAddNote && <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border bg-white px-4 py-3 sm:px-5">
         <button type="button" ref={addNote} aria-expanded={compose} aria-controls={notesId}
           onClick={() => { if (compose) noteInput.current?.focus(); else setCompose(true); }}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold text-primary hover:bg-primary/5">
+          className={actionClassName}>
           <StickyNote size={16} aria-hidden="true" /> Agregar nota
         </button>
-        {event.version && <button type="button" onClick={onReschedule} disabled={Boolean(statusSave.saving)}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold text-primary hover:bg-primary/5">
+        {canReschedule && <button type="button" onClick={onReschedule} disabled={Boolean(statusSave.saving)}
+          className={actionClassName}>
           <CalendarClock size={16} aria-hidden="true" /> Cambiar horario
         </button>}
-        <button type="button" onClick={onEdit} disabled={Boolean(statusSave.saving)}
-          className="inline-flex min-h-10 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90">Editar actividad</button>
-      </footer>}
-      {invitation && <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-white px-4 py-3 sm:px-5">
-        <CalendarInvitationActions meeting={invitation} />
-        {canAdjustActivitySchedule(event) && <button type="button" onClick={onReschedule} disabled={Boolean(statusSave.saving)}
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold text-primary hover:bg-primary/5">
-          <CalendarClock size={16} aria-hidden="true" /> Cambiar horario
+        {(isActivity || editableMeeting) && <button type="button"
+          onClick={editableMeeting ? () => onEditMeeting(editableMeeting) : onEdit} disabled={Boolean(statusSave.saving)}
+          className="inline-flex min-h-10 items-center rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90">
+          {isActivity ? "Editar actividad" : "Editar reunión"}
         </button>}
-        {event.meeting?.canEdit && meetingDetails && <button type="button" onClick={() => onEditMeeting(invitation)}
-          className="inline-flex min-h-10 items-center rounded-xl border border-border px-3 text-sm font-semibold text-primary hover:bg-primary/5">
-          Editar reunión
-        </button>}
-        <a href={invitation.joinUrl} target="_blank" rel="noopener noreferrer"
-          className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 text-sm font-semibold text-white hover:bg-primary/90">
-          <Video size={16} aria-hidden="true" /> Abrir Zoom
-        </a>
       </footer>}
     </div>
   </dialog>;

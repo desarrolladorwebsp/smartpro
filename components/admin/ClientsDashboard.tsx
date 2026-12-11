@@ -13,11 +13,13 @@ import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import { DashboardSuccessToast } from "@/components/admin/DashboardSuccessToast";
 import { DashboardFormActions, DashboardFormFooter, DashboardFormModal } from "@/components/admin/dashboard-form";
 import { useClientBoardPreferences } from "@/components/admin/useClientBoardPreferences";
+import { announceCalendarChange, calendarMinuteInChile, calendarUpdateChannel } from "@/lib/calendar-slots";
 import { defaultBoardDisplay, moveClientCardInOrder, orderClientCards, type BoardDisplay, type ClientBoardPreferences } from "@/lib/clients/board-preferences";
 import type { BusinessProfile } from "@/lib/clients/business";
 import { listCommercialClients, parseCommercialClientId, personName, type CommercialClient } from "@/lib/clients/commercial-clients";
 import { crmArchiveLabel, isManualCrmArchiveState } from "@/lib/clients/crm-archive";
 import type { CrmQuoteIndicator } from "@/lib/clients/quote-crm";
+import { nextClientZoomMeetings, type ClientZoomMeeting } from "@/lib/clients/zoom-meetings";
 import { CLIENT_SERVICE_INTERESTS, clientServiceInterestFromName } from "@/lib/clients/service-interests";
 import { CLIENT_STATUSES, CRM_COLUMNS, CRM_STAGES, getAssignedExecutiveName, getClientStatusLabel, type ClientAssignedExecutive, type ClientCrmStage, type ClientRecord, type ClientStatus, type CrmColumn } from "@/lib/clients/types";
 
@@ -54,7 +56,7 @@ function ClientFilterGroup<T extends string>({ label, options, selected, onToggl
   </details>;
 }
 
-export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndicators, contactedWithUnsentQuotes, assignable, preferenceKey, userId, initialPreferences, hasPaused, calendarDate, zoomConfigured, agencies }: {
+export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndicators, contactedWithUnsentQuotes, assignable, preferenceKey, userId, initialPreferences, hasPaused, calendarDate, initialNow, zoomMeetings, zoomConfigured, agencies }: {
   initialClients: ClientRecord[];
   initialBusinesses: BusinessProfile[];
   quoteIndicators: Record<string, CrmQuoteIndicator>;
@@ -65,6 +67,8 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
   initialPreferences: ClientBoardPreferences;
   hasPaused: boolean;
   calendarDate: string;
+  initialNow: number;
+  zoomMeetings: ClientZoomMeeting[];
   zoomConfigured: boolean;
   agencies: { id: string; name: string; active?: boolean }[];
 }) {
@@ -82,6 +86,35 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
     const timer = window.setInterval(() => router.refresh(), 60_000);
     return () => window.clearInterval(timer);
   }, [hasPaused, router]);
+
+  const [browserNow, setBrowserNow] = useState(initialNow);
+  const minute = calendarMinuteInChile(new Date(Math.max(initialNow, browserNow)));
+  const nextZoom = useMemo(() => nextClientZoomMeetings(zoomMeetings, minute), [zoomMeetings, minute]);
+  const hasUpcomingZoom = nextZoom.size > 0;
+  useEffect(() => {
+    if (!hasUpcomingZoom) return;
+    let timer: number;
+    function advanceClock() {
+      setBrowserNow(Date.now());
+      timer = window.setTimeout(advanceClock, 60_000 - (Date.now() % 60_000));
+    }
+    advanceClock();
+    return () => window.clearTimeout(timer);
+  }, [hasUpcomingZoom]);
+
+  useEffect(() => {
+    function refreshCalendar() {
+      setBrowserNow(Date.now());
+      router.refresh();
+    }
+    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(calendarUpdateChannel);
+    channel?.addEventListener("message", refreshCalendar);
+    window.addEventListener("focus", refreshCalendar);
+    return () => {
+      channel?.close();
+      window.removeEventListener("focus", refreshCalendar);
+    };
+  }, [router]);
 
   const { preferences, current, update, saveFailed, retry } = useClientBoardPreferences(initialPreferences, userId, preferenceKey);
   const { view, statuses } = preferences.display;
@@ -316,7 +349,7 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
       {saveFailed && <p role="alert" className="text-sm text-red-700">No se pudo guardar tu configuración.{" "}
         <button type="button" onClick={() => void retry()} className="font-semibold underline">Reintentar</button>
       </p>}
-      {view === "board" ? <ClientCrmBoard clients={visible} columns={columns} cardOrder={preferences.cardOrder} onReorder={reorderCard} quoteIndicators={quoteIndicators} contactedWithUnsentQuotes={contactedWithUnsentQuotes} collapsed={collapsed} onCollapse={setCardsCollapsed} assignable={assignable} statusStyles={statusStyles} onStatusChange={changeStatus} onOpenClient={setOpenClientId} onSchedule={openScheduler} onReactivateArchived={selectArchivedDestination}
+      {view === "board" ? <ClientCrmBoard clients={visible} columns={columns} cardOrder={preferences.cardOrder} onReorder={reorderCard} quoteIndicators={quoteIndicators} nextZoom={nextZoom} contactedWithUnsentQuotes={contactedWithUnsentQuotes} collapsed={collapsed} onCollapse={setCardsCollapsed} assignable={assignable} statusStyles={statusStyles} onStatusChange={changeStatus} onOpenClient={setOpenClientId} onSchedule={openScheduler} onReactivateArchived={selectArchivedDestination}
         onMoved={(key, stage) => { if (key.startsWith("person:")) setStages((current) => ({ ...current, [key]: stage })); }} />
         : <div className="divide-y divide-border rounded-2xl border border-border bg-white">
           {visible.length === 0 && <p className="p-5 text-sm text-muted">Sin clientes para estos filtros.</p>}
@@ -345,7 +378,7 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
           </DashboardFormFooter>
         </form>
       </DashboardFormModal>}
-      {openClient && <ClientQuickView key={openClient.id} client={openClient} onClose={() => setOpenClientId(null)}
+      {openClient && <ClientQuickView key={openClient.id} client={openClient} nextZoom={nextZoom.get(openClient.id)} calendarMinute={minute} onClose={() => setOpenClientId(null)}
         onSchedule={() => openScheduler(openClient.id)} />}
       {scheduleClientId && <CalendarSlotDialog key={scheduleClientId} date={calendarDate} initialClientKey={scheduleClientId}
         zoomConfigured={zoomConfigured} agencies={agencies}
@@ -355,6 +388,10 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
         }))}
         onContactAdded={() => router.refresh()}
         onClose={() => setScheduleClientId(null)}
+        onMeetingSaved={() => {
+          announceCalendarChange();
+          router.refresh();
+        }}
         onSaved={() => {
           setSuccessMessage("Recordatorio guardado en el calendario.");
           setScheduleClientId(null);

@@ -1081,6 +1081,7 @@ model CalendarZoomMeeting {
   slotReservation Boolean? @default(true)
   agendaVersion String? @db.VarChar(36)
   agendaChanges CalendarZoomMeetingChange[]
+  notes CalendarZoomMeetingNote[]
   agencies CalendarZoomMeetingAgency[]
 
   @@index([host, date], map: "calendar_zoom_host_date_idx")
@@ -1108,6 +1109,20 @@ model CalendarZoomMeetingChange {
 
   @@unique([meetingId, requestId], map: "calendar_zoom_change_request")
   @@index([meetingId, createdAt], map: "calendar_zoom_change_history")
+}
+
+model CalendarZoomMeetingNote {
+  id String @id @default(cuid())
+  meetingId String
+  meeting CalendarZoomMeeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  authorId String
+  authorName String
+  requestId String @db.Char(36)
+  content String @db.Text
+  createdAt DateTime @default(now())
+
+  @@unique([meetingId, authorId, requestId], map: "calendar_zoom_note_request")
+  @@index([meetingId, createdAt, id], map: "calendar_zoom_note_history")
 }
 
 model WorkActivityType {

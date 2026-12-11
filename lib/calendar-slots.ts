@@ -5,8 +5,29 @@ const chileDate = new Intl.DateTimeFormat("sv-SE", {
   day: "2-digit",
 });
 
+const chileClock = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "America/Santiago",
+  dateStyle: "short",
+  timeStyle: "short",
+  hourCycle: "h23",
+});
+
 export function calendarToday(now = new Date()) {
   return chileDate.format(now);
+}
+
+export function calendarMinuteInChile(now = new Date()) {
+  // The calendar stores Chilean wall times as UTC date and time fields.
+  return Date.parse(chileClock.format(now).replace(" ", "T") + ":00Z");
+}
+
+export const calendarUpdateChannel = "smartpro-work-activities";
+
+export function announceCalendarChange() {
+  if (typeof BroadcastChannel === "undefined") return;
+  const channel = new BroadcastChannel(calendarUpdateChannel);
+  channel.postMessage("updated");
+  channel.close();
 }
 
 export function formatCalendarTime(time: string) {

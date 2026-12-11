@@ -9,10 +9,12 @@ import { ClientAttachments } from "@/components/admin/ClientAttachments";
 import { ClientCreationDate } from "@/components/admin/ClientCreationDate";
 import { ClientSendpulseConversation } from "@/components/admin/ClientSendpulseConversation";
 import { ClientServiceInterestSelector } from "@/components/admin/ClientServiceInterests";
+import { ClientZoomMeetingBadge } from "@/components/admin/ClientZoomMeetingBadge";
 import { CLIENT_ACQUISITION_ORIGINS } from "@/lib/clients/acquisition-origin";
 import { parseCommercialClientId, personName, type CommercialClient } from "@/lib/clients/commercial-clients";
 import { crmArchiveLabel } from "@/lib/clients/crm-archive";
 import { CRM_STAGES, getAssignedExecutiveName, getClientStatusLabel } from "@/lib/clients/types";
+import { isCurrentZoomMeeting, type ZoomMeetingTime } from "@/lib/clients/zoom-meetings";
 import { formatCurrency } from "@/lib/orders/service";
 import { canEditQuote } from "@/lib/quotes/status";
 import { getQuoteStatusLabel, type QuoteRecord } from "@/lib/quotes/types";
@@ -24,11 +26,7 @@ const attachmentsTab = clientTabs.indexOf("Archivos");
 const sendpulseTab = clientTabs.length;
 const documentDate = new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeZone: "America/Santiago" });
 const calendarDate = new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeZone: "UTC" });
-const chileClock = new Intl.DateTimeFormat("sv-SE", {
-  dateStyle: "short", timeStyle: "short", hourCycle: "h23", timeZone: "America/Santiago",
-});
-
-type Meeting = { id: string; date: string; time: string; title: string; duration: number; joinUrl: string | null };
+type Meeting = ZoomMeetingTime & { id: string; title: string; joinUrl: string | null };
 type QuickView = {
   note: { title: string; content: string; createdAt: string } | null;
   quotes: Pick<QuoteRecord, "id" | "number" | "createdAt" | "total" | "status">[];
@@ -43,7 +41,9 @@ function meetingLabel({ date, time, duration }: Meeting) {
 const secondaryButton = "inline-flex min-h-10 items-center justify-center gap-1.5 rounded-full border border-border px-3 text-sm font-semibold text-primary hover:bg-primary/10";
 const primaryButton = "inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-full bg-primary px-3 text-sm font-semibold text-white hover:bg-primary/90";
 
-export function ClientQuickView({ client, onClose, onSchedule }: { client: CommercialClient; onClose: () => void; onSchedule: () => void }) {
+export function ClientQuickView({ client, nextZoom, calendarMinute, onClose, onSchedule }: {
+  client: CommercialClient; nextZoom?: ZoomMeetingTime; calendarMinute: number; onClose: () => void; onSchedule: () => void;
+}) {
   const router = useRouter();
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -96,12 +96,10 @@ export function ClientQuickView({ client, onClose, onSchedule }: { client: Comme
     document.getElementById(`${id}-tab-${next}`)?.focus();
   }
 
-  const now = Date.parse(chileClock.format(new Date()).replace(" ", "T") + "Z");
   const upcoming: Meeting[] = [];
   const previous: Meeting[] = [];
   for (const meeting of data?.meetings ?? []) {
-    const endsAt = Date.parse(`${meeting.date}T${meeting.time}:00Z`) + meeting.duration * 60_000;
-    if (endsAt > now) upcoming.push(meeting);
+    if (isCurrentZoomMeeting(meeting, calendarMinute)) upcoming.push(meeting);
     else previous.unshift(meeting);
   }
   const nextMeeting = upcoming[0];
@@ -119,6 +117,7 @@ export function ClientQuickView({ client, onClose, onSchedule }: { client: Comme
               <h2 id={`${id}-title`} className="min-w-0 break-words text-xl font-bold tracking-tight sm:text-2xl">{client.name}</h2>
               <p className="max-w-[45%] shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-muted">{status}{stage && !client.crmArchiveState && ` · ${stage}`}</p>
             </div>
+            {nextZoom && <ClientZoomMeetingBadge meeting={nextZoom} />}
             {nextMeeting?.joinUrl && <a href={nextMeeting.joinUrl} target="_blank" rel="noopener noreferrer" className={`${primaryButton} sm:ml-auto`}>
               <Video size={16} aria-hidden="true" /> Unirse a Zoom
             </a>}

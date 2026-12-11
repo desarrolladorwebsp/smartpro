@@ -10,12 +10,14 @@ import { BriefcaseBusiness, CalendarPlus, ChevronDown, ChevronUp, ChevronsDownUp
 import type { CrmQuoteIndicator } from "@/lib/clients/quote-crm";
 import { clientServiceInterestFromName } from "@/lib/clients/service-interests";
 import { CLIENT_STATUSES, CRM_STAGES, getAssignedExecutiveName, getClientStatusLabel, isClientStatus, type ClientAssignedExecutive, type ClientCrmStage, type ClientStatus, type CrmColumn } from "@/lib/clients/types";
+import type { ClientZoomMeeting } from "@/lib/clients/zoom-meetings";
 
 import { DashboardFormActions, DashboardFormFooter, DashboardFormModal } from "@/components/admin/dashboard-form";
 import { ClientCreationDate } from "@/components/admin/ClientCreationDate";
 import { ClientQuoteDecisionDialog } from "@/components/admin/ClientQuoteDecisionDialog";
 import { ClientStageSelect } from "@/components/admin/ClientStageSelect";
 import { ClientServiceIcons } from "@/components/admin/ClientServiceInterests";
+import { ClientZoomMeetingBadge } from "@/components/admin/ClientZoomMeetingBadge";
 
 const colors: Record<CrmColumn, { accent: string; dot: string }> = {
   NEW: { accent: "border-t-blue-500", dot: "bg-blue-500" },
@@ -45,12 +47,13 @@ const quoteStyles: Record<CrmQuoteIndicator, { label: string; tone: keyof typeof
 
 const quoteActionClassName = "col-span-full inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-primary focus-visible:outline-primary lg:min-h-9";
 
-export function ClientCrmBoard({ clients, columns, cardOrder, onReorder, quoteIndicators, contactedWithUnsentQuotes, assignable, onMoved, onReactivateArchived, statusStyles, onStatusChange, collapsed, onCollapse, onOpenClient, onSchedule }: {
+export function ClientCrmBoard({ clients, columns, cardOrder, onReorder, quoteIndicators, nextZoom, contactedWithUnsentQuotes, assignable, onMoved, onReactivateArchived, statusStyles, onStatusChange, collapsed, onCollapse, onOpenClient, onSchedule }: {
   clients: CommercialClient[];
   columns: ReadonlyArray<{ id: CrmColumn; label: string }>;
   cardOrder: BoardCardOrder;
   onReorder: (column: CrmColumn, id: string, anchor: { key: string; after: boolean }) => void;
   quoteIndicators: Record<string, CrmQuoteIndicator>;
+  nextZoom: ReadonlyMap<string, ClientZoomMeeting>;
   contactedWithUnsentQuotes: string[];
   collapsed: ReadonlySet<string>;
   onCollapse: (ids: string[], compact: boolean) => void;
@@ -271,6 +274,8 @@ export function ClientCrmBoard({ clients, columns, cardOrder, onReorder, quoteIn
                     const indicator = stage.id === "QUOTED" ? quoteIndicators[client.id] : undefined;
                     const quoteStyle = indicator ? quoteStyles[indicator] : undefined;
                     const quoteTone = quoteStyle ? quoteTones[quoteStyle.tone] : undefined;
+                    const meeting = nextZoom.get(client.id);
+                    const highlight = quoteTone ?? (meeting ? "border-sky-300 border-l-sky-600 bg-sky-50/70" : undefined);
                     const quoteDescriptionId = quoteStyle ? `${boardId}-${client.id}-quote` : undefined;
                     const servicesDescriptionId = `${boardId}-${client.id}-services`;
                     const description = [quoteDescriptionId, client.serviceInterests.length ? servicesDescriptionId : null].filter(Boolean).join(" ");
@@ -280,7 +285,7 @@ export function ClientCrmBoard({ clients, columns, cardOrder, onReorder, quoteIn
                     const contactName = contact ? personName(contact) : "";
                     const initials = client.name.trim().split(/\s+/).slice(0, 2).map((part) => part.charAt(0)).join("").toLocaleUpperCase("es-CL");
                     return <li key={client.id} data-client-id={client.id}
-                      className={`relative rounded-xl border shadow-[0_1px_2px_rgba(20,20,45,0.08)] transition-colors ${quoteTone ? `border-l-4 ${quoteTone}` : `bg-white hover:border-primary/35 focus-within:border-primary/45 ${compact ? "border-border" : "border-primary/35"}`} ${dragging?.id === client.id ? "opacity-50" : ""}`}
+                      className={`relative rounded-xl border shadow-[0_1px_2px_rgba(20,20,45,0.08)] transition-colors ${highlight ? `border-l-4 ${highlight}` : `bg-white hover:border-primary/35 focus-within:border-primary/45 ${compact ? "border-border" : "border-primary/35"}`} ${dragging?.id === client.id ? "opacity-50" : ""}`}
                       draggable={!archivedColumn && pending === null}
                       onDragStart={(event) => {
                         event.dataTransfer.effectAllowed = "move";
@@ -300,6 +305,7 @@ export function ClientCrmBoard({ clients, columns, cardOrder, onReorder, quoteIn
                             <span className="min-w-0 break-words">{client.name}</span>
                             <ClientServiceIcons services={client.serviceInterests} descriptionId={servicesDescriptionId} />
                           </button>
+                          {compact && meeting && <ClientZoomMeetingBadge meeting={meeting} compact />}
                           {!archivedColumn && <button type="button" draggable={false} onClick={() => onCollapse([client.id], !compact)}
                             aria-expanded={!compact} aria-label={`${compact ? "Expandir" : "Minimizar"} tarjeta de ${client.name}`}
                             title={compact ? "Expandir tarjeta" : "Minimizar tarjeta"}
@@ -316,6 +322,7 @@ export function ClientCrmBoard({ clients, columns, cardOrder, onReorder, quoteIn
                           <ContactRound size={14} aria-hidden="true" className="shrink-0" />
                           <span className="min-w-0 break-words">{contactName || "Sin contactos"}</span>
                         </p>}
+                        {meeting && <ClientZoomMeetingBadge meeting={meeting} />}
                         {contact?.interestServiceName && !clientServiceInterestFromName(contact.interestServiceName) && <p className="flex items-start gap-1.5 text-xs leading-snug text-muted">
                           <BriefcaseBusiness size={14} aria-hidden="true" className="shrink-0" />
                           <span className="min-w-0 break-words">{contact.interestServiceName}</span>

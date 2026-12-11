@@ -73,6 +73,7 @@ const steps = [
   ["20261209100000_work_activity_status", "WorkActivity", "status", "'completed'"],
   ["20261210170000_agenda_meeting_agencies", "CalendarZoomMeetingAgency", "meetingId"],
   ["20261210180000_sendpulse_round_robin", "SendpulseAssignmentCursor", "key"],
+  ["20261210230000_calendar_zoom_meeting_notes", "CalendarZoomMeetingNote", "id"],
 ];
 
 const protectedTables = ["Business", "Client", "ClientNote", "Contact", "ClientContact", "ClientCrmHistory", "Quote", "QuoteItem", "Sale", "SalePayment", "SaleInternalComment"];

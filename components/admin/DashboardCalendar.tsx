@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useMemo, useState, useTransition, type FormEvent } from "react";
 import { deleteCalendarActivity } from "@/app/dashboard/calendario/actions";
-import { calendarTimeSlots, formatCalendarTime } from "@/lib/calendar-slots";
+import { announceCalendarChange, calendarTimeSlots, formatCalendarTime } from "@/lib/calendar-slots";
 import type { CalendarCollectionDue } from "@/lib/sales/collections";
 import { CalendarCollectionRow } from "./CalendarCollectionRow";
 import { ClientServiceIcons } from "./ClientServiceInterests";
@@ -368,6 +368,7 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialDate,
   function removeDeletedActivity(activity: CalendarActivity, message: string) {
     if ("joinUrl" in activity) {
       setDeletedMeetingIds((current) => new Set(current).add(activity.id));
+      announceCalendarChange();
     } else {
       setReminders((current) => current.filter(({ id }) => id !== activity.id));
     }
@@ -377,6 +378,7 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialDate,
   }
 
   function savedMeeting(meeting: CalendarZoomMeeting, message?: string) {
+    announceCalendarChange();
     setMeetingChanges((current) => {
       const previous = current.source === initialMeetings ? current.meetings : initialMeetings;
       return { source: initialMeetings, meetings: [...previous.filter(({ id }) => id !== meeting.id), meeting] };
