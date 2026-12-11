@@ -32,7 +32,7 @@ export function ClientServiceIcons({ services, descriptionId, compact = false, l
   if (!services.length) return null;
   const remaining = services.slice(limit);
   return <>
-    <span className={`inline-flex min-w-0 max-w-full items-center gap-0.5 ${compact ? "overflow-hidden" : "flex-wrap"}`}>
+    <span className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-0.5">
       {services.slice(0, limit).map((service) => <ServiceIcon key={service} service={service} compact={compact} />)}
       {remaining.length > 0 && <span aria-hidden="true" title={remaining.map((service) => CLIENT_SERVICE_INTERESTS[service]).join(", ")}
         className="shrink-0 rounded-sm bg-white/80 px-0.5 text-[10px] tabular-nums">+{remaining.length}</span>}

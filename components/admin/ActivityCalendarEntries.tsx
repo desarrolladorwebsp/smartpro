@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { AlertTriangle, CalendarClock, CalendarOff, Check, Clapperboard, Clock3, Film, FolderUp, Info, ListTodo, Radio, StickyNote, UserRound, Video, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarClock, CalendarOff, Check, Clapperboard, Clock3, Film, FolderUp, Info, ListTodo, Radio, StickyNote, Video, X, type LucideIcon } from "lucide-react";
 
 import { activityEndpoint, eventTimeLabel } from "@/components/admin/ActivityEditor";
 import { ActivityNotes } from "@/components/admin/ActivityNotes";
@@ -39,16 +39,16 @@ export function zoomCardClientName(client: CalendarClient | undefined) {
   return client?.name || "Sin cliente asociado";
 }
 
-export function ZoomCardClient({ client, servicesId, compact, showServices = true }: {
-  client?: CalendarClient; servicesId: string; compact?: boolean; showServices?: boolean;
+export function ZoomCardClient({ client, servicesId, compact }: {
+  client?: CalendarClient; servicesId: string; compact?: boolean;
 }) {
   const name = zoomCardClientName(client);
-  return <span className="flex w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-none">
-    <span className={`flex min-w-0 max-w-full items-center gap-1 ${compact ? "w-full" : ""}`}>
-      <UserRound size={12} className="shrink-0" aria-hidden="true" />
-      <span className={`min-w-0 ${compact ? "truncate" : "wrap-anywhere"}`} title={name}>{name}</span>
-    </span>
-    {showServices && <ClientServiceIcons services={client?.serviceInterests ?? []} descriptionId={servicesId} compact={compact} limit={compact ? 5 : undefined} />}
+  const services = client?.serviceInterests ?? [];
+  return <span className="flex w-full min-w-0 items-start gap-1 text-xs leading-tight">
+    {services.length > 0 && <span className="flex min-w-0 max-w-1/2 shrink-0">
+      <ClientServiceIcons services={services} descriptionId={servicesId} compact={compact} limit={compact ? 3 : undefined} />
+    </span>}
+    <span className={`min-w-0 wrap-anywhere ${compact ? "line-clamp-2" : ""}`} title={name}>{name}</span>
   </span>;
 }
 

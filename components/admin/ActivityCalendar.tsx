@@ -277,7 +277,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                     const left = index * step;
                     return <button key={stackEventKey(event)} type="button"
                       aria-label={`Traer al frente: ${description}`} title={adjustable ? `${description} · Arrastra para mover` : description}
-                      aria-describedby={event.meeting && label.height >= 60 && client?.serviceInterests?.length ? servicesId : undefined}
+                      aria-describedby={event.meeting && label.height >= 46 && client?.serviceInterests?.length ? servicesId : undefined}
                       className={`absolute overflow-hidden rounded-md text-left text-xs leading-tight ring-1 ring-black/10 ring-inset hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary ${adjustable ? "cursor-grab select-none active:cursor-grabbing" : ""} ${previewing ? "opacity-40" : ""}`}
                       style={{ ...style, ...position, left, right: offset - left }}
                       onPointerDown={adjustable ? (e) => gesture.begin(e, event, column.key, "move") : undefined}
@@ -293,7 +293,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
                           {hasActivityStatus(event) && <ActivityStatusIcon status={status} compact />}
                         </span>
                         {label.height >= 36 && <span className="truncate tabular-nums">{time}</span>}
-                        {event.meeting && label.height >= 46 && <ZoomCardClient client={client} servicesId={servicesId} compact showServices={label.height >= 60} />}
+                        {event.meeting && label.height >= 46 && <ZoomCardClient client={client} servicesId={servicesId} compact />}
                       </span>}
                     </button>;
                   })}
@@ -484,7 +484,8 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
   const ready = loadedPeriod && !loaded.error;
   const matching = (loadedPeriod ? loaded.events : []).filter((event) => showTrash || filter.length === 0 || event.assigneeIds.some((id) => filter.includes(id)));
   const visible = matching.filter(isVisible);
-  const activeFilters = filter.length + agencyFilter.length + Number(Boolean(clientFilter)) + Number(showFullDay) + Number(onlyMyMeetings);
+  const activeFilters = filter.length + agencyFilter.length + Number(Boolean(clientFilter)) + Number(showFullDay) + Number(onlyMyMeetings) +
+    Number(eventFilter !== "all");
   const clientSearchTerm = normalizeClientSearch(clientSearch);
   const matchingClients = clientSearchTerm ? clients.filter(({ name }) => normalizeClientSearch(name).includes(clientSearchTerm)) : [];
   const mobileTimeline = view === "Día" && showMobileTimeline;
@@ -713,6 +714,16 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
                 </summary>
                 <div className="absolute right-0 z-40 mt-2 max-h-[min(28rem,55dvh)] w-64 max-w-full overflow-y-auto rounded-xl border border-border bg-white p-3 shadow-lg sm:max-w-[calc(100vw_-_3.5rem)]">
                   <fieldset className="mb-3 space-y-2 border-b border-border pb-3">
+                    <legend className="text-sm font-semibold">Tipo de evento</legend>
+                    <div className="grid grid-cols-3 rounded-xl border border-border bg-slate-50 p-1">
+                      {eventFilters.map(({ value, label }) => <button key={value} type="button" aria-pressed={eventFilter === value}
+                        onClick={() => setEventFilter(value)}
+                        className="min-h-9 rounded-lg px-1 text-xs font-semibold text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary aria-pressed:bg-white aria-pressed:text-primary aria-pressed:shadow-sm">
+                        {label}
+                      </button>)}
+                    </div>
+                  </fieldset>
+                  <fieldset className="mb-3 space-y-2 border-b border-border pb-3">
                     <legend className="text-sm font-semibold">Cliente</legend>
                     {clientFilter && <div className="flex items-center justify-between gap-2 rounded-lg bg-primary/10 px-2 text-sm font-semibold text-primary">
                       <span className="min-w-0 break-words">{clientNames.get(clientFilter)}</span>
@@ -772,11 +783,6 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
               <ActivityLegendHelp />
             </div>}
           </div>
-          {!showTrash && <div role="group" aria-label="Tipo de evento" className="inline-flex max-w-full flex-wrap rounded-xl border border-border bg-slate-50 p-1">
-            {eventFilters.map(({ value, label }) => <button key={value} type="button" aria-pressed={eventFilter === value}
-              onClick={() => setEventFilter(value)}
-              className={`min-h-8 rounded-lg px-3 text-sm font-semibold ${eventFilter === value ? "bg-white text-primary shadow-sm" : "text-muted hover:text-foreground"}`}>{label}</button>)}
-          </div>}
           {!showTrash && view === "Día" && <>
             <button type="button" aria-controls={mobileTimelineId} aria-expanded={mobileTimeline}
               className="block min-h-9 text-sm font-semibold text-primary hover:underline lg:hidden"
