@@ -1,7 +1,9 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { getCurrentAdminSession } from "@/lib/auth";
 import { parseCommercialClientId } from "@/lib/clients/commercial-clients";
+import { moveCrmStage } from "@/lib/clients/crm-history";
 import {
   CALENDAR_MEETING_REASON_MAX_LENGTH, type CalendarActivity, type CalendarLink, type CalendarReminder, type CalendarZoomMeeting,
 } from "@/components/admin/calendar-types";
@@ -250,13 +252,25 @@ export async function bookCalendarZoomMeeting(form: FormData): Promise<ZoomBooki
     if (zoom.status === "unknown") {
       return { error: "Zoom no confirmó el resultado. Revisa las reuniones de la cuenta anfitriona antes de volver a agendar." };
     }
-    await prisma.calendarZoomMeeting.update({
-      where: { id: meeting.id },
-      data: {
-        zoomId: zoom.zoomId, joinUrl: zoom.joinUrl,
-        ...(recipient ? { clientInvitationEmail: recipient.toLowerCase(), clientInvitationStatus: "PENDING" } : {}),
-      },
+    const client = link.clientKey ? parseCommercialClientId(link.clientKey) : null;
+    const clientMoved = await prisma.$transaction(async (tx) => {
+      await tx.calendarZoomMeeting.update({
+        where: { id: meeting.id },
+        data: {
+          zoomId: zoom.zoomId, joinUrl: zoom.joinUrl,
+          ...(recipient ? { clientInvitationEmail: recipient.toLowerCase(), clientInvitationStatus: "PENDING" } : {}),
+        },
+      });
+      if (!client) return false;
+      return moveCrmStage(tx, {
+        businessId: client.kind === "business" ? client.id : null,
+        clientId: client.kind === "person" ? client.id : null,
+      }, ["NEW", "SENDPULSE"], "CONTACTED", {
+        actorEmail: ownerEmail,
+        note: "Reunión de Zoom agendada desde el Calendario.",
+      });
     });
+    if (clientMoved) revalidatePath("/dashboard/clientes");
     const bookedMeeting = { id: meeting.id, date, time, title, reason, duration, agencyIds, ...link, joinUrl: zoom.joinUrl, notificationTargets: plan.targets };
     // Only the request that creates the reservation sends invitations.
     const { internalInvitation, ...delivery } = await inviteZoomMeetingAttendees(prisma, bookedMeeting, plan);

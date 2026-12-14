@@ -3,8 +3,10 @@ import { prisma } from "../db";
 import { isQuoteExpired } from "../quotes/status";
 import type { QuoteStatus } from "../quotes/types";
 import { commercialClientId } from "./commercial-clients";
-import { recordCrmChange } from "./crm-history";
+import { moveCrmStage } from "./crm-history";
 import type { ClientCrmStage } from "./types";
+
+export { moveCrmStage as moveCrmStageForQuote } from "./crm-history";
 
 export type CrmQuoteIndicator = "ACCEPTED" | "CURRENT" | "EXPIRED" | "REJECTED";
 
@@ -65,54 +67,6 @@ export function historicalQuoteDestination(stage: ClientCrmStage, summary?: Quot
   if (stage === "NEW" && summary.hasOtherFinalized) return "QUOTED";
 }
 
-export async function moveCrmStageForQuote(
-  tx: Prisma.TransactionClient,
-  { clientId, businessId }: QuoteOwner,
-  fromStages: ClientCrmStage[] | null,
-  nextStage: ClientCrmStage,
-  reason: { actorEmail: string; note: string },
-) {
-  const ownerId = businessId ?? clientId;
-  if (!ownerId) return false;
-  const eligible = {
-    deletedAt: null,
-    ...(fromStages ? { crmArchiveState: null, crmStage: { in: fromStages } } : {}),
-  };
-  const select = { crmStage: true, crmArchiveState: true, crmReactivateOn: true } as const;
-  const account = businessId
-    ? await tx.business.findFirst({ where: { id: ownerId, ...eligible }, select })
-    : await tx.client.findFirst({ where: { id: ownerId, businessId: null, ...eligible }, select });
-  if (!account) return false;
-
-  const fromState = account.crmArchiveState ?? account.crmStage;
-  if (fromState === nextStage) return false;
-
-  const conditions = {
-    deletedAt: null,
-    crmStage: account.crmStage,
-    crmArchiveState: account.crmArchiveState,
-    crmReactivateOn: account.crmReactivateOn,
-  };
-  const data = {
-    crmStage: nextStage,
-    ...(account.crmArchiveState ? { crmArchiveState: null, crmReactivateOn: null } : {}),
-  };
-  const { count } = businessId
-    ? await tx.business.updateMany({ where: { id: ownerId, ...conditions }, data: { ...data, crmPosition: null } })
-    : await tx.client.updateMany({ where: { id: ownerId, businessId: null, ...conditions }, data });
-  if (!count) return false;
-
-  await recordCrmChange(tx, {
-    ...(businessId ? { accountId: ownerId } : { clientId: ownerId }),
-    event: account.crmArchiveState ? "REACTIVATION" : "STAGE",
-    fromState,
-    toState: nextStage,
-    ...reason,
-    ...(account.crmArchiveState && account.crmReactivateOn ? { reactivateOn: account.crmReactivateOn } : {}),
-  });
-  return true;
-}
-
 export function advanceCrmForQuote(
   tx: Prisma.TransactionClient,
   quote: QuoteOwner & { number: string },
@@ -121,7 +75,7 @@ export function advanceCrmForQuote(
 ) {
   const { stage, action } = quoteStageTransitions[event];
   const fromStages = event === "ACCEPTED" ? stageBeforeNegotiation : null;
-  return moveCrmStageForQuote(tx, quote, fromStages, stage, {
+  return moveCrmStage(tx, quote, fromStages, stage, {
     actorEmail,
     note: `Cotización ${quote.number} ${action}.`,
   });
