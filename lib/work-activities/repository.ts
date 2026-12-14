@@ -112,7 +112,7 @@ export async function listWorkActivityEvents(
       where: { OR: [{ joinUrl: { not: null } }, { agendaVersion: { not: null } }], date: { gte: meetingStart, lte: endAt } },
       select: {
         id: true, title: true, date: true, time: true, duration: true, ownerEmail: true, notificationTargets: true,
-        clientKey: true, reason: true, joinUrl: true, status: true, agendaVersion: true,
+        clientKey: true, contactId: true, reason: true, joinUrl: true, status: true, agendaVersion: true,
         agencies: { select: { agencyId: true } },
       },
       orderBy: [{ date: "asc" }, { time: "asc" }],
@@ -138,7 +138,7 @@ export async function listWorkActivityEvents(
       start: activityTime(start), end: activityTime(end), assigneeIds,
       ...(canView && { status: meeting.status, version: meeting.agendaVersion ?? "initial",
         agencyIds: meeting.agencies.map(({ agencyId }) => agencyId).sort(),
-        clientKey: meeting.clientKey, meeting: { joinUrl: meeting.joinUrl, reason: meeting.reason, canEdit } }),
+        clientKey: meeting.clientKey, contactId: meeting.contactId, meeting: { joinUrl: meeting.joinUrl, reason: meeting.reason, canEdit } }),
     }];
   })];
 }

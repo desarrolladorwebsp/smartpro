@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { updateCalendarZoomMeetingClient } from "@/app/dashboard/calendario/actions";
 import { activityEndpoint, type ActivityEvent, type ActivityNote, type ActivityStatus } from "@/lib/work-activities/calendar";
+import type { CalendarClient, CalendarLink } from "./calendar-types";
 
 type Recipient = { id: string; label: string; email: string };
 type MeetingDetails = { history: ActivityNote[]; recipients: Recipient[] };
@@ -87,6 +89,77 @@ const historyDate = new Intl.DateTimeFormat("es-CL", {
   dateStyle: "short", timeStyle: "short", timeZone: "America/Santiago",
 });
 
+function normalizeClientName(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CL").trim();
+}
+
+export function AgendaMeetingClientEditor({ event, clients, onCancel, onSaved }: {
+  event: ActivityEvent;
+  clients: CalendarClient[];
+  onCancel: () => void;
+  onSaved: (link: CalendarLink, version: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [clientKey, setClientKey] = useState(event.clientKey ?? "");
+  const [contactId, setContactId] = useState(event.contactId ?? "");
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const saving = useRef(false);
+  const client = clients.find(({ id }) => id === clientKey);
+  const contacts = client?.contacts ?? [];
+  const normalizedQuery = normalizeClientName(query);
+  const options = clients.filter(({ id, name }) => id === clientKey || normalizeClientName(name).includes(normalizedQuery));
+  const changed = clientKey !== (event.clientKey ?? "") || contactId !== (event.contactId ?? "");
+
+  async function save(eventForm: FormEvent<HTMLFormElement>) {
+    eventForm.preventDefault();
+    if (!event.version || !changed || saving.current) return;
+    const form = new FormData(eventForm.currentTarget);
+    saving.current = true;
+    setPending(true);
+    setError("");
+    try {
+      const result = await updateCalendarZoomMeetingClient(event.id, event.version, form);
+      if ("error" in result) setError(result.error);
+      else onSaved(result.link, result.version);
+    } catch {
+      setError("No se pudo confirmar el cambio de cliente. Vuelve a abrir la reunión e inténtalo nuevamente.");
+    } finally {
+      saving.current = false;
+      setPending(false);
+    }
+  }
+
+  return <form onSubmit={save} className="mt-2 space-y-2 rounded-xl border border-border bg-slate-50 p-3">
+    <fieldset disabled={pending} className="space-y-2">
+      <input type="search" autoFocus aria-label="Buscar cliente" placeholder="Buscar por nombre" value={query}
+        onChange={(e) => setQuery(e.target.value)} className="dashboard-field" />
+      <label className="block text-sm font-medium">Cliente asociado
+        <select name="clientKey" value={clientKey} onChange={(e) => { setClientKey(e.target.value); setContactId(""); }}
+          className="dashboard-field mt-1">
+          <option value="">Sin cliente asociado</option>
+          {clientKey && !client && <option value={clientKey} disabled>Cliente no disponible</option>}
+          {options.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>
+      {clientKey && <label className="block text-sm font-medium">Contacto (opcional)
+        <select name="contactId" value={contactId} onChange={(e) => setContactId(e.target.value)} className="dashboard-field mt-1">
+          <option value="">Sin contacto</option>
+          {contactId && !contacts.some(({ id }) => id === contactId) && <option value={contactId} disabled>Contacto no disponible</option>}
+          {contacts.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>}
+    </fieldset>
+    {error && <p role="alert" className="text-xs text-rose-800">{error}</p>}
+    <div className="flex flex-wrap justify-end gap-2">
+      <button type="button" disabled={pending} onClick={onCancel} className="min-h-9 rounded-lg border border-border bg-white px-3 text-sm font-semibold">Cancelar</button>
+      <button type="submit" disabled={pending || !changed} className="min-h-9 rounded-lg bg-primary px-3 text-sm font-semibold text-white disabled:opacity-50">
+        {pending ? "Guardando…" : "Guardar cliente"}
+      </button>
+    </div>
+  </form>;
+}
+
 export function AgendaMeetingHistory({ event }: { event: ActivityEvent }) {
   const result = useMeetingDetails(event.id, event.version);
   return <details className="border-t border-border px-4 py-3 text-sm sm:px-5">
@@ -96,7 +169,7 @@ export function AgendaMeetingHistory({ event }: { event: ActivityEvent }) {
     {result?.data && result.data.history.length === 0 && <p className="mt-1 text-muted">Todavía no hay cambios registrados.</p>}
     <ul className="divide-y divide-border">
       {result?.data?.history.map(({ id, authorName, createdAt, content }) => <li key={id} className="space-y-1 py-2">
-        <p className="font-medium">{authorName} <span className="text-xs text-muted">· {historyDate.format(new Date(createdAt))}</span></p>
+        <p className="font-medium">{authorName} <time dateTime={createdAt} className="text-xs text-muted">· {historyDate.format(new Date(createdAt))}</time></p>
         <p className="whitespace-pre-wrap wrap-anywhere text-muted">{content}</p>
       </li>)}
     </ul>

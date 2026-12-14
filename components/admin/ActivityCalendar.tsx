@@ -811,11 +811,12 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
         }}><Bell size={16} aria-hidden="true" /> Recordatorio</button>
       </div>
     </DashboardFormModal>}
-    {detail && <ActivityDetails event={detail} type={typeById.get(detail.typeId ?? "")} client={clientById.get(detail.clientKey ?? "")}
+    {detail && <ActivityDetails event={detail} type={typeById.get(detail.typeId ?? "")} client={clientById.get(detail.clientKey ?? "")} clients={clients}
       meetingDetails={meetings.find(({ id }) => id === detail.id)}
       executives={detail.assigneeIds.flatMap((id) => names.get(id) ?? [])} agencies={(detail.agencyIds ?? []).flatMap((id) => agencyNames.get(id) ?? [])}
       conflicts={detailConflicts ?? []} executiveNames={names}
       onStatusChange={activityStatusChanged}
+      onClientChange={(updated) => { activityStatusChanged(updated); router.refresh(); }}
       onClose={() => setDetail(null)} onEdit={() => { setDetail(null); setEditing({ start: detail.start, event: detail }); }}
       onEditMeeting={(meeting) => { setDetail(null); setCalendarEditor({ mode: "zoom", date: meeting.date, event: meeting }); }}
       onReschedule={() => editSchedule(detail)} onReviewMeetingStatus={(status) => reviewMeetingStatus(detail, status)} />}

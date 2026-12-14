@@ -3,7 +3,7 @@ import { AlertTriangle, CalendarClock, CalendarOff, Check, Clapperboard, Clock3,
 
 import { activityEndpoint, eventTimeLabel } from "@/components/admin/ActivityEditor";
 import { ActivityNotes } from "@/components/admin/ActivityNotes";
-import { AgendaMeetingHistory, saveAgendaMeeting } from "@/components/admin/AgendaMeetingActions";
+import { AgendaMeetingClientEditor, AgendaMeetingHistory, saveAgendaMeeting } from "@/components/admin/AgendaMeetingActions";
 import { ClientServiceIcons } from "./ClientServiceInterests";
 import { CalendarInvitationActions } from "./DashboardCalendar";
 import type { CalendarClient, CalendarZoomMeeting } from "./calendar-types";
@@ -279,10 +279,11 @@ export function ActivityMonth({ days, today, selected, events, types, clientById
   </div>;
 }
 
-export function ActivityDetails({ event, type, client, meetingDetails, executives, agencies, conflicts, executiveNames, onClose, onEdit, onEditMeeting, onReschedule, onStatusChange, onReviewMeetingStatus }: {
-  event: ActivityEvent; type?: ActivityTypeChoice; client?: CalendarClient; meetingDetails?: CalendarZoomMeeting; executives: string[]; agencies: string[];
+export function ActivityDetails({ event, type, client, clients, meetingDetails, executives, agencies, conflicts, executiveNames, onClose, onEdit, onEditMeeting, onReschedule, onStatusChange, onClientChange, onReviewMeetingStatus }: {
+  event: ActivityEvent; type?: ActivityTypeChoice; client?: CalendarClient; clients: CalendarClient[]; meetingDetails?: CalendarZoomMeeting; executives: string[]; agencies: string[];
   conflicts: ActivityScheduleConflict[]; executiveNames: ReadonlyMap<string, string>;
   onClose: () => void; onEdit: () => void; onReschedule: () => void; onStatusChange: (event: ActivityEvent) => void;
+  onClientChange: (event: ActivityEvent) => void;
   onEditMeeting: (meeting: CalendarZoomMeeting) => void;
   onReviewMeetingStatus: (status: ActivityStatus) => void;
 }) {
@@ -290,10 +291,14 @@ export function ActivityDetails({ event, type, client, meetingDetails, executive
   const addNote = useRef<HTMLButtonElement>(null);
   const noteInput = useRef<HTMLTextAreaElement>(null);
   const [compose, setCompose] = useState(false);
+  const [editingClient, setEditingClient] = useState(false);
+  const [clientSaved, setClientSaved] = useState(false);
+  const editClientButton = useRef<HTMLButtonElement>(null);
   const [statusSave, setStatusSave] = useState<{ saving?: ActivityStatus; feedback?: string; error?: string }>({});
   const titleId = useId();
   const notesId = useId();
   const servicesId = useId();
+  const clientEditorId = useId();
   const status = activityStatusOf(event);
   const { Icon, label } = activityCardAppearance(event, type);
   const isActivity = event.kind === "activity";
@@ -305,11 +310,11 @@ export function ActivityDetails({ event, type, client, meetingDetails, executive
   const canUpdateDetails = isActivity || isZoom;
   const notesEndpoint = `${activityEndpoint}/${isZoom ? "reuniones/" : ""}${encodeURIComponent(event.id)}/notas`;
   const date = dateLabel.format(parseCalendarDate(event.start.slice(0, 10))!);
-  const contact = client?.contacts.find(({ id }) => id === meetingDetails?.contactId);
+  const contact = client?.contacts.find(({ id }) => id === event.contactId);
   const invitation = event.meeting?.joinUrl ? {
     ...meetingDetails,
     id: event.id, title: event.title, date: event.start.slice(0, 10), time: event.start.slice(11),
-    clientKey: event.clientKey ?? null, contactId: meetingDetails?.contactId ?? null,
+    clientKey: event.clientKey ?? null, contactId: event.contactId ?? null,
     duration: (Date.parse(event.end + "Z") - Date.parse(event.start + "Z")) / 60_000, joinUrl: event.meeting.joinUrl,
   } : null;
   const editableMeeting = event.meeting?.canEdit && meetingDetails ? invitation : null;
@@ -388,11 +393,33 @@ export function ActivityDetails({ event, type, client, meetingDetails, executive
               {overlapDetails.map((line) => <li key={line}>{line}</li>)}
             </ul></dd>
           </div>}
-          {client && <div className="sm:col-span-2"><dt className="font-semibold">Cliente</dt>
-            <dd className="flex flex-wrap items-center gap-1.5 wrap-anywhere text-muted"
-              aria-describedby={client.serviceInterests?.length ? servicesId : undefined}>
-              {client.name}<ClientServiceIcons services={client.serviceInterests ?? []} descriptionId={servicesId} />
-              {contact && <span>· {contact.name}</span>}
+          {(isZoom || client) && <div className="sm:col-span-2"><dt className="font-semibold">Cliente</dt>
+            <dd>
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <div className="flex flex-wrap items-center gap-1.5 wrap-anywhere text-muted"
+                  aria-describedby={client?.serviceInterests?.length ? servicesId : undefined}>
+                  {client?.name ?? (event.clientKey ? "Cliente no disponible" : "Sin cliente asociado")}
+                  {client && <ClientServiceIcons services={client.serviceInterests ?? []} descriptionId={servicesId} />}
+                  {contact && <span>· {contact.name}</span>}
+                </div>
+                {isZoom && event.version && <button type="button" ref={editClientButton} aria-expanded={editingClient}
+                  aria-controls={clientEditorId} disabled={editingClient}
+                  onClick={() => { setEditingClient(true); setClientSaved(false); }}
+                  className="min-h-9 rounded-lg border border-border px-2.5 text-xs font-semibold text-primary hover:bg-primary/5">
+                  {event.clientKey ? "Cambiar cliente" : "Asociar cliente"}
+                </button>}
+              </div>
+              <div id={clientEditorId}>
+                {editingClient && <AgendaMeetingClientEditor event={event} clients={clients}
+                  onCancel={() => { setEditingClient(false); requestAnimationFrame(() => editClientButton.current?.focus()); }}
+                  onSaved={(link, version) => {
+                    onClientChange({ ...event, ...link, version });
+                    setEditingClient(false);
+                    setClientSaved(true);
+                    requestAnimationFrame(() => editClientButton.current?.focus());
+                  }} />}
+              </div>
+              {clientSaved && <p role="status" className="mt-1 text-xs text-muted">Cliente actualizado. El cambio quedó en el historial.</p>}
             </dd>
           </div>}
           {event.meeting?.reason && <div className="sm:col-span-2"><dt className="font-semibold">Motivo interno</dt><dd className="whitespace-pre-wrap wrap-anywhere text-muted">{event.meeting.reason}</dd></div>}

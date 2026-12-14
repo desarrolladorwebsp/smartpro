@@ -2,8 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { getCurrentAdminSession } from "@/lib/auth";
-import { parseCommercialClientId } from "@/lib/clients/commercial-clients";
+import { parseCommercialClientId, personName } from "@/lib/clients/commercial-clients";
 import { moveCrmStage } from "@/lib/clients/crm-history";
+import { activityNoteAuthorName } from "@/lib/work-activities/repository";
 import {
   CALENDAR_MEETING_REASON_MAX_LENGTH, type CalendarActivity, type CalendarLink, type CalendarReminder, type CalendarZoomMeeting,
 } from "@/components/admin/calendar-types";
@@ -159,24 +160,93 @@ async function inviteZoomMeetingAttendees(
   }
 }
 
-async function resolveCalendarLink(form: FormData): Promise<CalendarLink | null> {
+async function resolveCalendarLink(form: FormData, db: Pick<Prisma.TransactionClient, "business" | "client"> | null = prisma): Promise<CalendarLink | null> {
   const clientKey = form.get("clientKey") || null;
   const contactId = form.get("contactId") || null;
   if (!clientKey) return contactId ? null : { clientKey: null, contactId: null };
-  if (!prisma || typeof clientKey !== "string" || clientKey.length > 191 ||
+  if (!db || typeof clientKey !== "string" || clientKey.length > 191 ||
       (contactId !== null && (typeof contactId !== "string" || contactId.length > 191))) return null;
   const client = parseCommercialClientId(clientKey);
   if (!client) return null;
 
   if (client.kind === "business") {
-    const account = await prisma.business.findUnique({ where: { id: client.id, deletedAt: null }, select: { id: true } });
+    const account = await db.business.findUnique({ where: { id: client.id, deletedAt: null }, select: { id: true } });
     if (!account) return null;
-    if (contactId && !await prisma.client.findFirst({ where: { id: contactId, businessId: account.id, deletedAt: null }, select: { id: true } })) return null;
+    if (contactId && !await db.client.findFirst({ where: { id: contactId, businessId: account.id, deletedAt: null }, select: { id: true } })) return null;
   } else {
     if (contactId && contactId !== client.id) return null;
-    if (!await prisma.client.findFirst({ where: { id: client.id, businessId: null, deletedAt: null }, select: { id: true } })) return null;
+    if (!await db.client.findFirst({ where: { id: client.id, businessId: null, deletedAt: null }, select: { id: true } })) return null;
   }
   return { clientKey, contactId };
+}
+
+const clearClientInvitation = {
+  clientInvitationEmail: null, clientInvitationStatus: null, clientInvitationResendId: null,
+  clientInvitationEventAt: null, clientInvitationFailure: null,
+};
+
+function sameCalendarLink(before: CalendarLink, after: CalendarLink) {
+  return before.clientKey === after.clientKey && before.contactId === after.contactId;
+}
+
+async function meetingLinkHistory(tx: Prisma.TransactionClient, before: CalendarLink, after: CalendarLink) {
+  async function contactName(id: string | null) {
+    if (!id) return "Sin contacto";
+    const contact = await tx.client.findUnique({
+      where: { id }, select: { contactFirstName: true, contactLastName: true },
+    });
+    return (contact && personName(contact)) || "Contacto no disponible";
+  }
+
+  async function clientName(key: string | null) {
+    if (!key) return "Sin cliente asociado";
+    const client = parseCommercialClientId(key);
+    if (client?.kind === "person") return contactName(client.id);
+    const business = client && await tx.business.findUnique({ where: { id: client.id }, select: { name: true } });
+    return business?.name || "Cliente no disponible";
+  }
+
+  const lines: string[] = [];
+  if (before.clientKey !== after.clientKey) {
+    const [oldName, newName] = await Promise.all([clientName(before.clientKey), clientName(after.clientKey)]);
+    lines.push(`Cliente: ${oldName} → ${newName}.`);
+  }
+  if (before.contactId !== after.contactId) {
+    const [oldName, newName] = await Promise.all([contactName(before.contactId), contactName(after.contactId)]);
+    lines.push(`Contacto: ${oldName} → ${newName}.`);
+  }
+  return lines;
+}
+
+export async function updateCalendarZoomMeetingClient(id: string, version: string, form: FormData) {
+  const session = await getCurrentAdminSession();
+  if (!session) return { error: "Inicia sesión para cambiar el cliente de la reunión." };
+  if (!prisma || !validActivityId(id) || !form.has("clientKey")) return { error: "Revisa la reunión y el cliente seleccionado." };
+  const where = { id, ...(session.role !== "ADMIN" && { ownerEmail: session.email.toLowerCase() }) };
+  try {
+    return await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM CalendarZoomMeeting WHERE id = ${id} FOR UPDATE`;
+      const current = await tx.calendarZoomMeeting.findFirst({ where });
+      if (!current) throw new CalendarInputError("La reunión ya no está disponible.");
+      const link = await resolveCalendarLink(form, tx);
+      if (!link) throw new CalendarInputError("Revisa el cliente y el contacto seleccionados.");
+      const currentVersion = current.agendaVersion ?? "initial";
+      if (sameCalendarLink(current, link)) return { link, version: currentVersion };
+      if (currentVersion !== version) throw new CalendarInputError("La reunión cambió. Vuelve a abrirla antes de guardar.");
+
+      const requestId = crypto.randomUUID();
+      const authorName = await activityNoteAuthorName(tx, session.id);
+      const changes = await meetingLinkHistory(tx, current, link);
+      const notificationTargets = { ...readCalendarNotificationTargets(current.notificationTargets), clientEmail: "" };
+      await tx.calendarZoomMeeting.update({
+        where, data: { ...link, ...clearClientInvitation, agendaVersion: requestId, notificationTargets },
+      });
+      await tx.calendarZoomMeetingChange.create({ data: { meetingId: id, requestId, authorName, content: changes.join("\n") } });
+      return { link, version: requestId };
+    });
+  } catch (error) {
+    return calendarError(error, "No se pudo cambiar el cliente de la reunión.");
+  }
 }
 
 export async function createCalendarReminder(form: FormData) {
@@ -370,8 +440,9 @@ export async function updateCalendarZoomMeeting(id: string, form: FormData) {
       const moved = current.date.getTime() !== parsedDate.getTime() || current.time !== time;
       if (moved && !isFuture(date, time)) throw new CalendarInputError("Elige una fecha y hora futuras.");
       const changedInZoom = moved || current.title !== title || current.duration !== duration;
-      const changedForClient = changedInZoom || current.clientKey !== link.clientKey || current.contactId !== link.contactId ||
-        !sameTargets(current.notificationTargets, plan.targets);
+      const associationChanged = !sameCalendarLink(current, link);
+      const targetsChanged = !sameTargets(current.notificationTargets, plan.targets);
+      const changedForClient = changedInZoom || associationChanged || targetsChanged;
       const reason = requestedReason === undefined ? current.reason : requestedReason;
       const previousAgencies = new Set(current.agencies.map(({ agencyId }) => agencyId));
       const addedAgencies = requestedAgencies?.filter((agencyId) => !previousAgencies.has(agencyId)) ?? [];
@@ -380,11 +451,24 @@ export async function updateCalendarZoomMeeting(id: string, form: FormData) {
       const changed = scheduleDetailsChanged || agenciesChanged;
       if (!changed) return { meeting: meetingView(current, current.joinUrl), changed, changedForClient };
       await checkMeetingAgencies(tx, addedAgencies);
+      const requestId = crypto.randomUUID();
+      const authorName = await activityNoteAuthorName(tx, session.id);
+      const changes = [
+        ...(associationChanged ? await meetingLinkHistory(tx, current, link) : []),
+        current.title !== title && `Título: ${current.title} → ${title}.`,
+        moved && `Fecha y hora: ${current.date.toISOString().slice(0, 10)} ${current.time} → ${date} ${time}.`,
+        current.duration !== duration && `Duración: ${current.duration} → ${duration} min.`,
+        reason !== current.reason && "Motivo interno actualizado.",
+        agenciesChanged && "Agencias actualizadas.",
+        targetsChanged && "Destinatarios o participantes actualizados.",
+      ].filter(Boolean).join("\n");
+      await tx.calendarZoomMeetingChange.create({ data: { meetingId: id, requestId, authorName, content: changes } });
       // The transaction restores the previous schedule if Zoom rejects the change.
       const row = await tx.calendarZoomMeeting.update({
         where,
         data: {
-          date: parsedDate, time, title, reason, duration, ...link, notificationTargets: plan.targets, agendaVersion: crypto.randomUUID(),
+          date: parsedDate, time, title, reason, duration, ...link, notificationTargets: plan.targets, agendaVersion: requestId,
+          ...(associationChanged && clearClientInvitation),
           ...(agenciesChanged && requestedAgencies && { agencies: {
             deleteMany: { agencyId: { notIn: requestedAgencies } },
             create: addedAgencies.map((agencyId) => ({ agencyId })),

@@ -54,6 +54,7 @@ export type ActivityEvent = {
   status?: ActivityStatus;
   typeId?: string | null;
   clientKey?: string | null;
+  contactId?: string | null;
   meeting?: { joinUrl: string | null; reason: string | null; canEdit: boolean };
   version?: string;
   conflicts?: ActivityScheduleConflict[];
