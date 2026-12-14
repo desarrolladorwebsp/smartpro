@@ -200,7 +200,7 @@ export function DeleteActivityDialog({ activity, participants, clientEmail, onCl
       <form onSubmit={confirmDeletion} className="flex min-h-0 flex-col">
       <div className="space-y-4 overflow-y-auto px-4 py-3 text-sm">
         <p className="whitespace-pre-wrap break-words font-semibold">{isMeeting ? activity.title : activity.note}</p>
-        <p className="text-muted">{isMeeting ? "La reunión se eliminará del calendario y de Zoom." : "El recordatorio se eliminará del calendario."}</p>
+        <p className="text-muted">{isMeeting ? "La reunión se cancelará en Zoom y quedará en la papelera del Calendario." : "El recordatorio se eliminará del calendario."}</p>
         <CalendarNotificationFields participants={participants} initialIds={activity.notificationTargets?.participantIds}
           clientEmail={clientEmail} recipientKey={activity.id} zoom={isMeeting} deleting pending={pending} />
       </div>

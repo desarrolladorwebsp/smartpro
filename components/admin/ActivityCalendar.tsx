@@ -574,9 +574,15 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
     proposeSchedule({ event, start: event.start, end: event.end, mode: "edit", meetingStatus });
   }
 
+  function reviewArchive(event: ActivityEvent) {
+    setDetail(null);
+    proposeSchedule({ event, start: event.start, end: event.end, mode: "archive" });
+  }
+
   async function confirmSchedule(start: string, end: string, recipients: string[]) {
     if (!pendingSchedule || writingSchedule.current) return;
-    const { event, meetingStatus } = pendingSchedule;
+    const { event, meetingStatus, mode } = pendingSchedule;
+    const archiving = mode === "archive";
     const key = JSON.stringify([start, end, recipients]);
     let request = scheduleRequest.current;
     if (!request || request.key !== key) {
@@ -588,8 +594,17 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
     setScheduleError("");
     try {
       const meetingChange = event.kind === "meeting" ? await saveAgendaMeeting(event, {
-        status: meetingStatus, schedule: meetingStatus === "cancelled" ? undefined : { start, end }, recipients, requestId: request.id,
+        ...(archiving ? { archived: true } : {
+          status: meetingStatus, schedule: meetingStatus === "cancelled" ? undefined : { start, end },
+        }),
+        recipients, requestId: request.id,
       }) : null;
+      if (archiving) {
+        if (!meetingChange) await updateActivityArchive(event, true);
+        removeArchivedEvent(event, meetingChange?.notificationFailed);
+        setPendingSchedule(null);
+        return;
+      }
       const saved = meetingChange?.event ?? await updateActivitySchedule(event, start, end, request.id);
       setLoaded((current) => ({
         ...current,
@@ -606,7 +621,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
       setRefresh((value) => value + 1);
       if (meetingChange) router.refresh();
     } catch (error) {
-      setScheduleError(error instanceof Error ? error.message : "No se pudo actualizar el horario.");
+      setScheduleError(error instanceof Error ? error.message : archiving ? "No se pudo mover el evento a la papelera." : "No se pudo actualizar el horario.");
       if (event.meeting) setPendingSchedule((current) => current ? { ...current, columnKey: undefined } : current);
     } finally {
       writingSchedule.current = false;
@@ -627,18 +642,36 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
     setRefresh((value) => value + 1);
   }
 
+  function removeFromCurrentList(event: ActivityEvent) {
+    setLoaded((previous) => ({ ...previous, events: previous.events.filter(({ id, kind }) => id !== event.id || kind !== event.kind) }));
+  }
+
+  function removeArchivedEvent(event: ActivityEvent, notificationFailed?: boolean) {
+    announceCalendarChange();
+    removeFromCurrentList(event);
+    const label = event.kind === "meeting" ? "Reunión" : "Actividad";
+    setNotice(`${label} movida a la papelera.${notificationFailed ? " Algunos avisos no se pudieron enviar." : ""}`);
+    setRefresh((n) => n + 1);
+    if (event.kind === "meeting") router.refresh();
+  }
+
   async function restoreActivity(event: ActivityEvent) {
     if (restoring) return;
-    setRestoring(event.id);
+    setRestoring(stackEventKey(event));
     setRestoreError("");
     setNotice("");
     try {
-      await updateActivityArchive(event, false);
+      if (event.kind === "meeting") {
+        await saveAgendaMeeting(event, { archived: false, requestId: crypto.randomUUID() });
+        router.refresh();
+      } else {
+        await updateActivityArchive(event, false);
+      }
       announceCalendarChange();
-      setLoaded((previous) => ({ ...previous, events: previous.events.filter(({ id }) => id !== event.id) }));
-      setNotice("Actividad recuperada. Ya aparece en la agenda.");
+      removeFromCurrentList(event);
+      setNotice(event.kind === "meeting" ? "Reunión recuperada en el calendario." : "Actividad recuperada en el calendario.");
     } catch (error) {
-      setRestoreError(error instanceof Error ? error.message : "No se pudo recuperar la actividad.");
+      setRestoreError(error instanceof Error ? error.message : "No se pudo recuperar el evento.");
     } finally {
       setRestoring(null);
       setRefresh((n) => n + 1);
@@ -756,23 +789,23 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
         <div className="flex min-h-36 flex-1 flex-col">
           {showTrash ? <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
             <div className="flex items-center justify-between gap-3">
-              <h3 className="font-bold">Papelera de actividades</h3>
+              <h3 className="font-bold">Papelera del calendario</h3>
               <button ref={closeTrashButton} type="button" aria-label="Cerrar papelera" title="Cerrar papelera"
                 className="inline-grid size-10 shrink-0 place-items-center rounded-xl border border-border text-muted hover:bg-slate-50 hover:text-foreground"
                 onClick={closeTrash} disabled={restoring !== null}><X size={18} aria-hidden="true" /></button>
             </div>
-            <p className="text-sm text-muted">Elige el periodo en el que estaba agendada la actividad para recuperarla.</p>
+            <p className="text-sm text-muted">Elige el periodo en que se programó la actividad o reunión para recuperarla.</p>
             {restoreError && <p role="alert" className="text-sm text-rose-700">{restoreError}</p>}
-            {ready && matching.length === 0 && <p className="text-sm text-muted">Sin actividades eliminadas en este periodo.</p>}
+            {ready && matching.length === 0 && <p className="text-sm text-muted">Sin actividades ni reuniones eliminadas en este periodo.</p>}
             {matching.length > 0 && <ul className="divide-y divide-border">
-              {matching.map((event) => <li key={event.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
+              {matching.map((event) => <li key={stackEventKey(event)} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <div className="min-w-0">
                   <p className="break-words font-semibold">{event.title}</p>
-                  <p className="text-sm text-muted">{fullDate.format(parseCalendarDate(event.start.slice(0, 10))!)} · {eventTimeLabel(event)}</p>
+                  <p className="text-sm text-muted">{event.kind === "meeting" ? "Reunión de Zoom" : "Actividad"} · {fullDate.format(parseCalendarDate(event.start.slice(0, 10))!)} · {eventTimeLabel(event)}</p>
                   <p className="text-sm text-muted">{event.assigneeIds.map((id) => names.get(id)).filter(Boolean).join(", ")}</p>
                 </div>
                 <button type="button" className={button} disabled={restoring !== null} aria-label={`Recuperar ${event.title}`} onClick={() => void restoreActivity(event)}>
-                  {restoring === event.id ? "Recuperando…" : "Recuperar"}
+                  {restoring === stackEventKey(event) ? "Recuperando…" : "Recuperar"}
                 </button>
               </li>)}
             </ul>}
@@ -815,7 +848,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
       meetingDetails={meetings.find(({ id }) => id === detail.id)}
       executives={detail.assigneeIds.flatMap((id) => names.get(id) ?? [])} agencies={(detail.agencyIds ?? []).flatMap((id) => agencyNames.get(id) ?? [])}
       conflicts={detailConflicts ?? []} executiveNames={names}
-      onStatusChange={activityStatusChanged}
+      onStatusChange={activityStatusChanged} onArchive={() => reviewArchive(detail)}
       onClientChange={(updated) => { activityStatusChanged(updated); router.refresh(); }}
       onClose={() => setDetail(null)} onEdit={() => { setDetail(null); setEditing({ start: detail.start, event: detail }); }}
       onEditMeeting={(meeting) => { setDetail(null); setCalendarEditor({ mode: "zoom", date: meeting.date, event: meeting }); }}
@@ -863,11 +896,8 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
       executives={executives} clients={clients} agencies={agencies} types={types} onClose={() => { setEditing(null); setRefresh((n) => n + 1); }}
       onTypeAdded={(added) => setTypes((current) => [...current.filter(({ id }) => id !== added.id), added].sort((a, b) => a.name.localeCompare(b.name, "es")))}
       onArchived={() => {
-        announceCalendarChange();
-        setLoaded((previous) => ({ ...previous, events: previous.events.filter(({ id, kind }) => kind !== "activity" || id !== editing.event?.id) }));
+        if (editing.event) removeArchivedEvent(editing.event);
         setEditing(null);
-        setNotice("Actividad movida a la papelera.");
-        setRefresh((n) => n + 1);
       }}
       onSaved={(event) => {
         announceCalendarChange();

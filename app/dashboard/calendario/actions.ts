@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentAdminSession } from "@/lib/auth";
 import { parseCommercialClientId, personName } from "@/lib/clients/commercial-clients";
-import { moveCrmStage } from "@/lib/clients/crm-history";
+import { moveCrmStage, recordCalendarArchive } from "@/lib/clients/crm-history";
 import { activityNoteAuthorName } from "@/lib/work-activities/repository";
 import {
   CALENDAR_MEETING_REASON_MAX_LENGTH, type CalendarActivity, type CalendarLink, type CalendarReminder, type CalendarZoomMeeting,
@@ -110,19 +110,31 @@ export async function deleteCalendarActivity(
       if (!(await prisma.calendarReminder.deleteMany({ where })).count) return {};
     } else {
       const meeting = await prisma.calendarZoomMeeting.findFirst({ where });
-      if (!meeting?.joinUrl) return {};
+      if (!meeting?.joinUrl || meeting.deletedAt) return {};
       if (!meeting.zoomId) return { error: "La reunión no tiene un identificador registrado en Zoom." };
       activity = meetingView(meeting, meeting.joinUrl);
       plan = await planCalendarNotifications(prisma, form, activity, true, activity.notificationTargets?.clientEmail);
       const removed = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM CalendarZoomMeeting WHERE id = ${id} AND ownerEmail = ${where.ownerEmail} FOR UPDATE`;
         const current = await tx.calendarZoomMeeting.findFirst({ where });
-        if (!current?.joinUrl || !current.zoomId) return null;
+        if (!current?.joinUrl || !current.zoomId || current.deletedAt) return null;
         const config = zoomCalendarConfig(current.host);
         if (!config) throw new CalendarInputError("Conecta la cuenta anfitriona de Zoom para eliminar esta reunión.");
+        const requestId = crypto.randomUUID();
+        const authorName = await activityNoteAuthorName(tx, session.id);
+        await tx.calendarZoomMeeting.update({ where, data: {
+          deletedAt: new Date(), status: "cancelled", zoomId: null, joinUrl: null, slotReservation: null, agendaVersion: requestId,
+        } });
+        await tx.calendarZoomMeetingChange.create({ data: {
+          meetingId: id, requestId, authorName, content: "Reunión cancelada y movida a la papelera.",
+        } });
+        await recordCalendarArchive(tx, {
+          clientKey: current.clientKey, kind: "meeting", title: current.title,
+          start: current.date.toISOString().slice(0, 10) + "T" + current.time,
+          archived: true, actorEmail: session.email,
+        });
         const result = await deleteZoomMeeting(config, current.zoomId);
         if (result.error) throw new CalendarInputError(result.error);
-        await tx.calendarZoomMeeting.delete({ where });
         return meetingView(current, current.joinUrl);
       }, { timeout: 30_000 });
       if (!removed) return {};
@@ -222,7 +234,7 @@ export async function updateCalendarZoomMeetingClient(id: string, version: strin
   const session = await getCurrentAdminSession();
   if (!session) return { error: "Inicia sesión para cambiar el cliente de la reunión." };
   if (!prisma || !validActivityId(id) || !form.has("clientKey")) return { error: "Revisa la reunión y el cliente seleccionado." };
-  const where = { id, ...(session.role !== "ADMIN" && { ownerEmail: session.email.toLowerCase() }) };
+  const where = { id, deletedAt: null, ...(session.role !== "ADMIN" && { ownerEmail: session.email.toLowerCase() }) };
   try {
     return await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM CalendarZoomMeeting WHERE id = ${id} FOR UPDATE`;
@@ -424,7 +436,7 @@ export async function updateCalendarZoomMeeting(id: string, form: FormData) {
     return { error: "Revisa el horario, el título y la duración." };
   }
 
-  const where = { id, ownerEmail: session.email.toLowerCase() };
+  const where = { id, deletedAt: null, ownerEmail: session.email.toLowerCase() };
   try {
     const requestedReason = readMeetingReason(form);
     const requestedAgencies = readMeetingAgencies(form);

@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { AlertTriangle, CalendarClock, CalendarOff, Check, Clapperboard, Clock3, Film, FolderUp, Info, ListTodo, Radio, StickyNote, Video, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarClock, CalendarOff, Check, Clapperboard, Clock3, Film, FolderUp, Info, ListTodo, Radio, StickyNote, Trash2, Video, X, type LucideIcon } from "lucide-react";
 
 import { activityEndpoint, eventTimeLabel } from "@/components/admin/ActivityEditor";
 import { ActivityNotes } from "@/components/admin/ActivityNotes";
@@ -279,13 +279,14 @@ export function ActivityMonth({ days, today, selected, events, types, clientById
   </div>;
 }
 
-export function ActivityDetails({ event, type, client, clients, meetingDetails, executives, agencies, conflicts, executiveNames, onClose, onEdit, onEditMeeting, onReschedule, onStatusChange, onClientChange, onReviewMeetingStatus }: {
+export function ActivityDetails({ event, type, client, clients, meetingDetails, executives, agencies, conflicts, executiveNames, onClose, onEdit, onEditMeeting, onReschedule, onStatusChange, onClientChange, onReviewMeetingStatus, onArchive }: {
   event: ActivityEvent; type?: ActivityTypeChoice; client?: CalendarClient; clients: CalendarClient[]; meetingDetails?: CalendarZoomMeeting; executives: string[]; agencies: string[];
   conflicts: ActivityScheduleConflict[]; executiveNames: ReadonlyMap<string, string>;
   onClose: () => void; onEdit: () => void; onReschedule: () => void; onStatusChange: (event: ActivityEvent) => void;
   onClientChange: (event: ActivityEvent) => void;
   onEditMeeting: (meeting: CalendarZoomMeeting) => void;
   onReviewMeetingStatus: (status: ActivityStatus) => void;
+  onArchive: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const addNote = useRef<HTMLButtonElement>(null);
@@ -456,6 +457,10 @@ export function ActivityDetails({ event, type, client, clients, meetingDetails, 
         {canReschedule && <button type="button" onClick={onReschedule} disabled={Boolean(statusSave.saving)}
           className={actionClassName}>
           <CalendarClock size={16} aria-hidden="true" /> Cambiar horario
+        </button>}
+        {event.version && <button type="button" onClick={onArchive} disabled={Boolean(statusSave.saving)}
+          className={actionClassName + " text-rose-700"}>
+          <Trash2 size={16} aria-hidden="true" /> {isActivity ? "Eliminar actividad" : "Eliminar reunión"}
         </button>}
         {(isActivity || editableMeeting) && <button type="button"
           onClick={editableMeeting ? () => onEditMeeting(editableMeeting) : onEdit} disabled={Boolean(statusSave.saving)}

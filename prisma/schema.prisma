@@ -1097,11 +1097,13 @@ model CalendarZoomMeeting {
   status WorkActivityStatus @default(confirmed)
   slotReservation Boolean? @default(true)
   agendaVersion String? @db.VarChar(36)
+  deletedAt DateTime? @db.DateTime(3)
   agendaChanges CalendarZoomMeetingChange[]
   notes CalendarZoomMeetingNote[]
   agencies CalendarZoomMeetingAgency[]
 
   @@index([host, date], map: "calendar_zoom_host_date_idx")
+  @@index([deletedAt, date])
   @@index([ownerEmail, date])
 }
 

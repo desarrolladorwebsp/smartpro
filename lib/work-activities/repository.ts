@@ -4,6 +4,7 @@ import { z } from "zod";
 import { readCalendarNotificationTargets } from "../calendar-notification-targets";
 import { parseCalendarDate } from "../calendar-slots";
 import { parseCommercialClientId } from "../clients/commercial-clients";
+import { recordCalendarArchive } from "../clients/crm-history";
 import { prisma } from "../db";
 import { listAssignableExecutives } from "../executives/repository";
 import {
@@ -99,17 +100,22 @@ export async function listArchivedWorkActivities(startAt: Date, endAt: Date): Pr
 }
 
 export async function listWorkActivityEvents(
-  startAt: Date, endAt: Date, viewer?: { email: string; role: "ADMIN" | "EXECUTIVE" },
+  startAt: Date, endAt: Date, viewer?: { email: string; role: "ADMIN" | "EXECUTIVE" }, archived = false,
 ): Promise<ActivityEvent[]> {
   const database = db();
   const meetingStart = parseCalendarDate(addActivityDays(activityTime(startAt).slice(0, 10), -1))!;
   const [activities, meetings, staff] = await Promise.all([
-    database.workActivity.findMany({
+    archived ? listArchivedWorkActivities(startAt, endAt) : database.workActivity.findMany({
       where: { deletedAt: null, startAt: { lt: endAt }, endAt: { gt: startAt } },
       select: activitySelect, orderBy: [{ startAt: "asc" }, { id: "asc" }],
-    }),
+    }).then((rows) => rows.map(asEvent)),
     viewer ? database.calendarZoomMeeting.findMany({
-      where: { OR: [{ joinUrl: { not: null } }, { agendaVersion: { not: null } }], date: { gte: meetingStart, lte: endAt } },
+      where: {
+        deletedAt: archived ? { not: null } : null,
+        OR: [{ joinUrl: { not: null } }, { agendaVersion: { not: null } }],
+        date: { gte: meetingStart, lte: endAt },
+        ...(archived && viewer.role !== "ADMIN" && { ownerEmail: viewer.email.toLowerCase() }),
+      },
       select: {
         id: true, title: true, date: true, time: true, duration: true, ownerEmail: true, notificationTargets: true,
         clientKey: true, contactId: true, reason: true, joinUrl: true, status: true, agendaVersion: true,
@@ -121,7 +127,7 @@ export async function listWorkActivityEvents(
   ]);
   const staffIds = new Set(staff.map(({ id }) => id));
   const byEmail = new Map(staff.map(({ email, id }) => [email.toLowerCase(), id]));
-  return [...activities.map(asEvent), ...meetings.flatMap<ActivityEvent>((meeting) => {
+  return [...activities, ...meetings.flatMap<ActivityEvent>((meeting) => {
     const start = parseActivityTime(activityTime(meeting.date).slice(0, 10) + "T" + meeting.time);
     if (!start || meeting.duration <= 0 || !viewer) return [];
     const end = new Date(start.getTime() + meeting.duration * 60_000);
@@ -238,14 +244,20 @@ export function confirmWorkActivity({ id, version }: z.infer<typeof activityConf
   return setWorkActivityStatus({ action: "status", id, version, status: "confirmed" });
 }
 
-export async function setWorkActivityArchive({ id, version, archived }: z.infer<typeof activityArchive>) {
+export async function setWorkActivityArchive({ id, version, archived }: z.infer<typeof activityArchive>, actorEmail: string) {
   const currentVersion = new Date(version);
   const updatedAt = nextActivityVersion(currentVersion);
-  const result = await db().workActivity.updateMany({
-    where: { id, updatedAt: currentVersion, deletedAt: archived ? null : { not: null } },
-    data: { deletedAt: archived ? updatedAt : null, updatedAt },
+  await db().$transaction(async (tx) => {
+    const result = await tx.workActivity.updateMany({
+      where: { id, updatedAt: currentVersion, deletedAt: archived ? null : { not: null } },
+      data: { deletedAt: archived ? updatedAt : null, updatedAt },
+    });
+    if (!result.count) throw new WorkActivityError("La actividad cambió. Actualiza la agenda y vuelve a intentarlo.", 409);
+    const { title, startAt, clientKey } = await tx.workActivity.findUniqueOrThrow({
+      where: { id }, select: { title: true, startAt: true, clientKey: true },
+    });
+    await recordCalendarArchive(tx, { kind: "activity", title, start: activityTime(startAt), clientKey, archived, actorEmail });
   });
-  if (!result.count) throw new WorkActivityError("La actividad cambió. Actualiza la agenda y vuelve a intentarlo.", 409);
 }
 
 async function checkClient(tx: Prisma.TransactionClient, key: string) {

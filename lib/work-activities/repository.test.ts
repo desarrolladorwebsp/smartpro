@@ -23,6 +23,8 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
   const otherId = randomUUID();
   const meetingId = randomUUID();
   const parallelMeetingId = randomUUID();
+  const businessId = randomUUID();
+  const actorEmail = `admin-${businessId}@example.invalid`;
   let legacyId: string | undefined;
   const firstAssignee = randomUUID();
   const secondAssignee = randomUUID();
@@ -33,9 +35,10 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
   const to = parseActivityTime("2037-06-07T00:00")!;
   const active = () => listWorkActivityEvents(from, to);
   const savedItem = { kind: "activity" as const, id, version: null, title: "Grabación de prueba", start, end, pending: true,
-    assigneeIds: [firstAssignee, secondAssignee].sort(), agencyIds, typeId: null, clientKey: null };
+    assigneeIds: [firstAssignee, secondAssignee].sort(), agencyIds, typeId: null, clientKey: `business:${businessId}` };
 
   try {
+    await prisma.business.create({ data: { id: businessId, name: "Cliente papelera QA" } });
     await prisma.user.createMany({ data: [firstAssignee, secondAssignee].map((id) => ({
       id, email: `${id}@example.invalid`, firstName: id === firstAssignee ? "Equipo QA" : "Ejecutiva QA", role: "EXECUTIVE",
     })) });
@@ -156,8 +159,12 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
     assert.deepEqual(confirmed, { ...edited, version: confirmed.version, status: "confirmed", pending: false });
     assert.deepEqual(retry, confirmed);
     assert.deepEqual(await listActivityNotes(id), [secondNote, firstNote]);
-    await assert.rejects(setWorkActivityArchive({ id, version: edited.version, archived: true }), /actividad cambió/);
-    await setWorkActivityArchive({ id, version: confirmed.version, archived: true });
+    await assert.rejects(setWorkActivityArchive({ id, version: edited.version, archived: true }, actorEmail), /actividad cambió/);
+    await setWorkActivityArchive({ id, version: confirmed.version, archived: true }, actorEmail);
+    const archiveHistory = await prisma.clientCrmHistory.findFirstOrThrow({ where: { accountId: businessId } });
+    assert.equal(archiveHistory.event, "CALENDAR_ARCHIVE");
+    assert.equal(archiveHistory.actorEmail, actorEmail);
+    assert.match(archiveHistory.note, /Grabación actualizada/);
 
     const remaining = await active();
     assert.ok(remaining.some((event) => event.id === otherId));
@@ -248,7 +255,8 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
     assert.match(String(competingEdits.find((result) => result.status === "rejected")?.reason), /actividad cambió/);
     assert.equal((await listActivityNotes(otherId)).length, 4);
 
-    await setWorkActivityArchive({ id, version: archived.version, archived: false });
+    await setWorkActivityArchive({ id, version: archived.version, archived: false }, actorEmail);
+    assert.equal(await prisma.clientCrmHistory.count({ where: { accountId: businessId, event: "CALENDAR_RESTORE" } }), 1);
     const restored = (await active()).find((event) => event.id === id);
     assert.ok(restored?.version && restored.version > archived.version);
     assert.equal(restored.title, edited.title);
@@ -287,10 +295,12 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
     assert.equal(legacyEdited?.pending, false);
     assert.equal(legacyEdited?.status, "confirmed");
     assert.ok(legacyEdited.version);
-    await setWorkActivityArchive(activityArchive.parse({ id: legacyId, version: legacyEdited.version, archived: true }));
+    await setWorkActivityArchive(activityArchive.parse({ id: legacyId, version: legacyEdited.version, archived: true }), actorEmail);
   } finally {
     await prisma.calendarZoomMeeting.deleteMany({ where: { id: { in: [meetingId, parallelMeetingId] } } });
     await prisma.workActivity.deleteMany({ where: { id: { in: legacyId ? [id, otherId, legacyId] : [id, otherId] } } });
+    await prisma.clientCrmHistory.deleteMany({ where: { accountId: businessId } });
+    await prisma.business.deleteMany({ where: { id: businessId } });
     await prisma.agency.deleteMany({ where: { id: { in: agencyIds } } });
     await prisma.user.deleteMany({ where: { id: { in: [firstAssignee, secondAssignee] } } });
     await prisma.$disconnect();

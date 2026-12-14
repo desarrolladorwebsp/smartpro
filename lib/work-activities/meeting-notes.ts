@@ -27,7 +27,7 @@ export async function createMeetingNote(meetingId: string, viewer: MeetingNoteVi
     const ownerEmail = viewer.email.toLowerCase();
     const [meeting] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM CalendarZoomMeeting
-      WHERE id = ${meetingId} AND (ownerEmail = ${ownerEmail} OR ${viewer.role === "ADMIN"})
+      WHERE id = ${meetingId} AND deletedAt IS NULL AND (ownerEmail = ${ownerEmail} OR ${viewer.role === "ADMIN"})
       FOR UPDATE
     `;
     if (!meeting) throw new WorkActivityError("La reunión no está disponible.", 404);

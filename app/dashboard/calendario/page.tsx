@@ -29,7 +29,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     db.calendarReminder.findMany({ where: { ownerEmail }, orderBy: [{ date: "asc" }, { time: "asc" }] }),
     listCollectionDues(session),
     db.calendarZoomMeeting.findMany({
-      where: { ownerEmail, joinUrl: { not: null } },
+      where: { ownerEmail, deletedAt: null, joinUrl: { not: null } },
       select: {
         id: true, title: true, date: true, time: true, duration: true, reason: true, joinUrl: true, clientKey: true, contactId: true,
         notificationTargets: true, clientInvitationEmail: true, clientInvitationStatus: true, clientInvitationFailure: true,

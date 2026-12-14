@@ -11,6 +11,7 @@ export async function listClientZoomMeetings(viewer: { email: string; role: "ADM
   const meetings = await prisma.calendarZoomMeeting.findMany({
     where: {
       clientKey: { not: null },
+      deletedAt: null,
       joinUrl: { not: null },
       date: { gte: from },
       status: { in: [...upcomingZoomStatuses] },

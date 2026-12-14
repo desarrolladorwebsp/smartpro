@@ -33,7 +33,7 @@ function useMeetingDetails(id: string, version?: string) {
 }
 
 export async function saveAgendaMeeting(event: ActivityEvent, change: {
-  status?: ActivityStatus; schedule?: { start: string; end: string }; recipients?: string[]; requestId: string;
+  status?: ActivityStatus; archived?: boolean; schedule?: { start: string; end: string }; recipients?: string[]; requestId: string;
 }) {
   const response = await fetch(meetingEndpoint(event.id), {
     method: "PATCH", headers: { "Content-Type": "application/json" },

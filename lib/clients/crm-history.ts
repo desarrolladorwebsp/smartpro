@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../db";
 import type { ClientCrmStage } from "./types";
+import { parseCommercialClientId } from "./commercial-clients";
 
 export function crmChangeNote(value: unknown) {
   return typeof value === "string" ? value.trim() : "";
@@ -9,7 +10,7 @@ export function crmChangeNote(value: unknown) {
 export async function recordCrmChange(tx: Prisma.TransactionClient, input: {
   accountId?: string | null;
   clientId?: string | null;
-  event: "STAGE" | "CLASSIFICATION" | "ARCHIVE" | "REACTIVATION" | "DELETION";
+  event: "STAGE" | "CLASSIFICATION" | "ARCHIVE" | "REACTIVATION" | "DELETION" | "CALENDAR_ARCHIVE" | "CALENDAR_RESTORE";
   fromState: string;
   toState: string;
   note?: string;
@@ -19,6 +20,36 @@ export async function recordCrmChange(tx: Prisma.TransactionClient, input: {
   if (input.fromState === input.toState) return;
   if (!input.actorEmail.trim()) throw new Error("Falta identificar al ejecutivo.");
   await tx.clientCrmHistory.create({ data: { ...input, note: input.note ?? "" } });
+}
+
+export async function recordCalendarArchive(tx: Prisma.TransactionClient, input: {
+  clientKey: string | null;
+  kind: "activity" | "meeting";
+  title: string;
+  start: string;
+  archived: boolean;
+  actorEmail: string;
+}) {
+  const client = input.clientKey && parseCommercialClientId(input.clientKey);
+  if (!client) return;
+  const where = { id: client.id };
+  const linked = client.kind === "business"
+    ? await tx.business.findUnique({ where, select: { id: true } })
+    : await tx.client.findUnique({ where, select: { id: true } });
+  if (!linked) return;
+
+  const label = input.kind === "meeting" ? "Reunión de Zoom" : "Actividad";
+  const when = input.start.slice(0, 10).split("-").reverse().join("/") + " " + input.start.slice(11);
+  const visible = "En el calendario";
+  const trash = "En la papelera";
+  await recordCrmChange(tx, {
+    ...(client.kind === "business" ? { accountId: linked.id } : { clientId: linked.id }),
+    event: input.archived ? "CALENDAR_ARCHIVE" : "CALENDAR_RESTORE",
+    fromState: input.archived ? visible : trash,
+    toState: input.archived ? trash : visible,
+    note: `${label} · ${input.title} · ${when}`,
+    actorEmail: input.actorEmail,
+  });
 }
 
 export async function moveCrmStage(

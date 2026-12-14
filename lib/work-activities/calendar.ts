@@ -77,6 +77,11 @@ export function meetingHasEnded(end: string, now = new Date()) {
   return endAt !== null && endAt.getTime() <= calendarMinuteInChile(now);
 }
 
+export function meetingArchiveCancelsZoom(event: Pick<ActivityEvent, "end" | "status" | "pending">, now = new Date()) {
+  const status = activityStatusOf(event);
+  return (status === "pending" || status === "confirmed") && !meetingHasEnded(event.end, now);
+}
+
 export function canAdjustActivitySchedule(event: ActivityEvent) {
   return Boolean(event.version) && (event.kind === "activity" || Boolean(event.meeting?.canReschedule && event.meeting.joinUrl && activityBlocksSchedule(event)));
 }

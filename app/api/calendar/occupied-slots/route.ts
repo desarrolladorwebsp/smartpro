@@ -31,7 +31,7 @@ export async function GET(request: Request) {
     const host = editedMeeting?.host ?? zoomCalendarConfig()?.host;
     const [meetings, reminders] = await Promise.all([
       prisma.calendarZoomMeeting.findMany({
-        where: { date, slotReservation: true, OR: [{ ownerEmail }, ...(host ? [{ host }] : [])], ...(zoom ? exclude : {}) },
+        where: { date, deletedAt: null, slotReservation: true, OR: [{ ownerEmail }, ...(host ? [{ host }] : [])], ...(zoom ? exclude : {}) },
         select: { time: true, duration: true },
       }),
       prisma.calendarReminder.findMany({

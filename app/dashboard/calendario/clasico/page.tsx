@@ -30,7 +30,7 @@ async function CalendarContent({ searchParams }: CalendarPageProps) {
     const participantId = meetingScope === "mine"
       ? (await executivesRequest).find(({ email }) => email.toLowerCase() === ownerEmail)?.id
       : undefined;
-    const where: Prisma.CalendarZoomMeetingWhereInput = { joinUrl: { not: null } };
+    const where: Prisma.CalendarZoomMeetingWhereInput = { deletedAt: null, joinUrl: { not: null } };
     if (participantId) {
       where.OR = [{ ownerEmail }, { notificationTargets: { path: "$.participantIds", array_contains: [participantId] } }];
     } else if (meetingScope !== "all") {

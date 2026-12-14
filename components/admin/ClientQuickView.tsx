@@ -26,7 +26,7 @@ const attachmentsTab = clientTabs.indexOf("Archivos");
 const sendpulseTab = clientTabs.length;
 const documentDate = new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeZone: "America/Santiago" });
 const calendarDate = new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeZone: "UTC" });
-type Meeting = ZoomMeetingTime & { id: string; title: string; joinUrl: string | null };
+type Meeting = ZoomMeetingTime & { id: string; title: string; joinUrl: string | null; archived: boolean };
 type QuickView = {
   note: { title: string; content: string; createdAt: string } | null;
   quotes: Pick<QuoteRecord, "id" | "number" | "createdAt" | "total" | "status">[];
@@ -99,7 +99,7 @@ export function ClientQuickView({ client, nextZoom, calendarMinute, onClose, onS
   const upcoming: Meeting[] = [];
   const previous: Meeting[] = [];
   for (const meeting of data?.meetings ?? []) {
-    if (isCurrentZoomMeeting(meeting, calendarMinute)) upcoming.push(meeting);
+    if (!meeting.archived && isCurrentZoomMeeting(meeting, calendarMinute)) upcoming.push(meeting);
     else previous.unshift(meeting);
   }
   const nextMeeting = upcoming[0];
@@ -198,7 +198,8 @@ export function ClientQuickView({ client, nextZoom, calendarMinute, onClose, onS
             {previous.length > 0 && <div>
               <h3 className="mb-2 text-sm font-semibold">Reuniones anteriores</h3>
               <ul className="divide-y divide-border">{previous.map((meeting) => <li key={meeting.id} className="py-2 text-sm">
-                <p className="font-medium">{meeting.title}</p><p className="text-muted">{meetingLabel(meeting)}</p>
+                <p className="font-medium">{meeting.title}</p>
+                <p className="text-muted">{meetingLabel(meeting)}{meeting.archived ? " · Retirada del calendario" : meeting.status === "cancelled" ? " · Cancelada" : ""}</p>
               </li>)}</ul>
             </div>}
           </section>

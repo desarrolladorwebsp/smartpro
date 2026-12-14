@@ -2,7 +2,7 @@ import { getCurrentAdminSession } from "@/lib/auth";
 import { parseCalendarDate } from "@/lib/calendar-slots";
 import { activityConflicts, calendarEventsWithConflicts, parseActivityTime } from "@/lib/work-activities/calendar";
 import {
-  activityArchive, activityConfirm, activityReschedule, activityStatusUpdate, activityWrite, confirmWorkActivity, listArchivedWorkActivities,
+  activityArchive, activityConfirm, activityReschedule, activityStatusUpdate, activityWrite, confirmWorkActivity,
   listWorkActivityEvents, rescheduleWorkActivity, saveWorkActivity, setWorkActivityArchive, setWorkActivityStatus, WorkActivityError,
 } from "@/lib/work-activities/repository";
 
@@ -26,7 +26,7 @@ export async function GET(request: Request) {
   }
   try {
     if (!checking && params.get("archived") === "1") {
-      return Response.json({ events: await listArchivedWorkActivities(start, end) }, { headers });
+      return Response.json({ events: await listWorkActivityEvents(start, end, session, true) }, { headers });
     }
     const events = await listWorkActivityEvents(start, end, session);
     if (checking) return Response.json({
@@ -60,7 +60,7 @@ export async function PATCH(request: Request) {
         case "status": return Response.json({ event: await setWorkActivityStatus(input.data) }, { headers });
       }
     }
-    await setWorkActivityArchive(input.data);
+    await setWorkActivityArchive(input.data, session.email);
     return Response.json({ ok: true }, { headers });
   } catch (error) {
     if (error instanceof WorkActivityError) return Response.json({ error: error.message }, { status: error.status, headers });
