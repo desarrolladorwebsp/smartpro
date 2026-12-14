@@ -1,6 +1,6 @@
 import { recordCrmChange } from "./crm-history";
 import type { ManualCrmArchiveState } from "./crm-archive";
-import { Prisma } from "@prisma/client";
+import { Prisma, type ClientRegistrationSource } from "@prisma/client";
 
 import { prisma } from "../db";
 import { linkImportedContact } from "./account-repository";
@@ -490,7 +490,7 @@ export async function createBusinessWithContacts(input: { name?: unknown; rut?: 
   try {
     const { clients, ...business } = await db.$transaction(async (tx) => {
       const created = await tx.business.create({
-        data: { ...data, clients: { create: contacts.map(clientWriteData) } },
+        data: { ...data, registrationSource: "MANUAL", clients: { create: contacts.map(clientWriteData) } },
         include: { clients: true },
       });
       for (const legacy of created.clients) await linkImportedContact(tx, legacy);
@@ -505,7 +505,7 @@ export async function createBusinessWithContacts(input: { name?: unknown; rut?: 
   }
 }
 
-export async function createClientRecord(input: ClientPayload): Promise<ClientRecord> {
+export async function createClientRecord(input: ClientPayload, registrationSource: ClientRegistrationSource = "MANUAL"): Promise<ClientRecord> {
   const normalized = normalizeClientPayload(input);
   validateClientPayload(normalized);
   const interest = (await resolveInterestForPayload(input)) ?? emptyClientInterest();
@@ -522,7 +522,7 @@ export async function createClientRecord(input: ClientPayload): Promise<ClientRe
   try {
     const created = await getPrisma().$transaction(async (tx) => {
       const legacy = await tx.client.create({ data: { ...clientWriteData(normalized), businessId, ...interestWriteData(interest) } });
-      await linkImportedContact(tx, legacy);
+      await linkImportedContact(tx, legacy, { registrationSource });
       return tx.client.findUniqueOrThrow({ where: { id: legacy.id }, include: CLIENT_RELATIONS });
     });
 

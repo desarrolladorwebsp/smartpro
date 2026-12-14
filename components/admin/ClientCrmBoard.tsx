@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { crmArchiveLabel, crmToday, isCrmArchiveState, isManualCrmArchiveState, parseReactivationDate, type CrmArchiveState } from "@/lib/clients/crm-archive";
+import { getClientRegistrationLabel } from "@/lib/clients/acquisition-origin";
 import { orderClientCards, type BoardCardOrder } from "@/lib/clients/board-preferences";
 import { parseCommercialClientId, personName, type CommercialClient } from "@/lib/clients/commercial-clients";
 import { useId, useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
@@ -322,9 +323,9 @@ export function ClientCrmBoard({ clients, columns, cardOrder, onReorder, quoteIn
                         {compactResponsibleName && <p className="truncate pb-1 text-xs leading-snug text-muted" title={compactResponsibleName}>
                           <span className="sr-only">Responsable: </span>{compactResponsibleName}
                         </p>}
-                        {stage.id === "SENDPULSE" && <p className="pb-1 text-xs leading-snug text-muted">
-                          Ingreso · <ClientCreationDate createdAt={client.createdAt} showTime />
-                        </p>}
+                        <p className={`break-words text-xs leading-snug text-muted ${compact ? "pb-1" : ""}`}>
+                          {getClientRegistrationLabel(client)} · <ClientCreationDate createdAt={client.createdAt} showTime />
+                        </p>
                         {!compact && <>
                         {contactName !== client.name && <p className="flex items-start gap-1.5 text-xs leading-snug text-muted 2xl:text-sm">
                           <ContactRound size={14} aria-hidden="true" className="shrink-0" />

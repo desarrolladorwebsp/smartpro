@@ -46,7 +46,7 @@ export async function saveBusiness(input: { name?: unknown; rut?: unknown; addre
   const business = await database().business.upsert({
     where: { rut },
     update: {},
-    create: { name, rut, address },
+    create: { name, rut, address, registrationSource: "MANUAL" },
   });
   if (business.name !== name || business.address !== address) throw new Error("Ya existe un negocio con ese RUT.");
   return business;

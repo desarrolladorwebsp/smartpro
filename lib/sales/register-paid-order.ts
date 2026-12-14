@@ -73,7 +73,7 @@ async function ensureClientForPaidOrder(draft: PaidOrderSaleDraft): Promise<Clie
       email: draft.clientEmail,
       phone: draft.clientPhone,
       status: "ACTIVO",
-    });
+    }, "WEB_ORDER");
   } catch (error) {
     const raced = await findClientByEmail(draft.clientEmail);
     if (raced) return raced;

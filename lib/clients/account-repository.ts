@@ -1,5 +1,5 @@
 import { recordCrmChange } from "./crm-history";
-import { Prisma, type Client, type ClientAcquisitionOrigin } from "@prisma/client";
+import { Prisma, type Client, type ClientAcquisitionOrigin, type ClientRegistrationSource } from "@prisma/client";
 import { prisma } from "../db";
 import { parseClientAcquisitionOrigin } from "./acquisition-origin";
 import { normalizeBusinessRut } from "./business";
@@ -61,7 +61,7 @@ export async function createAccount(input: unknown) {
   if (!Array.isArray(form.contacts) || form.contacts.length === 0) throw new Error("Agrega al menos un contacto.");
   const contacts = form.contacts.map(contactData);
   return database().$transaction(async (tx) => {
-    const account = await tx.business.create({ data });
+    const account = await tx.business.create({ data: { ...data, registrationSource: "MANUAL" } });
     for (const contact of contacts) await addAccountContact(tx, account.id, contact);
     return account;
   });
@@ -136,9 +136,12 @@ export function accountApiError(error: unknown) {
 export async function linkImportedContact(
   tx: Prisma.TransactionClient,
   client: Client,
-  origin?: ClientAcquisitionOrigin,
-  responsibleId?: string | null,
-  serviceInterests?: Prisma.InputJsonValue,
+  { origin, registrationSource, responsibleId, serviceInterests }: {
+    origin?: ClientAcquisitionOrigin;
+    registrationSource?: ClientRegistrationSource;
+    responsibleId?: string | null;
+    serviceInterests?: Prisma.InputJsonValue;
+  } = {},
 ) {
   const { contactFirstName, contactLastName, phone, email } = client;
   let accountId = client.businessId;
@@ -158,6 +161,7 @@ export async function linkImportedContact(
         crmStage: client.crmStage,
         status: client.status,
         origin,
+        registrationSource,
         responsibleId,
         serviceInterests,
         createdAt: client.createdAt,

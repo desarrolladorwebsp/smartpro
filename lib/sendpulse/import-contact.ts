@@ -172,7 +172,9 @@ export async function importSendpulseContact(contact: ImportContact) {
               serviceInterests,
             },
           });
-          await linkImportedContact(tx, legacy, "SENDPULSE", executiveId, serviceInterests);
+          await linkImportedContact(tx, legacy, {
+            origin: "SENDPULSE", registrationSource: "SENDPULSE", responsibleId: executiveId, serviceInterests,
+          });
           if (contact.serviceInterests?.length) serviceRequestedAt = contact.requestedAt ?? new Date();
           if (!assigned && executiveId) await tx.sendpulseAssignmentCursor.update({
             where: { key: defaultAssignment.key }, data: { lastExecutiveId: executiveId },

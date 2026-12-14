@@ -26,7 +26,9 @@ const categoryIcons: Record<ActivityCategory, LucideIcon> = {
   closure: CalendarOff,
   other: ListTodo,
 };
-const meetingColors = { background: "#D9F3F1", foreground: "#155853" };
+const meetingColors = { background: "#C8E1FF", foreground: "#153F70" };
+const podcastTypeId = "record-podcast";
+const podcastColors = { background: "#F8D4CF", foreground: "#752E35" };
 const statusAppearance: Record<ActivityStatus, { Icon: LucideIcon; background: string; foreground: string }> = {
   pending: { Icon: Clock3, background: "#FFD54F", foreground: "#5A3E00" },
   cancelled: { Icon: X, background: "#FEE2E2", foreground: "#B91C1C" },
@@ -61,7 +63,9 @@ export function activityCardAppearance(event: ActivityEvent, type?: ActivityType
     ? { Icon: Video, label: "Reunión de Zoom", style: background(meetingColors) }
     : { Icon: CalendarClock, label: "Bloque reservado", style: background(activityCategoryStyles.closure) };
   const category = type?.category ?? "other";
-  return { Icon: categoryIcons[category], label: type?.name ?? "Actividad", style: background(activityCategoryStyles[category]) };
+  const isPodcast = event.typeId === podcastTypeId || type?.name.toLocaleLowerCase("es-CL") === "grabar podcast";
+  const colors = isPodcast ? podcastColors : activityCategoryStyles[category];
+  return { Icon: categoryIcons[category], label: type?.name ?? "Actividad", style: background(colors) };
 }
 
 export function ActivityStatusIcon({ status, compact = false }: { status: ActivityStatus; compact?: boolean }) {
@@ -117,6 +121,7 @@ function ActivityLegendItems({ showMeetings, showConflicts }: LegendItemsProps) 
   return <>
     {activityCategories.map((category) => <LegendItem key={category} Icon={categoryIcons[category]} label={activityCategoryLabels[category]}
       colors={activityCategoryStyles[category]} />)}
+    <LegendItem Icon={categoryIcons.recording} label="Grabar podcast" colors={podcastColors} />
     {activityStatuses.map((status) => <li key={status} className="inline-flex items-center gap-1.5 text-xs text-muted">
       <span aria-hidden="true" className="inline-flex"><ActivityStatusIcon status={status} /></span> {activityStatusLabels[status]}
     </li>)}

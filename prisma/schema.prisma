@@ -259,6 +259,12 @@ enum ClientAcquisitionOrigin {
   SENDPULSE
 }
 
+enum ClientRegistrationSource {
+  MANUAL
+  SENDPULSE
+  WEB_ORDER
+}
+
 model Business {
   id      String   @id @default(cuid())
   name    String
@@ -279,6 +285,7 @@ model Business {
   deletedAt DateTime?
   status ClientStatus @default(POTENCIAL)
   origin ClientAcquisitionOrigin?
+  registrationSource ClientRegistrationSource?
   serviceInterests Json?
   createdAt DateTime? @default(now())
   quotes Quote[]

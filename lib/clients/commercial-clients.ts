@@ -16,6 +16,7 @@ export type CommercialClient = {
   crmArchiveState?: ClientRecord["crmArchiveState"];
   responsible?: ClientAssignedExecutive | null;
   origin?: BusinessProfile["origin"];
+  registrationSource?: BusinessProfile["registrationSource"];
   createdAt?: string | null;
 };
 
@@ -87,6 +88,7 @@ export function listCommercialClients(contacts: ClientRecord[], businesses: Busi
       crmPosition: business.crmPosition,
       responsible: business.responsible,
       origin: business.origin,
+      registrationSource: business.registrationSource,
       createdAt: business.createdAt?.toISOString() ?? null,
       contacts,
       serviceInterests,
