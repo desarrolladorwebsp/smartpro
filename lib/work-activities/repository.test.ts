@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 
-import { activityConflicts, calendarEventsWithConflicts, parseActivityTime } from "./calendar";
+import { activityConflicts, calendarEventsWithConflicts, canAdjustActivitySchedule, parseActivityTime } from "./calendar";
 
 test("crea, edita, confirma y recupera actividades con sus asignaciones y notas", async () => {
   const connection = process.env.WORK_ACTIVITIES_TEST_DATABASE_URL;
@@ -56,16 +56,22 @@ test("crea, edita, confirma y recupera actividades con sus asignaciones y notas"
     const ownerMeeting = ownerEvents.find((event) => event.id === meetingId);
     assert.equal(ownerMeeting?.clientKey, meeting.clientKey);
     assert.deepEqual(ownerMeeting?.agencyIds, [agencyIds[0]]);
-    assert.deepEqual(ownerMeeting.meeting, { joinUrl: meeting.joinUrl, reason: meeting.reason, canEdit: true });
+    assert.deepEqual(ownerMeeting.meeting, { joinUrl: meeting.joinUrl, reason: meeting.reason, canEdit: true, canReschedule: true });
+    assert.equal(canAdjustActivitySchedule(ownerMeeting), true);
     const adminEvents = await listWorkActivityEvents(from, to, { email: "admin@example.invalid", role: "ADMIN" });
-    assert.equal(adminEvents.find((event) => event.id === meetingId)?.meeting?.canEdit, false);
-    assert.deepEqual(adminEvents.find((event) => event.id === meetingId)?.agencyIds, [agencyIds[0]]);
+    const adminMeeting = adminEvents.find((event) => event.id === meetingId);
+    assert.ok(adminMeeting);
+    assert.equal(adminMeeting.meeting?.canEdit, false);
+    assert.equal(canAdjustActivitySchedule(adminMeeting), true);
+    assert.deepEqual(adminMeeting.agencyIds, [agencyIds[0]]);
     const otherEvents = await listWorkActivityEvents(from, to, { email: "other@example.invalid", role: "EXECUTIVE" });
     const busy = otherEvents.find((event) => event.id === meetingId);
     assert.deepEqual(busy, {
       id: meetingId, kind: "meeting", title: "Horario ocupado",
       start: "2037-06-06T20:30", end, assigneeIds: [secondAssignee, firstAssignee],
     });
+    assert.ok(busy);
+    assert.equal(canAdjustActivitySchedule(busy), false);
     const visible = calendarEventsWithConflicts(otherEvents, false);
     assert.ok(!visible.some((event) => event.id === meetingId));
     assert.equal(visible.find((event) => event.id === id)?.conflicts?.[0]?.kind, "meeting");

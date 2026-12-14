@@ -138,7 +138,7 @@ export async function listWorkActivityEvents(
       start: activityTime(start), end: activityTime(end), assigneeIds,
       ...(canView && { status: meeting.status, version: meeting.agendaVersion ?? "initial",
         agencyIds: meeting.agencies.map(({ agencyId }) => agencyId).sort(),
-        clientKey: meeting.clientKey, contactId: meeting.contactId, meeting: { joinUrl: meeting.joinUrl, reason: meeting.reason, canEdit } }),
+        clientKey: meeting.clientKey, contactId: meeting.contactId, meeting: { joinUrl: meeting.joinUrl, reason: meeting.reason, canEdit, canReschedule: canView } }),
     }];
   })];
 }

@@ -125,10 +125,6 @@ export async function PATCH(request: Request, { params }: MeetingRoute) {
       const cancelZoom = cancelling && !historicalStatus;
       const rebooking = !historicalStatus && !meeting.joinUrl && !cancelling &&
         (status === "pending" || status === "confirmed" || schedule.changed);
-      const reactivating = rebooking && meeting.status === "cancelled" && input.data.status !== undefined;
-      if (schedule.changed && meeting.ownerEmail.toLowerCase() !== ownerEmail && !reactivating) {
-        throw new CalendarInputError("El organizador de la reunión puede cambiar el horario.");
-      }
       if ((schedule.changed || rebooking) && schedule.start <= activityTime(new Date(calendarMinuteInChile(now)))) {
         throw new CalendarInputError("Elige una fecha y hora futuras.");
       }

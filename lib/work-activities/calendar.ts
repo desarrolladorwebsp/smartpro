@@ -55,7 +55,7 @@ export type ActivityEvent = {
   typeId?: string | null;
   clientKey?: string | null;
   contactId?: string | null;
-  meeting?: { joinUrl: string | null; reason: string | null; canEdit: boolean };
+  meeting?: { joinUrl: string | null; reason: string | null; canEdit: boolean; canReschedule: boolean };
   version?: string;
   conflicts?: ActivityScheduleConflict[];
 };
@@ -78,7 +78,7 @@ export function meetingHasEnded(end: string, now = new Date()) {
 }
 
 export function canAdjustActivitySchedule(event: ActivityEvent) {
-  return Boolean(event.version) && (event.kind === "activity" || Boolean(event.meeting?.canEdit && event.meeting.joinUrl && activityBlocksSchedule(event)));
+  return Boolean(event.version) && (event.kind === "activity" || Boolean(event.meeting?.canReschedule && event.meeting.joinUrl && activityBlocksSchedule(event)));
 }
 
 export const activityNoteMaxLength = 2_000;
