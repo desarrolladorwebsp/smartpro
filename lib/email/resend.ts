@@ -6,6 +6,7 @@ type EmailAttachment = {
 
 export type SendEmailInput = {
   to: string | string[];
+  cc?: string | string[];
   bcc?: string | string[];
   subject: string;
   text: string;
@@ -64,6 +65,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
   }
 
   const to = normalizeRecipients(input.to);
+  const cc = normalizeOptionalRecipients(input.cc);
   const bcc = normalizeOptionalRecipients(input.bcc);
   const from = process.env.EMAIL_FROM?.trim() || "SmartPro <no-reply@smartpro.cl>";
   const resendApiKey = process.env.RESEND_API_KEY?.trim();
@@ -89,6 +91,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
       body: JSON.stringify({
         from,
         to,
+        ...(cc ? { cc } : {}),
         ...(bcc ? { bcc } : {}),
         subject,
         text,

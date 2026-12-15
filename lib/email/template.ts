@@ -8,6 +8,7 @@ export type CorporateEmailHighlight = {
 };
 
 export type CorporateEmailCta = {
+  tone?: "green" | "blue" | "red";
   href: string;
   label: string;
 };
@@ -27,6 +28,7 @@ export type CorporateEmailContent = {
   details?: CorporateEmailDetail[];
   actionText?: string;
   cta?: CorporateEmailCta;
+  additionalButtons?: CorporateEmailCta[];
   linkSection?: { heading: string; links: CorporateEmailCta[]; note?: string };
   notices?: string[];
   closing?: string;
@@ -82,13 +84,14 @@ function renderDetails(details: CorporateEmailDetail[]): string {
 }
 
 function renderCta(cta: CorporateEmailCta): string {
+  const color = cta.tone ? { green: "#08704F", blue: "#155DB6", red: "#B33347" }[cta.tone] : EMAIL_BRAND.colors.violet;
   const href = escapeHtml(assertHttpUrl(cta.href, "El enlace del correo"));
   const label = escapeHtml(cta.label);
 
   return `
                     <table role="presentation" class="email-cta" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:8px auto 16px;">
                       <tr>
-                        <td align="center" bgcolor="${EMAIL_BRAND.colors.violet}" style="border-radius:999px;background-color:${EMAIL_BRAND.colors.violet};">
+                        <td align="center" bgcolor="${color}" style="border-radius:999px;background-color:${color};">
                           <a href="${href}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 32px;font-family:${EMAIL_BRAND.fonts};font-size:15px;line-height:20px;font-weight:700;color:${EMAIL_BRAND.colors.white};text-decoration:none;border-radius:999px;">${label}</a>
                         </td>
                       </tr>
@@ -176,6 +179,7 @@ export function renderCorporateEmailText(content: CorporateEmailContent): string
     content.actionText ? "" : undefined,
     content.actionText,
     content.cta?.href,
+    ...(content.additionalButtons ?? []).map(({ label, href }) => label + ": " + href),
     "",
     content.linkSection?.heading,
     ...(content.linkSection?.links.map(({ label, href }) => `${label}: ${href}`) ?? []),
@@ -285,6 +289,7 @@ export function renderCorporateEmail(content: CorporateEmailContent): { html: st
                 ${content.details?.length ? renderDetails(content.details) : ""}
                 ${content.actionText ? paragraphHtml(content.actionText) : ""}
                 ${content.cta ? renderCta(content.cta) : ""}
+                ${content.additionalButtons?.map(renderCta).join("") ?? ""}
                 ${content.linkSection ? renderLinkSection(content.linkSection) : ""}
                 ${(content.notices ?? []).map(renderNotice).join("")}
                 ${content.closing ? paragraphHtml(content.closing, "margin-bottom:0;") : ""}

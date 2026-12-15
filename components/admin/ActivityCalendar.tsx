@@ -474,6 +474,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
     if (showTrash) closeTrashButton.current?.focus();
   }, [showTrash]);
 
+  const awaitingClient = !showTrash && visible.some(event => event.kind === "meeting" && event.status === "pending");
   const hasPendingInvitations = meetings.some(({ clientInvitationStatus }) => clientInvitationStatus === "PENDING");
   useEffect(() => {
     if (!operations && !hasPendingInvitations) return;
@@ -503,7 +504,13 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
         const response = await fetch(activityEndpoint + "?" + query, { signal: controller.signal });
         const data = await response.json() as { events?: ActivityEvent[]; error?: string };
         if (!response.ok || !data.events) throw new Error(data.error ?? "No se pudo cargar la agenda.");
-        if (!controller.signal.aborted) setLoaded({ query, events: data.events });
+        if (!controller.signal.aborted) {
+          const events = data.events;
+          setLoaded({ query, events });
+          setDetail(current => current?.kind === "meeting" && current.status === "pending"
+            ? events.find(event => event.kind === "meeting" && event.id === current.id && event.status === "confirmed") ?? current
+            : current);
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : "No se pudo cargar la agenda.";
         if (!controller.signal.aborted) setLoaded((previous) => ({ query, events: previous.query === query ? previous.events : [], error: message }));
@@ -515,14 +522,16 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
       if (document.visibilityState === "visible") void load();
     }
     void load();
+    const poll = awaitingClient ? window.setInterval(refreshWhenVisible, 30_000) : undefined;
     window.addEventListener("focus", load);
     document.addEventListener("visibilitychange", refreshWhenVisible);
     return () => {
       controller.abort();
+      window.clearInterval(poll);
       window.removeEventListener("focus", load);
       document.removeEventListener("visibilitychange", refreshWhenVisible);
     };
-  }, [query, refresh]);
+  }, [query, refresh, awaitingClient]);
 
   function openDay(day: string) {
     setSelected(day);

@@ -1316,3 +1316,15 @@ model HostingReminderRead {
   id     String   @id @db.Char(64)
   readAt DateTime @default(now())
 }
+
+model ZoomReminder {
+  id String @id @db.Char(64)
+  meetingId String
+  sentAt DateTime?
+  confirmedAt DateTime?
+  notifiedAt DateTime?
+  confirmationVersion String? @db.VarChar(36)
+  createdAt DateTime @default(now())
+
+  @@index([notifiedAt, confirmedAt])
+}

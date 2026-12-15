@@ -85,6 +85,7 @@ test("sendEmail incluye adjuntos PDF en la petición a Resend", async () => {
 
     const result = await sendEmail({
       to: "cliente@empresa.cl",
+      cc: "copia@example.invalid",
       bcc: "contacto@smartpro.cl",
       subject: "Cotización COT-2026-0001 — SmartPro",
       text: "Adjuntamos la cotización.",
@@ -99,7 +100,8 @@ test("sendEmail incluye adjuntos PDF en la petición a Resend", async () => {
     });
 
     assert.equal(result.delivered, true);
-    const parsed = body as { bcc?: string[]; attachments?: Array<{ filename?: string; content_type?: string }> } | null;
+    const parsed = body as { cc?: string[]; bcc?: string[]; attachments?: Array<{ filename?: string; content_type?: string }> } | null;
+    assert.deepEqual(parsed?.cc, ["copia@example.invalid"]);
     assert.deepEqual(parsed?.bcc, ["contacto@smartpro.cl"]);
     assert.equal(parsed?.attachments?.[0]?.filename, "COT-2026-0001.pdf");
     assert.equal(parsed?.attachments?.[0]?.content_type, "application/pdf");
