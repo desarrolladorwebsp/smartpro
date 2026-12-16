@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { allocateCollectionDues, buildCollectionPreview, buildManualCollectionSchedule, collectionInstallmentAmounts } from "./collections";
+import { calendarDuesByDate, type CalendarCollectionDue, allocateCollectionDues, buildCollectionPreview, buildManualCollectionSchedule, collectionInstallmentAmounts } from "./collections";
 
 test("mantiene el día de pago acordado al pasar por un mes corto", () => {
   const plan = buildCollectionPreview("2028-01-31", [100, 120, 150, 180], 0, "2028-01-31");
@@ -54,4 +54,23 @@ test("las cuotas manuales conservan las fechas y aplican los abonos previos una 
   assert.throws(() => buildManualCollectionSchedule(input, 98_745, 50_000), /sumar exactamente/);
   assert.throws(() => buildManualCollectionSchedule([{ dueOn: "2026-02-30", amount: 98_744 }], 98_744, 50_000), /fecha válida/);
   assert.throws(() => buildManualCollectionSchedule([{ dueOn: "2026-12-05", amount: 98_743.9 }], 98_744, 50_000), /monto positivo/);
+});
+
+test("agrupa saldos por vencimiento, conserva abonos y respeta los filtros del calendario", () => {
+  const due: CalendarCollectionDue = {
+    id: "a", sequence: 1, dueOn: "2026-12-16", amount: 100, remaining: 40, status: "DUE",
+    clientKey: "person:1", clientName: "Prueba", saleId: "venta", saleNumber: "QA",
+    executiveId: "uno", executiveName: "Ana", agencyId: "smartpro",
+  };
+  const dates = calendarDuesByDate([
+    due, { ...due, id: "b", remaining: 30 },
+    { ...due, id: "c", dueOn: "2026-12-10", status: "OVERDUE" },
+    { ...due, id: "d", dueOn: "2026-12-20", status: "UPCOMING" },
+    { ...due, id: "paid", remaining: 0, status: "PAID" },
+    { ...due, executiveId: "otro" }, { ...due, agencyId: "otra" }, { ...due, clientKey: "person:2" },
+  ], "person:1", ["uno"], ["smartpro"]);
+  assert.equal(dates.size, 3);
+  assert.deepEqual(dates.get(due.dueOn)?.map(item => item.remaining), [40, 30]);
+  assert.equal(dates.get("2026-12-10")?.[0].id, "c");
+  assert.equal(dates.get("2026-12-20")?.[0].id, "d");
 });

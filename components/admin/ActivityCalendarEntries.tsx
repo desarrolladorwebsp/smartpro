@@ -1,5 +1,6 @@
+import type { CollectionMarkers } from "./CalendarCollectionRow";
 import { useEffect, useId, useRef, useState } from "react";
-import { AlertTriangle, CalendarClock, CalendarOff, Check, Clapperboard, Clock3, Film, FolderUp, Info, ListTodo, Radio, StickyNote, Trash2, Video, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarClock, CalendarOff, Check, Clapperboard, Clock3, Film, FolderUp, Info, ListTodo, Radio, StickyNote, Trash2, Video, Wallet, X, type LucideIcon } from "lucide-react";
 
 import { activityEndpoint, eventTimeLabel } from "@/components/admin/ActivityEditor";
 import { ActivityNotes } from "@/components/admin/ActivityNotes";
@@ -191,7 +192,8 @@ function ActivityCard({ event, type, client, inMonth, conflictLabel, onSelect }:
   </button>;
 }
 
-export function ActivityMonth({ days, today, selected, events, types, clientById, ready, getConflictLabel, onSelect, onSelectDay, onOpenDay }: {
+export function ActivityMonth({ markers, days, today, selected, events, types, clientById, ready, getConflictLabel, onSelect, onSelectDay, onOpenDay }: {
+  markers: CollectionMarkers;
   days: string[]; today: string; selected: string; events: ActivityEvent[]; types: ReadonlyMap<string, ActivityTypeChoice>; ready: boolean;
   clientById: ReadonlyMap<string, CalendarClient>;
   getConflictLabel: ActivityConflictLabel;
@@ -234,10 +236,11 @@ export function ActivityMonth({ days, today, selected, events, types, clientById
         return <div key={day} className={`min-w-0 border-b border-r border-border p-0.5 @min-[680px]:min-h-[120px] @min-[680px]:p-1.5 [&:nth-child(7n)]:border-r-0 [&:nth-last-child(-n+7)]:border-b-0 ${background}`}
           data-selected={isSelected}>
           <button type="button" onClick={() => { setOverflowDay(null); onSelectDay(day); }}
-            aria-label={`${label}${holiday ? `, feriado nacional: ${holiday}` : ""}, ${entries.length} en la agenda`} aria-pressed={isSelected} aria-current={isToday ? "date" : undefined}
+            aria-label={`${label}${holiday ? `, feriado nacional: ${holiday}` : ""}, ${entries.length} en la agenda${markers.has(day) ? ", con cobros" : ""}`} aria-pressed={isSelected} aria-current={isToday ? "date" : undefined}
             className={`flex min-h-10 w-full flex-col items-center justify-center gap-0.5 rounded-md text-xs font-semibold @min-[680px]:hidden ${isSelected || isToday ? "bg-primary/10 text-primary" : ""}`}>
             {Number(day.slice(8))}
-            {(holiday || entries.length > 0) && <span className="inline-flex items-center gap-0.5 text-slate-700">
+            {(holiday || entries.length > 0 || markers.has(day)) && <span className="inline-flex items-center gap-0.5 text-slate-700">
+              {markers.has(day) && <Wallet size={12} className="text-teal-800" aria-hidden="true" />}
               {holiday && <CalendarOff size={10} aria-hidden="true" />}
               {entries.length > 0 && <span className="text-[10px] tabular-nums">{entries.length}</span>}
             </span>}
@@ -248,6 +251,7 @@ export function ActivityMonth({ days, today, selected, events, types, clientById
           </button>
           <div className="hidden space-y-1 @min-[680px]:block">
             {holiday && <ActivityHoliday name={holiday} />}
+            {markers.get(day)}
             {entries.slice(0, monthLimit).map(({ event }) =>
               <ActivityCard key={event.kind + event.id} event={event} type={types.get(event.typeId ?? "")} client={clientById.get(event.clientKey ?? "")}
                 inMonth conflictLabel={getConflictLabel(event, undefined, display)} onSelect={onSelect} />)}
@@ -270,6 +274,7 @@ export function ActivityMonth({ days, today, selected, events, types, clientById
         </div>
       </div>
       {listHoliday && <ActivityHoliday name={listHoliday} />}
+      {markers.get(listDay)}
       {ready && listEvents.length === 0 && <p className="text-sm text-muted">Sin actividades para este día.</p>}
       <div className="grid gap-1.5">
         {listEvents.map(({ event }) => <ActivityCard key={event.kind + event.id} event={event} type={types.get(event.typeId ?? "")}

@@ -44,3 +44,21 @@ export function CalendarCollectionRow({ due, showExecutive }: { due: CalendarCol
     </li>
   );
 }
+
+export type CollectionMarkers = ReadonlyMap<string, React.ReactElement>;
+
+export function CollectionMarker({ dues, onOpen }: { dues: CalendarCollectionDue[]; onOpen: () => void }) {
+  const first = dues[0];
+  const total = formatCurrency(dues.reduce((sum, due) => sum + due.remaining, 0));
+  const count = dues.length === 1 ? "1 cobro" : dues.length + " cobros";
+  const status = collectionStatuses[first.status];
+  const label = count + " · " + dueDate.format(new Date(first.dueOn + "T00:00:00Z")) + " · " + total + " por cobrar";
+  return <button type="button" onClick={onOpen} aria-label={label} title={label}
+    className={`flex w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-xs hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary ${status.accent}`}>
+    <Wallet size={14} className="shrink-0" aria-hidden="true" />
+    <span className="min-w-0">
+      <span className="block truncate font-semibold">{dues.length === 1 ? "Cobrar · " + first.clientName : count}</span>
+      <span className="block break-words tabular-nums">{total} · {status.label}</span>
+    </span>
+  </button>;
+}

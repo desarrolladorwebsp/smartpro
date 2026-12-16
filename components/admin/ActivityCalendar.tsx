@@ -13,7 +13,8 @@ import { CalendarOperationsDialog } from "./CalendarOperationsDialog";
 import { CalendarSlotDialog } from "./CalendarSlotDialog";
 import { DeleteActivityDialog } from "./DashboardCalendar";
 import type { CalendarClient, CalendarReminder, CalendarZoomMeeting } from "./calendar-types";
-import type { CalendarCollectionDue } from "@/lib/sales/collections";
+import { CollectionMarker, type CollectionMarkers } from "./CalendarCollectionRow";
+import { calendarDuesByDate, type CalendarCollectionDue } from "@/lib/sales/collections";
 import { ActivityScheduleDialog, type ActivityScheduleChange } from "@/components/admin/ActivityScheduleDialog";
 import { DashboardFormModal } from "@/components/admin/dashboard-form";
 import { useActivityScheduleGesture } from "@/components/admin/useActivityScheduleGesture";
@@ -102,8 +103,9 @@ function visibleStackLabel(
 
 const stackEventKey = (event: ActivityEvent) => `${event.kind}:${event.id}`;
 
-function Timeline({ columns, view, selected, ready, startHour, endHour, names, clientById, types, getConflictLabel,
+function Timeline({ markers, columns, view, selected, ready, startHour, endHour, names, clientById, types, getConflictLabel,
   pendingSchedule, onProposeSchedule, onEditSchedule, onCreate, onSelect, onDay }: {
+  markers: CollectionMarkers;
   columns: Column[]; view: "Día" | "Semana"; selected: string; names: Map<string, string>;
   clientById: ReadonlyMap<string, CalendarClient>;
   types: ReadonlyMap<string, ActivityTypeChoice>;
@@ -193,6 +195,7 @@ function Timeline({ columns, view, selected, ready, startHour, endHour, names, c
             {view === "Semana" ? <button type="button" className="font-semibold capitalize hover:text-primary" onClick={() => onDay(column.day)}>{column.label}</button>
               : <p className="truncate font-semibold">{column.label}</p>}
             {view === "Semana" && holiday && <ActivityHoliday name={holiday} />}
+            {view === "Semana" && markers.get(column.day)}
             {column.executive && <p className="text-xs text-muted">{column.occupied === undefined ? "Disponibilidad pendiente" :
               `${formatMinutes(column.occupied)} ocupadas · ${formatMinutes(availableMinutes - column.occupied)} libres`}</p>}
           </div>)}
@@ -418,6 +421,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
   const [choosingEvent, setChoosingEvent] = useState(false);
   const [calendarEditor, setCalendarEditor] = useState<CalendarEditor | null>(() => initialMeeting || openNewMeeting
     ? { mode: "zoom", date: initialDate, event: initialMeeting } : null);
+  const [collectionDay, setCollectionDay] = useState<string | null>(null);
   const [operations, setOperations] = useState<"collections" | "reminders" | null>(null);
   const [reminderToDelete, setReminderToDelete] = useState<CalendarReminder | null>(null);
   const [addedContacts, setAddedContacts] = useState<Record<string, CalendarClient["contacts"]>>({});
@@ -458,6 +462,19 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
   const ready = loadedPeriod && !loaded.error;
   const matching = (loadedPeriod ? loaded.events : []).filter((event) => showTrash || filter.length === 0 || event.assigneeIds.some((id) => filter.includes(id)));
   const visible = matching.filter(isVisible);
+  const duesByDate = calendarDuesByDate(collectionDues, clientFilter, filter, agencyFilter);
+  const filteredDues = [...duesByDate.values()].flat();
+  const overdueCount = filteredDues.filter(due => due.status === "OVERDUE").length;
+  const markers = new Map<string, React.ReactElement>();
+  if (eventFilter === "all" && !showTrash) {
+    for (const day of days) {
+      const dues = duesByDate.get(day);
+      if (dues) markers.set(day, <CollectionMarker dues={dues} onOpen={() => {
+        setCollectionDay(day);
+        setOperations("collections");
+      }} />);
+    }
+  }
   const activeFilters = filter.length + agencyFilter.length + Number(Boolean(clientFilter)) + Number(showFullDay) + Number(onlyMyMeetings) +
     Number(eventFilter !== "all");
   const mobileTimeline = view === "Día" && showMobileTimeline;
@@ -477,7 +494,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
   const awaitingClient = !showTrash && visible.some(event => event.kind === "meeting" && event.status === "pending");
   const hasPendingInvitations = meetings.some(({ clientInvitationStatus }) => clientInvitationStatus === "PENDING");
   useEffect(() => {
-    if (!operations && !hasPendingInvitations) return;
+
     const refreshDetails = () => router.refresh();
     window.addEventListener("focus", refreshDetails);
     const timer = hasPendingInvitations ? window.setInterval(refreshDetails, 15_000) : undefined;
@@ -485,7 +502,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
       window.removeEventListener("focus", refreshDetails);
       if (timer !== undefined) window.clearInterval(timer);
     };
-  }, [hasPendingInvitations, operations, router]);
+  }, [hasPendingInvitations, router]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
@@ -716,8 +733,9 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
                 className={`min-h-9 rounded-lg px-2.5 text-sm font-semibold sm:px-3 ${view === item ? "bg-white text-primary shadow-sm" : "text-muted hover:text-foreground"}`}>{item}</button>)}
             </div>
             {!showTrash && <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
-              <button type="button" className={button} onClick={() => setOperations("collections")}>
+              <button type="button" className={button} onClick={() => { setCollectionDay(null); setOperations("collections"); }}>
                 <Wallet size={16} aria-hidden="true" /> Cobros
+                {overdueCount > 0 && <span className="rounded-full bg-rose-100 px-2 py-0.5 text-xs text-rose-900">{overdueCount} vencido{overdueCount === 1 ? "" : "s"}</span>}
               </button>
               <button type="button" className={button} onClick={() => setOperations("reminders")}>
                 <Bell size={16} aria-hidden="true" /> Recordatorios
@@ -819,18 +837,19 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
               </li>)}
             </ul>}
             </div> : view === "Mes" ? <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain max-lg:[@media(max-height:640px)]:overflow-visible">
-              <ActivityMonth key={selected.slice(0, 7)} days={days} today={today} selected={selected} events={visible}
+              <ActivityMonth markers={markers} key={selected.slice(0, 7)} days={days} today={today} selected={selected} events={visible}
                 types={typeById} clientById={clientById} ready={ready} getConflictLabel={getConflictLabel} onSelect={setDetail} onSelectDay={setSelected} onOpenDay={openDay} />
             </div>
             : <>
               <div id={mobileTimelineId} className={`min-h-0 flex-1 flex-col ${mobileTimeline ? "flex" : "hidden lg:flex"}`}>
                 {dayHoliday && <div className="shrink-0 border-b border-border px-3 py-2 sm:px-4"><ActivityHoliday name={dayHoliday} /></div>}
-                <Timeline columns={columns} view={view} selected={selected} ready={ready} startHour={startHour} endHour={endHour} names={names} clientById={clientById}
+                {view === "Día" && markers.has(selected) && <div className="shrink-0 border-b border-border px-3 py-1.5">{markers.get(selected)}</div>}
+                <Timeline markers={markers} columns={columns} view={view} selected={selected} ready={ready} startHour={startHour} endHour={endHour} names={names} clientById={clientById}
                   types={typeById} getConflictLabel={getConflictLabel} pendingSchedule={pendingSchedule}
                   onProposeSchedule={(proposal) => proposeSchedule({ ...proposal, mode: proposal.action })} onEditSchedule={editSchedule}
                   onCreate={(start, executive) => setEditing({ start, executive })} onSelect={setDetail} onDay={openDay} />
               </div>
-              {!mobileTimeline && <ActivityMobileAgenda days={days} events={visible} types={typeById} names={names} clientById={clientById} ready={ready}
+              {!mobileTimeline && <ActivityMobileAgenda markers={markers} days={days} events={visible} types={typeById} names={names} clientById={clientById} ready={ready}
                 startMinute={startHour * 60} endMinute={endHour * 60} getConflictLabel={getConflictLabel} onSelect={setDetail} />}
             </>}
         </div>
@@ -862,9 +881,9 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
       onClose={() => setDetail(null)} onEdit={() => { setDetail(null); setEditing({ start: detail.start, event: detail }); }}
       onEditMeeting={(meeting) => { setDetail(null); setCalendarEditor({ mode: "zoom", date: meeting.date, event: meeting }); }}
       onReschedule={() => editSchedule(detail)} onReviewMeetingStatus={(status) => reviewMeetingStatus(detail, status)} />}
-    {operations && <CalendarOperationsDialog kind={operations} from={from} to={to} period={period} client={clientFilter}
-      clients={clients} reminders={reminders} dues={collectionDues} showExecutive={showCollectionExecutive}
-      onClose={() => setOperations(null)}
+    {operations && <CalendarOperationsDialog kind={operations} from={from} to={to} period={period} collectionDay={collectionDay} client={clientFilter}
+      clients={clients} reminders={reminders} dues={filteredDues} showExecutive={showCollectionExecutive}
+      onClose={() => { setCollectionDay(null); setOperations(null); }}
       onEditReminder={(reminder) => {
         setOperations(null);
         setCalendarEditor({ mode: "reminder", date: reminder.date, event: reminder });

@@ -34,6 +34,7 @@ export type CalendarCollectionDue = CollectionDue & {
   saleNumber: string;
   clientName: string;
   clientKey: string;
+  agencyId: string;
   executiveId: string | null;
   executiveName: string | null;
 };
@@ -120,4 +121,18 @@ export function buildCollectionPreview(
     return { id: `preview-${index + 1}`, sequence: index + 1, dueOn, amount };
   });
   return allocateCollectionDues(dues, paidAmount, today);
+}
+
+export function calendarDuesByDate(dues: CalendarCollectionDue[], client: string, executives: string[], agencies: (string | null)[]) {
+  const dates = new Map<string, CalendarCollectionDue[]>();
+  for (const due of dues) {
+    if (due.remaining <= 0 || due.status === "PAID") continue;
+    if (client && client !== due.clientKey) continue;
+    if (executives.length && (!due.executiveId || !executives.includes(due.executiveId))) continue;
+    if (agencies.length && !agencies.includes(due.agencyId)) continue;
+    const entries = dates.get(due.dueOn);
+    if (entries) entries.push(due);
+    else dates.set(due.dueOn, [due]);
+  }
+  return dates;
 }

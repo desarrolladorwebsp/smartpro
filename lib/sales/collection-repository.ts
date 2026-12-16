@@ -28,6 +28,7 @@ const businessSelect = { id: true, name: true, deletedAt: true, responsible: { s
 const collectionSelect = {
   id: true,
   number: true,
+  agencyId: true,
   clientId: true,
   businessId: true,
   businessRecipient: true,
@@ -273,7 +274,7 @@ export async function listCollectionDues(
     const executiveName = executive ? `${executive.firstName} ${executive.lastName ?? ""}`.trim() || executive.email : null;
     return readDues(row, today).flatMap((due) => due.remaining > 0 && (!dateScope || dateScope.has(due.dueOn)) ? [{
       ...due,
-      saleId: row.id, saleNumber: row.number, clientName, clientKey, executiveId: executive?.id ?? null, executiveName,
+      saleId: row.id, saleNumber: row.number, clientName, clientKey, agencyId: row.agencyId, executiveId: executive?.id ?? null, executiveName,
     }] : []);
   }).sort((a, b) => a.dueOn.localeCompare(b.dueOn) || a.saleNumber.localeCompare(b.saleNumber) || a.sequence - b.sequence);
 }

@@ -1,3 +1,4 @@
+import type { CollectionMarkers } from "./CalendarCollectionRow";
 import { AlertTriangle } from "lucide-react";
 import { useId } from "react";
 
@@ -57,7 +58,8 @@ function minuteLabel(minute: number) {
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 }
 
-export function ActivityMobileAgenda({ days, events, types, names, clientById, startMinute, endMinute, ready, getConflictLabel, onSelect }: {
+export function ActivityMobileAgenda({ markers, days, events, types, names, clientById, startMinute, endMinute, ready, getConflictLabel, onSelect }: {
+  markers: CollectionMarkers;
   days: readonly string[];
   events: ActivityEvent[];
   types: ReadonlyMap<string, ActivityTypeChoice>;
@@ -77,7 +79,7 @@ export function ActivityMobileAgenda({ days, events, types, names, clientById, s
       else groups.set(start, [event]);
     }
     const holiday = chileanPublicHoliday(day);
-    return groups.size || holiday ? [{ day, holiday, groups, display: activityDisplayRange(day, startMinute, endMinute) }] : [];
+    return groups.size || holiday || markers.has(day) ? [{ day, holiday, groups, display: activityDisplayRange(day, startMinute, endMinute) }] : [];
   });
 
   return <section aria-label="Agenda cronológica" aria-busy={!ready || undefined} className="min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain [@media(max-height:640px)]:overflow-visible lg:hidden">
@@ -86,6 +88,7 @@ export function ActivityMobileAgenda({ days, events, types, names, clientById, s
       <div className="space-y-1">
         <h3 className="text-sm font-bold capitalize"><time dateTime={day}>{dateLabel.format(parseCalendarDate(day)!)}</time></h3>
         {holiday && <ActivityHoliday name={holiday} />}
+        {markers.get(day)}
       </div>
       {ready && !groups.size && days.length === 1 && <p className="text-sm text-muted">Sin actividades en el horario seleccionado.</p>}
       {[...groups].map(([hour, group]) => <div key={hour} className="space-y-2">

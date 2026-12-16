@@ -8,7 +8,8 @@ import type { CalendarClient, CalendarReminder } from "./calendar-types";
 
 const reminderDate = new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeZone: "UTC" });
 
-export function CalendarOperationsDialog({ kind, from, to, period, client, clients, reminders, dues, showExecutive, onClose, onEditReminder, onDeleteReminder }: {
+export function CalendarOperationsDialog({ collectionDay, kind, from, to, period, client, clients, reminders, dues, showExecutive, onClose, onEditReminder, onDeleteReminder }: {
+  collectionDay?: string | null;
   kind: "collections" | "reminders";
   from: string;
   to: string;
@@ -23,9 +24,9 @@ export function CalendarOperationsDialog({ kind, from, to, period, client, clien
   onDeleteReminder: (reminder: CalendarReminder) => void;
 }) {
   const inPeriod = (date: string) => date >= from && date < to;
-  const selectedDues = dues.filter((due) => !client || due.clientKey === client);
-  const overdue = selectedDues.filter(({ status }) => status === "OVERDUE");
-  const upcoming = selectedDues.filter(({ status, dueOn }) => status !== "OVERDUE" && inPeriod(dueOn));
+  const selectedDues = dues.filter(due => (!client || due.clientKey === client) && (!collectionDay || due.dueOn === collectionDay));
+  const overdue = selectedDues.filter(({ status }) => !collectionDay && status === "OVERDUE");
+  const upcoming = selectedDues.filter(({ status, dueOn }) => collectionDay || (status !== "OVERDUE" && inPeriod(dueOn)));
   const selectedReminders = reminders.filter(({ date, clientKey }) => (!client || clientKey === client) && inPeriod(date));
   const reminderDays = groupByDate(selectedReminders, ({ date }) => date);
 
@@ -39,7 +40,7 @@ export function CalendarOperationsDialog({ kind, from, to, period, client, clien
           </ul>
         </section>}
         <section className="space-y-2">
-          <h3 className="text-sm font-semibold capitalize">{period}</h3>
+          <h3 className="text-sm font-semibold capitalize">{collectionDay ? reminderDate.format(new Date(collectionDay + "T00:00:00Z")) : period}</h3>
           {upcoming.length ? <ul className="space-y-2">
             {upcoming.map((due) => <CalendarCollectionRow key={due.id} due={due} showExecutive={showExecutive} />)}
           </ul> : <p className="text-sm text-muted">Sin cobros en este periodo.</p>}
