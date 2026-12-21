@@ -4,6 +4,21 @@ import type { PortfolioProjectRecord } from "../../portfolio/types";
 import type { SaleRecord } from "../../sales/types";
 import type { CatalogTree, ServiceCategoryRecord, ServicePlanRecord } from "../../services/types";
 import { isInquiryPricedAmount } from "../../services/map-to-plan";
+import { tariffConditions, tariffGroups } from "../../tarifario";
+
+/// El tarifario usa UF netas referenciales y no son planes comprables.
+export function presentTarifario() {
+  return {
+    groups: tariffGroups.map(({ id, title, description, services }) => ({
+      id, title, description,
+      services: services.map(([name, amount, delivery, scope, note, from]) => ({
+        name, delivery, scope, note: note ?? "",
+        price: { amount, currency: "UF" as const, from: Boolean(from), taxLabel: "+ IVA" },
+      })),
+    })),
+    conditions: tariffConditions.map(([title, description]) => ({ title, description })),
+  };
+}
 
 export const API_CURRENCY = "CLP" as const;
 

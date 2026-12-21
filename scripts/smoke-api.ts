@@ -1,5 +1,8 @@
 import crypto from "node:crypto";
 
+import type { CheckoutRedirect } from "../lib/api/v1/checkout";
+import type { ApiPlan, ApiSale, ApiService, presentCheckoutSession } from "../lib/api/v1/presenters";
+
 /**
  * Prueba de humo de la API pública contra un servidor en ejecución.
  *
@@ -33,7 +36,23 @@ function sign(secret: string, timestamp: number, method: string, path: string, b
   return `v1=${crypto.createHmac("sha256", secret).update(payload, "utf8").digest("hex")}`;
 }
 
-type CallResult = { status: number; body: any; headers: Headers };
+type SmokeResponse = {
+  data?: {
+    client?: { name: string };
+    services?: ApiService[];
+    plans?: ApiPlan[];
+    session?: ReturnType<typeof presentCheckoutSession>;
+    redirect?: CheckoutRedirect;
+    lead?: { created: boolean; interest?: { serviceName: string } };
+    sale?: ApiSale | null;
+    duplicate?: boolean;
+    sales?: ApiSale[];
+  };
+  meta?: { requestId: string; apiVersion: string };
+  error?: { code: string };
+};
+
+type CallResult = { status: number; body: SmokeResponse | null; headers: Headers };
 
 async function callSecret(
   method: "GET" | "POST",
@@ -150,12 +169,12 @@ async function main() {
   check("el catálogo responde 200", catalog.status === 200, catalog.body);
   check("devuelve servicios", services.length > 0, `${services.length} servicios`);
 
-  const plans = services.flatMap((service: any) =>
-    (service.categories ?? []).flatMap((category: any) => category.plans ?? []),
+  const plans = services.flatMap((service) =>
+    (service.categories ?? []).flatMap((category) => category.plans ?? []),
   );
   check("los servicios traen planes", plans.length > 0, `${plans.length} planes`);
 
-  const sellable = plans.find((plan: any) => !plan.price.quoteOnly);
+  const sellable = plans.find((plan) => !plan.price.quoteOnly);
   check("hay al menos un plan cobrable", Boolean(sellable), sellable?.name);
   check(
     "el precio trae neto, IVA y bruto coherentes",
@@ -231,10 +250,11 @@ async function main() {
   check("devuelve el orderId", Boolean(session?.orderId), session?.orderId);
   check("queda pendiente de pago", session?.paymentStatus === "pending", session?.paymentStatus);
   check("devuelve la instrucción de redirección", redirect?.type === "form_post" && redirect?.url, redirect);
-  check("Webpay entrega el token", Boolean(redirect?.fields?.token_ws), Object.keys(redirect?.fields ?? {}));
+  const webpayFields = redirect?.type === "form_post" ? redirect.fields : {};
+  check("Webpay entrega el token", Boolean(webpayFields.token_ws), Object.keys(webpayFields));
   check(
     "el total lo fija el catálogo",
-    session?.amounts?.total?.amount === sellable.price.gross.amount,
+    sellable && session?.amounts?.total?.amount === sellable.price.gross.amount,
     { esperado: sellable?.price?.gross?.amount, recibido: session?.amounts?.total?.amount },
   );
 

@@ -7,7 +7,7 @@ potenciales, sin duplicar en cada sitio la lógica ni los datos que ya viven en 
 - **Base:** `https://smartpro.cl`
 - **Prefijo:** `/api/v1`
 - **Especificación OpenAPI:** `GET /api/v1/openapi` (pégala en cualquier herramienta o IA)
-- **Moneda:** pesos chilenos, siempre enteros sin decimales
+- **Moneda:** pesos chilenos, siempre enteros sin decimales para planes y operaciones de pago; el tarifario referencial utiliza UF y admite decimales.
 
 ## Dónde viven las subpáginas
 
@@ -205,6 +205,7 @@ respuesta es `resource_not_found`: desde afuera, es como si no existiera.
 | Endpoint | Devuelve |
 | --- | --- |
 | `GET /api/v1/catalog` | `services[]` con categorías y planes anidados. Una sola llamada para armar toda la página. |
+| `GET /api/v1/tarifario` | `groups[]` de servicios adicionales y `conditions[]` del tarifario público. Requiere `catalog:read` y acceso a Desarrollo Web. |
 | `GET /api/v1/services` | `services[]` sin planes. |
 | `GET /api/v1/services/{slug}` | `service` con sus categorías y planes. |
 | `GET /api/v1/plans?service=&category=` | `plans[]` filtrados por slug. |
@@ -238,6 +239,12 @@ Un plan se ve así:
 `quoteOnly: true` significa que el plan se cotiza y **no puede cobrarse en línea**: muestra un
 botón de contacto en lugar del de pago. Si intentas cobrarlo, la API responde
 `validation_failed`.
+
+El tarifario de modificaciones es independiente de los planes de compra. Cada grupo trae `id`,
+`title`, `description` y `services[]`; cada servicio incluye `name`, `scope`, `note`, `delivery`
+y `price: { amount, currency: "UF", from, taxLabel }`. Los importes admiten decimales y son
+referenciales, netos + IVA. `from` indica un precio desde. Las condiciones se devuelven como
+objetos `{ title, description }`. No se generan sesiones de pago a partir de estos servicios.
 
 ---
 

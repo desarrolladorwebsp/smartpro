@@ -19,7 +19,12 @@ function emptyDetail(): LiorenInvoiceDetail {
   return { codigo: "SRV", nombre: "", cantidad: 1, unidad: "UN", precio: 0, exento: false };
 }
 
-export function SaleInvoiceModal({ sale, onClose, onIssued, onFailed }: SaleInvoiceModalProps) {
+export function SaleInvoiceModal({ sale, ...actions }: SaleInvoiceModalProps) {
+  return sale ? <SaleInvoiceForm key={sale.id} sale={sale} {...actions} /> : null;
+}
+
+function SaleInvoiceForm({ sale, onClose, onIssued, onFailed }: Omit<SaleInvoiceModalProps, "sale"> & { sale: SaleRecord }) {
+  const saleId = sale.id;
   const [draft, setDraft] = useState<LiorenInvoiceDraft | null>(null);
   const [configured, setConfigured] = useState(false);
   const [regions, setRegions] = useState<LiorenLocationOption[]>([]);
@@ -29,30 +34,15 @@ export function SaleInvoiceModal({ sale, onClose, onIssued, onFailed }: SaleInvo
   const [isLoadingRegionLocations, setIsLoadingRegionLocations] = useState(false);
   const [locationsError, setLocationsError] = useState("");
   const [error, setError] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [isIssuing, setIsIssuing] = useState(false);
   const issuingRef = useRef(false);
 
   useEffect(() => {
-    if (!sale) {
-      setDraft(null);
-      setRegions([]);
-      setCities([]);
-      setCommunes([]);
-      setSelectedRegion("");
-      return;
-    }
     let cancelled = false;
-    setIsLoading(true);
-    setError("");
-    setRegions([]);
-    setCities([]);
-    setCommunes([]);
-    setSelectedRegion("");
-    setLocationsError("");
     void Promise.all([
-      fetch(`/api/sales/${encodeURIComponent(sale.id)}/invoice`, { cache: "no-store" }),
-      fetch(`/api/sales/${encodeURIComponent(sale.id)}/invoice/locations`, { cache: "no-store" }),
+      fetch(`/api/sales/${encodeURIComponent(saleId)}/invoice`, { cache: "no-store" }),
+      fetch(`/api/sales/${encodeURIComponent(saleId)}/invoice/locations`, { cache: "no-store" }),
     ])
       .then(async ([draftResponse, locationsResponse]) => {
         const [data, locationsData] = await Promise.all([
@@ -76,7 +66,7 @@ export function SaleInvoiceModal({ sale, onClose, onIssued, onFailed }: SaleInvo
         if (!cancelled) setIsLoading(false);
       });
     return () => { cancelled = true; };
-  }, [sale]);
+  }, [saleId]);
 
   const totals = useMemo(() => {
     const net = draft?.detalles.reduce((sum, item) => sum + item.cantidad * item.precio, 0) ?? 0;
@@ -86,17 +76,10 @@ export function SaleInvoiceModal({ sale, onClose, onIssued, onFailed }: SaleInvo
   }, [draft]);
 
   useEffect(() => {
-    if (!sale || !selectedRegion) {
-      setCities([]);
-      setCommunes([]);
-      return;
-    }
+    if (!selectedRegion) return;
+
     let cancelled = false;
-    setIsLoadingRegionLocations(true);
-    setCities([]);
-    setCommunes([]);
-    setLocationsError("");
-    void fetch(`/api/sales/${encodeURIComponent(sale.id)}/invoice/locations?region_id=${encodeURIComponent(selectedRegion)}`, { cache: "no-store" })
+    void fetch(`/api/sales/${encodeURIComponent(saleId)}/invoice/locations?region_id=${encodeURIComponent(selectedRegion)}`, { cache: "no-store" })
       .then(async (response) => {
         const data = await response.json().catch(() => ({})) as { cities?: LiorenLocationOption[]; communes?: LiorenLocationOption[]; error?: string };
         if (!response.ok || !data.cities || !data.communes) throw new Error(data.error ?? "No se cargaron las ciudades y comunas de Lioren.");
@@ -111,9 +94,7 @@ export function SaleInvoiceModal({ sale, onClose, onIssued, onFailed }: SaleInvo
         if (!cancelled) setIsLoadingRegionLocations(false);
       });
     return () => { cancelled = true; };
-  }, [sale?.id, selectedRegion]);
-
-  if (!sale) return null;
+  }, [saleId, selectedRegion]);
 
   function updateDraft(updater: (current: LiorenInvoiceDraft) => LiorenInvoiceDraft) {
     setDraft((current) => current ? updater(current) : current);
@@ -121,6 +102,15 @@ export function SaleInvoiceModal({ sale, onClose, onIssued, onFailed }: SaleInvo
 
   function updateReceiver(field: keyof LiorenInvoiceDraft["receptor"], value: string) {
     updateDraft((current) => ({ ...current, receptor: { ...current.receptor, [field]: value } }));
+  }
+
+  function changeRegion(nextRegion: string) {
+    setSelectedRegion(nextRegion);
+    setCities([]);
+    setCommunes([]);
+    setLocationsError("");
+    setIsLoadingRegionLocations(Boolean(nextRegion));
+    updateDraft((current) => ({ ...current, receptor: { ...current.receptor, ciudad: "", comuna: "" } }));
   }
 
   function updateDetail(index: number, field: keyof LiorenInvoiceDetail, value: string | number | boolean) {
@@ -131,7 +121,7 @@ export function SaleInvoiceModal({ sale, onClose, onIssued, onFailed }: SaleInvo
   }
 
   async function issue() {
-    if (!sale || !draft || issuingRef.current) return;
+    if (!draft || issuingRef.current) return;
     issuingRef.current = true;
     setIsIssuing(true);
     setError("");
@@ -191,7 +181,7 @@ export function SaleInvoiceModal({ sale, onClose, onIssued, onFailed }: SaleInvo
                 <label className="block"><span className="mb-1 block text-xs font-semibold">RUT</span><input value={draft.receptor.rut} onChange={(event) => updateReceiver("rut", event.target.value)} className="dashboard-field" disabled={isIssuing} /></label>
                 <label className="block"><span className="mb-1 block text-xs font-semibold">Razón social</span><input value={draft.receptor.rs} onChange={(event) => updateReceiver("rs", event.target.value)} maxLength={100} className="dashboard-field" disabled={isIssuing} /></label>
                 <label className="block"><span className="mb-1 block text-xs font-semibold">Giro</span><input value={draft.receptor.giro} onChange={(event) => updateReceiver("giro", event.target.value)} maxLength={40} className="dashboard-field" disabled={isIssuing} /></label>
-                <label className="block"><span className="mb-1 block text-xs font-semibold">Región</span><select value={selectedRegion} onChange={(event) => { const nextRegion = event.target.value; setSelectedRegion(nextRegion); updateReceiver("ciudad", ""); updateReceiver("comuna", ""); }} className="dashboard-field" disabled={isIssuing || !regions.length}><option value="">Selecciona una región</option>{regions.map((region) => <option key={region.id} value={String(region.id)}>{region.nombre}</option>)}</select></label>
+                <label className="block"><span className="mb-1 block text-xs font-semibold">Región</span><select value={selectedRegion} onChange={(event) => changeRegion(event.target.value)} className="dashboard-field" disabled={isIssuing || !regions.length}><option value="">Selecciona una región</option>{regions.map((region) => <option key={region.id} value={String(region.id)}>{region.nombre}</option>)}</select></label>
                 <label className="block"><span className="mb-1 block text-xs font-semibold">Ciudad</span><select value={draft.receptor.ciudad} onChange={(event) => { updateReceiver("ciudad", event.target.value); updateReceiver("comuna", ""); }} className="dashboard-field" disabled={isIssuing || !selectedRegion || isLoadingRegionLocations}><option value="">{isLoadingRegionLocations ? "Cargando ciudades…" : "Selecciona una ciudad"}</option>{cities.map((city) => <option key={city.id} value={String(city.id)}>{city.nombre}</option>)}</select></label>
                 <label className="block"><span className="mb-1 block text-xs font-semibold">Comuna</span><select value={draft.receptor.comuna} onChange={(event) => updateReceiver("comuna", event.target.value)} className="dashboard-field" disabled={isIssuing || !selectedRegion || !draft.receptor.ciudad || isLoadingRegionLocations}><option value="">Selecciona una comuna</option>{communes.map((commune) => <option key={commune.id} value={String(commune.id)}>{commune.nombre}</option>)}</select></label>
                 <label className="block"><span className="mb-1 block text-xs font-semibold">Dirección tributaria</span><input value={draft.receptor.direccion} onChange={(event) => updateReceiver("direccion", event.target.value)} maxLength={70} className="dashboard-field" disabled={isIssuing} /></label>

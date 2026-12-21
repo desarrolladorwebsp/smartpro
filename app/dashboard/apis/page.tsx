@@ -25,19 +25,20 @@ async function ApisPageContent() {
     redirect("/dashboard");
   }
 
+  let items: ApiConnectionItem[];
   try {
     const clients = await listApiClients();
-    const items: ApiConnectionItem[] = await Promise.all(
+    items = await Promise.all(
       clients.map(async (client) => ({
         client,
         report: await inspectApiConnection(client),
       })),
     );
-
-    return <ApiConnectionsList items={items} />;
   } catch (error) {
     console.error("[smartpro:dashboard:apis]", error);
 
     return <DashboardDataError icon="apis" eyebrow="Conexiones" title="APIs" />;
   }
+
+  return <ApiConnectionsList items={items} />;
 }

@@ -137,6 +137,36 @@ export function buildOpenApiDocument(serverUrl: string) {
           },
         },
       },
+      "/api/v1/tarifario": {
+        get: {
+          tags: ["Catálogo"],
+          summary: "Tarifario de modificaciones y nuevas funciones",
+          description: "Requiere acceso a Desarrollo Web. Precios referenciales en UF netas + IVA; no son planes comprables.",
+          security: [{ SecretKey: [] }, { PublicKey: [] }],
+          responses: {
+            "200": {
+              description: "Grupos de servicios adicionales y condiciones de cotización.",
+              content: { "application/json": { schema: { allOf: [
+                { $ref: "#/components/schemas/Success" },
+                { type: "object", properties: { data: { type: "object", required: ["groups", "conditions"], properties: {
+                  groups: { type: "array", items: { type: "object", required: ["id", "title", "description", "services"], properties: {
+                    id: { type: "string" }, title: { type: "string" }, description: { type: "string" },
+                    services: { type: "array", items: { type: "object", required: ["name", "scope", "note", "delivery", "price"], properties: {
+                      name: { type: "string" }, scope: { type: "string" }, note: { type: "string" }, delivery: { type: "string" },
+                      price: { type: "object", required: ["amount", "currency", "from", "taxLabel"], properties: {
+                        amount: { type: "number" }, currency: { type: "string", enum: ["UF"] }, from: { type: "boolean" }, taxLabel: { type: "string" },
+                      } },
+                    } } },
+                  } } },
+                  conditions: { type: "array", items: { type: "object", required: ["title", "description"], properties: { title: { type: "string" }, description: { type: "string" } } } },
+                } } } },
+              ] } } },
+            },
+            "404": errorResponse("Desarrollo Web no está disponible para esta credencial."),
+            ...COMMON_ERRORS,
+          },
+        },
+      },
       "/api/v1/services": {
         get: {
           tags: ["Catálogo"],

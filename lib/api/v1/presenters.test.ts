@@ -1,7 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { absoluteMediaUrl } from "./presenters";
+import { absoluteMediaUrl, presentTarifario } from "./presenters";
+import { tariffGroups } from "../../tarifario";
+
+test("el tarifario conserva todos los servicios, precios en UF y condiciones", () => {
+  const tariff = presentTarifario();
+  const services = tariff.groups.flatMap((group) => group.services);
+  assert.equal(services.length, tariffGroups.flatMap((group) => group.services).length);
+  assert.equal(services.find((service) => service.name === "Formulario avanzado")?.price.amount, 3.6);
+  assert.equal(services.find((service) => service.name === "Formulario avanzado")?.price.from, true);
+  assert.ok(services.every((service) => service.price.currency === "UF"));
+  assert.ok(tariff.conditions.length > 0);
+});
 
 function withAppUrl(value: string | undefined, run: () => void) {
   const previous = process.env.APP_URL;

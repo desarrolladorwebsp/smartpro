@@ -165,15 +165,18 @@ export default function LoginForm({ initialRole }: { initialRole: RoleKey }) {
   const activeRole = useMemo(() => roleOptions[selectedRole], [selectedRole]);
 
   useEffect(() => {
-    try {
-      const remembered = window.localStorage.getItem(REMEMBERED_EMAIL_KEY);
-      if (remembered) {
-        setForm((current) => ({ ...current, email: remembered }));
-        setRememberMe(true);
+    const frame = window.requestAnimationFrame(() => {
+      try {
+        const remembered = window.localStorage.getItem(REMEMBERED_EMAIL_KEY);
+        if (remembered) {
+          setForm((current) => current.email ? current : { ...current, email: remembered });
+          setRememberMe(true);
+        }
+      } catch {
+        // Ignore storage access issues.
       }
-    } catch {
-      // Ignore storage access issues.
-    }
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, []);
 
   const handleRoleSelect = (role: RoleKey) => {
