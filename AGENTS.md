@@ -8,10 +8,15 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
-# Cuenta de Vercel
+# Actualizaciones y despliegues de SmartPro
 
-- Todas las operaciones de SmartPro en Vercel se hacen desde la cuenta **Desarrollador Web SP**. Antes de desplegar, verifica la sesión, el proyecto existente, su repositorio y el dominio de destino.
-- Si esa cuenta no tiene acceso al proyecto, detén el despliegue y comunica el bloqueo. Para crear un equipo, unirse a otro, mover un proyecto, invitar o agregar miembros, o habilitar asientos, se requiere autorización expresa de Alfredo para esa acción. La autorización para publicar cubre el proyecto y la configuración existentes.
+Estas reglas se aplican a cualquier asistente que edite o publique este repositorio.
+
+- Usa exclusivamente el perfil de Vercel **`desarrolladorwebsp-6136`** (Desarrollador Web SP) y el proyecto existente **`smartpro`** del ámbito **`desarrolladorwebsp-6136s-projects`**. El repositorio es `desarrolladorwebsp/smartpro` y el dominio de producción es `smartpro.cl`.
+- **Nunca crees equipos, te unas a otros equipos, invites o agregues miembros, habilites asientos ni cambies permisos para desplegar.** Tampoco crees, transfieras o vuelvas a vincular proyectos, cambies de cuenta para sortear un bloqueo ni aceptes cargos. Una autorización para publicar no autoriza estas acciones.
+- Antes de publicar, verifica el perfil, el proyecto, el repositorio vinculado, la rama de producción y el dominio. Si el conector no muestra el proyecto, comprueba el acceso existente en el panel con ese mismo perfil. Si falta acceso o no puedes verificar el destino, detente y avisa a Alfredo.
+- Para publicar actualizaciones autorizadas, sincroniza con el remoto preservando cambios ajenos, revisa el diff, ejecuta las pruebas pertinentes y usa **`git commit` y `git push`**. Incluye solo los archivos del encargo. Respeta las protecciones de rama y usa PR si corresponde. La integración de GitHub despliega automáticamente al actualizar `main`. No fuerces el push ni inicies un despliegue manual paralelo.
+- Comprueba el SHA en GitHub y el despliegue de ese mismo SHA en Vercel. Verifica el estado `READY`, la asignación a `smartpro.cl` y la ruta afectada. Si falla, revisa los registros disponibles y comunica el bloqueo. Distingue entre commit local, push confirmado y producción verificada.
 
 # Correos de SmartPro
 
