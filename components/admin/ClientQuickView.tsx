@@ -1,6 +1,7 @@
 "use client";
 
 import { CalendarPlus, FileText, Plus, Video, X } from "lucide-react";
+import { FaWhatsapp } from "react-icons/fa6";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
@@ -15,6 +16,7 @@ import { parseCommercialClientId, personName, type CommercialClient } from "@/li
 import { crmArchiveLabel } from "@/lib/clients/crm-archive";
 import { CRM_STAGES, getAssignedExecutiveName, getClientStatusLabel } from "@/lib/clients/types";
 import { isCurrentZoomMeeting, type ZoomMeetingTime } from "@/lib/clients/zoom-meetings";
+import { getContactWhatsAppUrl } from "@/lib/contact/whatsapp";
 import { formatCurrency } from "@/lib/orders/service";
 import { canEditQuote } from "@/lib/quotes/status";
 import { getQuoteStatusLabel, type QuoteRecord } from "@/lib/quotes/types";
@@ -104,6 +106,13 @@ export function ClientQuickView({ client, nextZoom, calendarMinute, onClose, onS
   }
   const nextMeeting = upcoming[0];
   const executive = client.kind === "business" ? client.responsible : client.contacts[0]?.assignedExecutive;
+  const chats = new Map<string, string>();
+  for (const contact of client.contacts) {
+    const url = getContactWhatsAppUrl(contact.phone);
+    if (url && !chats.has(url)) chats.set(url, [personName(contact), contact.phone].filter(Boolean).join(" · "));
+  }
+  const chatButton = "inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700";
+
   const stage = CRM_STAGES.find(({ id: value }) => value === client.crmStage)?.label;
   const status = crmArchiveLabel(client.crmArchiveState) ?? getClientStatusLabel(client.status);
 
@@ -122,6 +131,28 @@ export function ClientQuickView({ client, nextZoom, calendarMinute, onClose, onS
               <Video size={16} aria-hidden="true" /> Unirse a Zoom
             </a>}
           </div>
+          {chats.size === 1 && <a className={chatButton} href={chats.keys().next().value}
+            target="_blank" rel="noopener noreferrer" aria-label={`Abrir WhatsApp de ${client.name}`} title="Abrir WhatsApp">
+            <FaWhatsapp size={22} aria-hidden="true" />
+          </a>}
+          {chats.size > 1 && <>
+            <button type="button" className={chatButton} popoverTarget={`${id}-whatsapp`}
+              aria-label="Elegir contacto de WhatsApp" title="Elegir contacto de WhatsApp">
+              <FaWhatsapp size={22} aria-hidden="true" />
+            </button>
+            <div id={`${id}-whatsapp`} popover="auto"
+              className="fixed inset-0 m-auto max-h-[60dvh] w-80 max-w-[90vw] overflow-y-auto rounded-2xl border border-border bg-white p-3 text-sm shadow-xl">
+              <div className="flex items-center justify-between pl-2 font-semibold">
+                WhatsApp · Elige un contacto
+                <button type="button" popoverTarget={`${id}-whatsapp`} popoverTargetAction="hide"
+                  aria-label="Cerrar contactos" className="grid size-10 place-items-center rounded-xl hover:bg-slate-100">
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </div>
+              {Array.from(chats, ([url, label]) => <a key={url} href={url} target="_blank" rel="noopener noreferrer"
+                className="block break-words rounded-xl p-3 text-emerald-800 hover:bg-emerald-50">{label}</a>)}
+            </div>
+          </>}
           <ClientServiceInterestSelector clientKey={client.id} services={client.serviceInterests} onSaved={() => router.refresh()} />
           <button type="button" aria-label="Cerrar ficha" onClick={() => dialog.current?.close()}
             className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl text-muted hover:bg-slate-100">

@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import type { CalendarZoomMeeting, Prisma } from "@prisma/client";
+import { getContactWhatsAppUrl } from "./contact/whatsapp";
 import { prisma } from "./db";
 import { getAppUrl } from "./app-url";
 import { calendarMinuteInChile } from "./calendar-slots";
@@ -40,13 +41,6 @@ async function recipient(tx: Prisma.TransactionClient, m: CalendarZoomMeeting) {
   return { email, name: contact?.contactFirstName.trim() };
 }
 
-function whatsapp(phone?: string | null) {
-  if (!phone || !/^\+?[\d\s()-]+$/.test(phone.trim())) return;
-  const digits = phone.replace(/\D/g, "");
-  if (/^9\d{8}$/.test(digits)) return "https://wa.me/56" + digits;
-  if (/^[1-9]\d{9,14}$/.test(digits)) return "https://wa.me/" + digits;
-}
-
 async function staff(m: CalendarZoomMeeting) {
   const { participantIds } = readCalendarNotificationTargets(m.notificationTargets);
   return db().user.findMany({
@@ -70,7 +64,7 @@ async function remind(m: CalendarZoomMeeting, send: typeof sendEmail) {
   const token = signature(m, client.email);
   const id = digest(token);
   const owner = (await staff(m)).find(u => u.email.toLowerCase() === m.ownerEmail.toLowerCase());
-  const chat = whatsapp(owner?.phone);
+  const chat = getContactWhatsAppUrl(owner?.phone);
   const appUrl = getAppUrl();
   const subject = "Recordatorio de tu reunión con SmartPro · " + m.time;
   const content = renderCorporateEmail({

@@ -16,3 +16,10 @@ export function getWhatsAppUrl(message: string, extras?: { orderId?: string | nu
 export function getCheckoutPaymentWhatsAppUrl(orderId?: string | null) {
   return getWhatsAppUrl(WHATSAPP_MESSAGES.checkoutPayment, { orderId });
 }
+
+export function getContactWhatsAppUrl(phone?: string | null) {
+  if (!phone || !/^\+?[\d\s()-]+$/.test(phone.trim())) return;
+  const digits = phone.replace(/\D/g, "");
+  if (/^9\d{8}$/.test(digits)) return "https://wa.me/56" + digits;
+  if (/^[1-9]\d{9,14}$/.test(digits)) return "https://wa.me/" + digits;
+}
