@@ -35,3 +35,13 @@ Aplica las migraciones del CRM en la base local antes de probar. La respuesta `t
 Si un flujo es el primero en registrar un contacto de un anuncio, incluye los campos opcionales `anuncio_id` y `anuncio_nombre` para atribuir el alta. Selecciona en SendPulse los códigos de la referencia del anuncio que correspondan. El webhook de mensajes también puede leer `referral.source_id` y `referral.headline` cuando vienen en el mensaje.
 
 Para enviar un servicio seleccionado desde un flujo, agrega `servicio` con la clave del servicio, por ejemplo `WEB_DEVELOPMENT`, y `solicitado_en` con la fecha y hora de la solicitud. Envía un timestamp Unix o una fecha ISO con zona horaria. Si llega una referencia de anuncio después de crear la ficha, queda registrada y la asignación original se conserva.
+
+## Indicadores del resumen
+
+Al crear una ficha automática, la misma transacción guarda su identificador y fecha de alta en `SendpulseLead`. El registro mantiene el mes original aunque se archive u oculte la ficha. Vincular una ficha previa o recibir otro mensaje no genera un lead. La fecha corresponde al alta en SmartPro y puede diferir de la primera conversación en WhatsApp.
+
+Aplicar `prisma/migrations/20261221160000_sendpulse_leads/migration.sql` antes de activar el nuevo código. El prebuild de producción ya la ejecuta. Se puede repetir para incorporar altas recibidas durante la transición. Recupera fichas fechadas con registro SendPulse y, si falta la fuente, exige origen SendPulse, contacto vinculado y coincidencia del identificador y fecha originales. Los meses sin registros verificables pueden tener cobertura parcial.
+
+El selector usa America/Santiago. El gráfico termina en el mes elegido. El mes en curso se compara hasta el mismo día del mes anterior, limitado al último día disponible en ambos. Sin base previa no se calcula variación.
+
+Los resultados de cada grupo se actualizan hasta hoy. Una ficha cuenta como cotizada si tiene una cotización enviada, aceptada o rechazada, y como convertida con al menos una venta posterior al alta, sin anular ni ocultar. Cada ficha cuenta una vez por indicador. Quedan pendientes las fichas visibles en SendPulse o Nuevo, sin archivo, contacto inicial registrado, cotización enviada ni venta vigente. Este indicador depende del registro de gestión en el CRM.

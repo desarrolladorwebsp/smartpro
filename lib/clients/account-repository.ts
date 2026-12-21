@@ -168,6 +168,9 @@ export async function linkImportedContact(
       },
     });
     accountId = account.id;
+    if (registrationSource === "SENDPULSE") {
+      await tx.sendpulseLead.create({ data: { businessId: account.id, capturedAt: client.createdAt } });
+    }
     await tx.client.update({ where: { id: client.id }, data: { businessId: accountId } });
   }
   await tx.clientContact.create({

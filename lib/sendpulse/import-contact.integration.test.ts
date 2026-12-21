@@ -114,6 +114,12 @@ test("los webhooks reparten solo altas nuevas y omiten a la ejecutiva suspendida
     assert.equal((await expectOwner(1, first.id)).id, saved.id);
     assert.equal((await fromFlow(10)).status, 200);
     assert.equal((await fromFlow(11)).status, 200);
+    assert.ok(saved.businessId);
+    const lead = await prisma.sendpulseLead.findUniqueOrThrow({ where: { businessId: saved.businessId } });
+    assert.equal(lead.capturedAt.getTime(), saved.createdAt.getTime());
+    assert.equal(await prisma.sendpulseLead.count({
+      where: { businessId: { in: [account.id, unassigned.id] } },
+    }), 0, "Vincular fichas existentes no genera altas");
     await expectOwner(10, other.id);
     await expectOwner(11, null);
     assert.equal((await firstMessage(2)).status, 200);
@@ -172,6 +178,8 @@ test("los webhooks reparten solo altas nuevas y omiten a la ejecutiva suspendida
     const contacts = await prisma.clientContact.findMany({
       where: { legacyClient: { contactFirstName: prefix } }, select: { contactId: true },
     });
+    const cards = await prisma.business.findMany({ where: { name: prefix }, select: { id: true } });
+    await prisma.sendpulseLead.deleteMany({ where: { businessId: { in: cards.map(card => card.id) } } });
     await prisma.client.deleteMany({ where: { contactFirstName: prefix } });
     await prisma.contact.deleteMany({ where: { id: { in: contacts.map(({ contactId }) => contactId) } } });
     await prisma.business.deleteMany({ where: { name: prefix } });

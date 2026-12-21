@@ -384,6 +384,14 @@ model Client {
   @@index([apiClientId])
 }
 
+// Independent of the CRM lifecycle so archived or removed cards retain their intake count.
+model SendpulseLead {
+  businessId String @id
+  capturedAt DateTime
+
+  @@index([capturedAt])
+}
+
 model SendpulseContact {
   externalId         String    @id @db.VarChar(128)
   clientId           String

@@ -1,9 +1,11 @@
-import { BarChart3, ChevronRight, CreditCard, TrendingUp, Users } from "lucide-react";
+import { BarChart3, ChevronRight, CreditCard, Users } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import { OverviewPageSkeleton } from "@/components/admin/dashboard-skeletons";
+import { SendpulseReport } from "@/components/admin/SendpulseReport";
+import { getLeadReport } from "@/lib/sendpulse/report";
 import { requireAdminSession } from "@/lib/auth";
 import { formatCurrency } from "@/lib/orders/service";
 import { getSalePaymentMethodLabel, SALE_PAYMENT_METHODS, type SalePaymentMethod } from "@/lib/sales/types";
@@ -21,13 +23,7 @@ export default function DashboardPage({ searchParams }: { searchParams: Dashboar
 }
 
 const METHOD_ORDER: SalePaymentMethod[] = [...SALE_PAYMENT_METHODS];
-const COMMERCIAL_ACTIVITY_METRICS = [
-  "Cantidad de leads",
-  "Cantidad de reuniones",
-  "Cantidad de cotizaciones",
-];
 const COMMERCIAL_REPORTS = [
-  { title: "Estadísticas comerciales", Icon: TrendingUp },
   { title: "Ranking de servicios más vendidos", Icon: BarChart3 },
 ];
 const PROJECT_METRICS = [
@@ -90,6 +86,11 @@ async function DashboardOverview({ searchParams }: { searchParams: DashboardSear
     : currentPeriod.year;
   const period = { month, year };
   const periodLabel = getMonthLabel(month, year);
+
+  const leads = getLeadReport(period).catch(() => {
+    console.error("[smartpro:dashboard] No se pudo cargar SendPulse");
+    return null;
+  });
 
   let summary: SalesSummary = {
     soldTotal: 0,
@@ -158,24 +159,7 @@ async function DashboardOverview({ searchParams }: { searchParams: DashboardSear
               </div>
             </dl>
 
-            <dl className="grid grid-cols-3 divide-x divide-violet-100 border-t border-violet-100">
-              {COMMERCIAL_ACTIVITY_METRICS.map((label) => (
-                <div key={label} className={metricCellStyle}>
-                  <dt className={metricLabelStyle}>{label}</dt>
-                  <dd className={`${metricValueStyle} text-muted`}>
-                    <span aria-hidden="true">—</span><span className="sr-only">Pendiente de activación</span>
-                  </dd>
-                </div>
-              ))}
-            </dl>
-
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] divide-x divide-violet-100 border-t border-violet-100">
-              <dl className={metricCellStyle}>
-                <dt className={metricLabelStyle}>Tasas de conversión</dt>
-                <dd className={`${metricValueStyle} text-muted`}>
-                  <span aria-hidden="true">—</span><span className="sr-only">Pendiente de activación</span>
-                </dd>
-              </dl>
+            <div className="border-t border-violet-100">
               <section aria-labelledby="overview-projects" className={metricCellStyle}>
                 <h2 id="overview-projects" className={metricLabelStyle}>Proyectos</h2>
                 <dl className="mt-1.5 grid grid-cols-3 gap-1 sm:gap-2">
@@ -248,6 +232,9 @@ async function DashboardOverview({ searchParams }: { searchParams: DashboardSear
         </section>
 
         <section aria-label="Reportes comerciales" className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-1">
+          <article className={panelStyle}>
+            <SendpulseReport report={await leads} period={periodLabel} />
+          </article>
           {COMMERCIAL_REPORTS.map(({ title, Icon }) => (
             <article key={title} className={`${panelStyle} p-4`}>
               <h2 className="text-base font-bold tracking-tight text-navy">{title}</h2>

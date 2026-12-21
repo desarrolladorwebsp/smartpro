@@ -372,6 +372,11 @@ try {
   }
   console.log(`[smartpro:crm] Contactos: ${contacts}. Vínculos: ${linked}. Demo CRM: 0.`);
   await ensureBusinessCreationDateSchema();
+  // Repeat safely to catch leads received by the previous build during deployment.
+  const intakeSql = await readFile(new URL("./20261221160000_sendpulse_leads/migration.sql", import.meta.url), "utf8");
+  for (const statement of intakeSql.split(/;\s*(?:\r?\n|$)/).filter((part) => part.trim())) {
+    await connection.query(statement);
+  }
   // The SendPulse migration intentionally changes the stage of qualifying cards.
   await ensureSendpulseStage();
   await ensureDefaultCompletedProjectColumn();
