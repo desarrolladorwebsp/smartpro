@@ -1,6 +1,7 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import { validateContactForm, type ContactForm, type ContactErrors } from "@/lib/contact/form";
 import { motion } from "motion/react";
 import {
   CheckCircle2,
@@ -74,23 +75,13 @@ const SOCIAL_LINKS = [
    TYPES
 ============================================================ */
 
-type FormData = {
-  name: string;
-  phone: string;
-  email: string;
-  company: string;
-  message: string;
-};
-
-type FormErrors = Partial<Record<keyof FormData, string>>;
-
 type FormStatus = "idle" | "sending" | "success" | "error";
 
 /* ============================================================
    INITIAL STATE
 ============================================================ */
 
-const INITIAL_FORM: FormData = {
+const INITIAL_FORM: ContactForm = {
   name: "",
   phone: "",
   email: "",
@@ -103,11 +94,15 @@ const INITIAL_FORM: FormData = {
 ============================================================ */
 
 export default function ContactSection() {
-  const [formData, setFormData] = useState<FormData>(INITIAL_FORM);
+  const [formData, setFormData] = useState<ContactForm>(INITIAL_FORM);
 
-  const [errors, setErrors] = useState<FormErrors>({});
+  const [errors, setErrors] = useState<ContactErrors>({});
 
   const [status, setStatus] = useState<FormStatus>("idle");
+
+  const sending = useRef(false);
+  const attemptId = useRef<string | null>(null);
+  const [rateLimited, setRateLimited] = useState(false);
 
   useEffect(() => {
     const frame = window.requestAnimationFrame(() => {
@@ -116,7 +111,7 @@ export default function ContactSection() {
 
       setFormData((current) => current.message.trim() ? current : {
         ...current,
-        message: `Hola, quiero cotizar el servicio ${servicio}.`,
+        message: `Hola, quiero cotizar el servicio ${servicio}.`.slice(0, 500),
       });
     });
     return () => window.cancelAnimationFrame(frame);
@@ -126,7 +121,8 @@ export default function ContactSection() {
      FORM CHANGE
   ========================================================== */
 
-  const handleChange = (field: keyof FormData, value: string) => {
+  const handleChange = (field: keyof ContactForm, value: string) => {
+    attemptId.current = null;
     setFormData((current) => ({
       ...current,
       [field]: value,
@@ -143,95 +139,39 @@ export default function ContactSection() {
       }));
     }
 
-    /*
-     * Si hubo un error general previo,
-     * lo limpiamos al volver a editar.
-     */
-    if (status === "error") {
-      setStatus("idle");
-    }
+    if (status !== "idle") setStatus("idle");
   };
-
-  /* ==========================================================
-     VALIDATION
-  ========================================================== */
-
-  const validateForm = () => {
-    const newErrors: FormErrors = {};
-
-    if (!formData.name.trim()) {
-      newErrors.name = "Ingresa tu nombre.";
-    }
-
-    if (!formData.phone.trim()) {
-      newErrors.phone = "Ingresa tu teléfono o WhatsApp.";
-    }
-
-    if (!formData.email.trim()) {
-      newErrors.email = "Ingresa tu correo electrónico.";
-    } else {
-      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-      if (!emailRegex.test(formData.email)) {
-        newErrors.email = "Ingresa un correo electrónico válido.";
-      }
-    }
-
-    if (!formData.message.trim()) {
-      newErrors.message = "Cuéntanos brevemente sobre tu proyecto.";
-    } else if (formData.message.trim().length < 10) {
-      newErrors.message = "El mensaje debe tener al menos 10 caracteres.";
-    }
-
-    setErrors(newErrors);
-
-    return Object.keys(newErrors).length === 0;
-  };
-
-  /* ==========================================================
-     SUBMIT
-  ========================================================== */
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (sending.current) return;
+    const validation = validateContactForm(formData);
+    setErrors(validation);
+    if (Object.keys(validation).length) return;
 
-    const isValid = validateForm();
-
-    if (!isValid) {
-      return;
-    }
-
+    sending.current = true;
     setStatus("sending");
-
+    setRateLimited(false);
     try {
-      /*
-       * ==============================================
-       * CONEXIÓN BACKEND
-       * ==============================================
-       *
-       * Cuando creemos /api/contact,
-       * reemplaza el bloque temporal de abajo por:
-       *
-       * const response = await fetch("/api/contact", {
-       *   method: "POST",
-       *   headers: {
-       *     "Content-Type": "application/json",
-       *   },
-       *   body: JSON.stringify(formData),
-       * });
-       *
-       * if (!response.ok) {
-       *   throw new Error("Error enviando formulario");
-       * }
-       */
-
-      await new Promise((resolve) => window.setTimeout(resolve, 900));
-
+      attemptId.current ??= crypto.randomUUID();
+      const response = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": attemptId.current },
+        body: JSON.stringify(formData),
+        signal: AbortSignal.timeout(20000),
+      });
+      setRateLimited(response.status === 429);
+      if (!response.ok || (await response.json()).delivered !== true) {
+        setStatus("error");
+        return;
+      }
+      attemptId.current = null;
       setStatus("success");
       setFormData(INITIAL_FORM);
-      setErrors({});
     } catch {
       setStatus("error");
+    } finally {
+      sending.current = false;
     }
   };
 
@@ -635,6 +575,7 @@ export default function ContactSection() {
 
             <form
               onSubmit={handleSubmit}
+              aria-busy={status === "sending"}
               noValidate
               className="
                 relative
@@ -642,139 +583,141 @@ export default function ContactSection() {
                 space-y-4
               "
             >
-              {/* NAME + PHONE */}
+              <fieldset disabled={status === "sending"} className="min-w-0 space-y-4">
+                {/* NAME + PHONE */}
 
-              <div
-                className="
-                  grid
-                  gap-4
-                  sm:grid-cols-2
-                "
-              >
-                <FormField
-                  id="contact-name"
-                  label="Nombre completo"
-                  placeholder="Nombre completo"
-                  value={formData.name}
-                  error={errors.name}
-                  autoComplete="name"
-                  onChange={(value) => handleChange("name", value)}
-                />
-
-                <FormField
-                  id="contact-phone"
-                  label="Teléfono / WhatsApp"
-                  placeholder="Teléfono / WhatsApp"
-                  value={formData.phone}
-                  error={errors.phone}
-                  type="tel"
-                  autoComplete="tel"
-                  onChange={(value) => handleChange("phone", value)}
-                />
-              </div>
-
-              {/* EMAIL */}
-
-              <FormField
-                id="contact-email"
-                label="Correo electrónico"
-                placeholder="Correo electrónico"
-                value={formData.email}
-                error={errors.email}
-                type="email"
-                autoComplete="email"
-                onChange={(value) => handleChange("email", value)}
-              />
-
-              {/* COMPANY */}
-
-              <FormField
-                id="contact-company"
-                label="Empresa"
-                placeholder="Empresa"
-                value={formData.company}
-                error={errors.company}
-                autoComplete="organization"
-                onChange={(value) => handleChange("company", value)}
-              />
-
-              {/* MESSAGE */}
-
-              <div>
-                <label htmlFor="contact-message" className="sr-only">
-                  Cuéntanos sobre tu proyecto
-                </label>
-
-                <div className="relative">
-                  <textarea
-                    id="contact-message"
-                    name="message"
-                    rows={5}
-                    maxLength={500}
-                    value={formData.message}
-                    onChange={(event) =>
-                      handleChange("message", event.target.value)
-                    }
-                    aria-invalid={Boolean(errors.message)}
-                    aria-describedby={
-                      errors.message ? "contact-message-error" : undefined
-                    }
-                    placeholder="Cuéntanos sobre tu proyecto..."
-                    className={`
-                      min-h-[150px]
-                      w-full
-                      resize-none
-                      rounded-[14px]
-                      border
-                      bg-white/[0.035]
-                      px-4
-                      py-4
-                      pr-16
-                      text-[15px]
-                      text-white
-                      outline-none
-                      transition-all
-                      duration-300
-                      placeholder:text-white/40
-                      focus:bg-white/[0.055]
-                      focus:ring-4
-                      ${
-                        errors.message
-                          ? `
-                            border-red-400/70
-                            focus:border-red-400
-                            focus:ring-red-400/10
-                          `
-                          : `
-                            border-white/15
-                            focus:border-primary/80
-                            focus:ring-primary/10
-                          `
-                      }
-                    `}
+                <div
+                  className="
+                    grid
+                    gap-4
+                    sm:grid-cols-2
+                  "
+                >
+                  <FormField
+                    id="contact-name"
+                    label="Nombre completo"
+                    placeholder="Nombre completo"
+                    value={formData.name}
+                    error={errors.name}
+                    autoComplete="name"
+                    onChange={(value) => handleChange("name", value)}
                   />
 
-                  <span
-                    className="
-                      pointer-events-none
-                      absolute
-                      bottom-3
-                      right-4
-                      text-xs
-                      text-white/40
-                    "
-                  >
-                    {formData.message.length}/500
-                  </span>
+                  <FormField
+                    id="contact-phone"
+                    label="Teléfono / WhatsApp"
+                    placeholder="Teléfono / WhatsApp"
+                    value={formData.phone}
+                    error={errors.phone}
+                    type="tel"
+                    autoComplete="tel"
+                    onChange={(value) => handleChange("phone", value)}
+                  />
                 </div>
 
-                {errors.message && (
-                  <FormError
-                    id="contact-message-error"
-                    message={errors.message}
-                  />
-                )}
-              </div>
+                {/* EMAIL */}
+
+                <FormField
+                  id="contact-email"
+                  label="Correo electrónico"
+                  placeholder="Correo electrónico"
+                  value={formData.email}
+                  error={errors.email}
+                  type="email"
+                  autoComplete="email"
+                  onChange={(value) => handleChange("email", value)}
+                />
+
+                {/* COMPANY */}
+
+                <FormField
+                  id="contact-company"
+                  label="Empresa"
+                  placeholder="Empresa"
+                  value={formData.company}
+                  error={errors.company}
+                  autoComplete="organization"
+                  onChange={(value) => handleChange("company", value)}
+                />
+
+                {/* MESSAGE */}
+
+                <div>
+                  <label htmlFor="contact-message" className="sr-only">
+                    Cuéntanos sobre tu proyecto
+                  </label>
+
+                  <div className="relative">
+                    <textarea
+                      id="contact-message"
+                      name="message"
+                      rows={5}
+                      maxLength={500}
+                      value={formData.message}
+                      onChange={(event) =>
+                        handleChange("message", event.target.value)
+                      }
+                      aria-invalid={Boolean(errors.message)}
+                      aria-describedby={
+                        errors.message ? "contact-message-error" : undefined
+                      }
+                      placeholder="Cuéntanos sobre tu proyecto..."
+                      className={`
+                        min-h-[150px]
+                        w-full
+                        resize-none
+                        rounded-[14px]
+                        border
+                        bg-white/[0.035]
+                        px-4
+                        py-4
+                        pr-16
+                        text-[15px]
+                        text-white
+                        outline-none
+                        transition-all
+                        duration-300
+                        placeholder:text-white/40
+                        focus:bg-white/[0.055]
+                        focus:ring-4
+                        ${
+                          errors.message
+                            ? `
+                              border-red-400/70
+                              focus:border-red-400
+                              focus:ring-red-400/10
+                            `
+                            : `
+                              border-white/15
+                              focus:border-primary/80
+                              focus:ring-primary/10
+                            `
+                        }
+                      `}
+                    />
+
+                    <span
+                      className="
+                        pointer-events-none
+                        absolute
+                        bottom-3
+                        right-4
+                        text-xs
+                        text-white/40
+                      "
+                    >
+                      {formData.message.length}/500
+                    </span>
+                  </div>
+
+                  {errors.message && (
+                    <FormError
+                      id="contact-message-error"
+                      message={errors.message}
+                    />
+                  )}
+                </div>
+              </fieldset>
 
               {/* ==================================================
                   FORM STATUS
@@ -782,6 +725,7 @@ export default function ContactSection() {
 
               {status === "success" && (
                 <motion.div
+                  role="status"
                   initial={{
                     opacity: 0,
                     y: 8,
@@ -836,6 +780,7 @@ export default function ContactSection() {
 
               {status === "error" && (
                 <motion.div
+                  role="alert"
                   initial={{
                     opacity: 0,
                     y: 8,
@@ -872,7 +817,7 @@ export default function ContactSection() {
                         text-white
                       "
                     >
-                      No pudimos enviar tu mensaje.
+                      No pudimos confirmar el envío.
                     </p>
 
                     <p
@@ -882,7 +827,7 @@ export default function ContactSection() {
                         text-white/55
                       "
                     >
-                      Inténtalo nuevamente.
+                      {rateLimited ? "Espera un minuto antes de volver a intentarlo." : "Conservamos tus datos en el formulario. Inténtalo nuevamente."}
                     </p>
                   </div>
                 </motion.div>
