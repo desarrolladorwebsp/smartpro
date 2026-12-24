@@ -21,7 +21,7 @@ const importBatch = `
   }).finally(() => prisma.$disconnect());
 `;
 
-test("los webhooks reparten solo altas nuevas y omiten a la ejecutiva suspendida", async () => {
+test("los webhooks asignan solo altas nuevas a la cuenta única, incluso con anuncios y reintentos", async () => {
   const connection = process.env.SENDPULSE_TEST_DATABASE_URL;
   assert.ok(connection, "Indica SENDPULSE_TEST_DATABASE_URL con una base local migrada.");
   const url = new URL(connection);
@@ -95,7 +95,7 @@ test("los webhooks reparten solo altas nuevas y omiten a la ejecutiva suspendida
     assert.equal((await firstMessage(30, { referral: socialAd })).status, 200);
     assert.deepEqual((await expectOwner(30, first.id)).business?.serviceInterests, ["SOCIAL_CONTENT"]);
     assert.equal((await firstMessage(31, { referral: websiteAd })).status, 200);
-    assert.deepEqual((await expectOwner(31, second.id)).business?.serviceInterests, ["WEB_DEVELOPMENT"]);
+    assert.deepEqual((await expectOwner(31, first.id)).business?.serviceInterests, ["WEB_DEVELOPMENT"]);
     assert.equal((await firstMessage(32, {
       referral: socialAd, ...requestText("Quiero una página web para mi negocio", 1733841120),
     })).status, 200);
@@ -123,12 +123,12 @@ test("los webhooks reparten solo altas nuevas y omiten a la ejecutiva suspendida
     await expectOwner(10, other.id);
     await expectOwner(11, null);
     assert.equal((await firstMessage(2)).status, 200);
-    await expectOwner(2, second.id);
+    await expectOwner(2, first.id);
     assert.equal((await fromFlow(3)).status, 200);
     await expectOwner(3, first.id);
     assert.equal((await firstMessage(33, { referral: unknownAd })).status, 200);
     assert.equal((await firstMessage(34, { referral: unknownAd })).status, 200);
-    await expectOwner(33, second.id);
+    await expectOwner(33, first.id);
     await expectOwner(34, first.id);
     const pending = await prisma.sendpulseAdRule.findUniqueOrThrow({ where: { adId: pendingAdId } });
     assert.equal(pending.title, "Anuncio pendiente QA");
@@ -137,16 +137,16 @@ test("los webhooks reparten solo altas nuevas y omiten a la ejecutiva suspendida
 
     await prisma.user.update({ where: { id: first.id }, data: { status: "INACTIVE" } });
     assert.equal((await firstMessage(35, { referral: socialAd })).status, 200);
-    assert.deepEqual((await expectOwner(35, second.id)).business?.serviceInterests, ["SOCIAL_CONTENT"]);
+    assert.deepEqual((await expectOwner(35, null)).business?.serviceInterests, ["SOCIAL_CONTENT"]);
     await prisma.sendpulseAdRule.update({
       where: { adId: pendingAdId },
       data: { executiveEmail: first.email, active: false, serviceInterests: ["PODCAST"] },
     });
     assert.equal((await firstMessage(36, { referral: unknownAd })).status, 200);
-    assert.equal((await expectOwner(36, second.id)).business?.serviceInterests, null);
+    assert.equal((await expectOwner(36, null)).business?.serviceInterests, null);
     for (const index of [4, 5]) {
       assert.equal((await fromFlow(index)).status, 200);
-      await expectOwner(index, second.id);
+      await expectOwner(index, null);
     }
     await prisma.user.update({ where: { id: second.id }, data: { status: "INACTIVE" } });
     assert.equal((await fromFlow(6)).status, 200);
@@ -172,8 +172,10 @@ test("los webhooks reparten solo altas nuevas y omiten a la ejecutiva suspendida
     });
     const unique = [...new Map(simultaneous.map(({ client }) => [client.id, client])).values()];
     assert.equal(unique.length, 5);
-    assert.equal(unique.filter(({ business }) => business?.responsibleId === first.id).length, 2);
-    assert.equal(unique.filter(({ business }) => business?.responsibleId === second.id).length, 3);
+    for (const client of unique) {
+      assert.equal(client.assignedExecutiveId, first.id);
+      assert.equal(client.business?.responsibleId, first.id);
+    }
   } finally {
     const contacts = await prisma.clientContact.findMany({
       where: { legacyClient: { contactFirstName: prefix } }, select: { contactId: true },

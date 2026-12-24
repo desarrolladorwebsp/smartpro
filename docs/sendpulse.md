@@ -6,7 +6,7 @@ SmartPro crea la ficha con el primer mensaje que recibe de un contacto sin ficha
 
 ## Reglas por anuncio
 
-Un administrador puede abrir **Clientes → Anuncios de SendPulse**, editar una regla, pausarla o registrar un anuncio por su ID. El ID permite distinguir anuncios con el mismo título. Un ID nuevo identificado al recibir un contacto aparece como **Pendiente** y usa el reparto alternado, igual que una regla pausada o un contacto sin ID. Una regla activa asigna su ejecutiva si su cuenta está activa. Si está suspendida, el alta pasa por el reparto de ejecutivas activas.
+Un administrador puede abrir **Clientes → Anuncios de SendPulse**, editar una regla, pausarla o registrar un anuncio por su ID. El ID permite distinguir anuncios con el mismo título. Los anuncios nuevos aparecen como **Pendiente**. Solo las reglas activas sugieren servicios. La asignación de las altas nuevas es única para todo el CRM, incluso con anuncios pendientes, pausados o configurados anteriormente para otra persona. Si la cuenta responsable está inactiva o eliminada, la ficha se guarda sin responsable para que administración pueda asignarla manualmente.
 
 Las reglas de anuncio se aplican al dar de alta un cliente. Las fichas existentes conservan su responsable. Una solicitud explícita de servicio reemplaza los íconos sugeridos por el anuncio y mantiene la asignación. La fecha de la solicitud permite descartar reintentos más antiguos.
 

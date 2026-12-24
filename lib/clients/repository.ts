@@ -3,6 +3,7 @@ import type { ManualCrmArchiveState } from "./crm-archive";
 import { Prisma, type ClientRegistrationSource } from "@prisma/client";
 
 import { prisma } from "../db";
+import { automaticExecutiveId } from "./assignment";
 import { linkImportedContact } from "./account-repository";
 import { associateLegacyHistory, parseBusinessCreation, saveBusiness } from "./business-repository";
 import { normalizeBusinessRut } from "./business";
@@ -489,8 +490,12 @@ export async function createBusinessWithContacts(input: { name?: unknown; rut?: 
 
   try {
     const { clients, ...business } = await db.$transaction(async (tx) => {
+      const responsibleId = await automaticExecutiveId(tx);
       const created = await tx.business.create({
-        data: { ...data, registrationSource: "MANUAL", clients: { create: contacts.map(clientWriteData) } },
+        data: {
+          ...data, registrationSource: "MANUAL", responsibleId,
+          clients: { create: contacts.map((contact) => ({ ...clientWriteData(contact), assignedExecutiveId: responsibleId })) },
+        },
         include: { clients: true },
       });
       for (const legacy of created.clients) await linkImportedContact(tx, legacy);

@@ -377,7 +377,7 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
             </div>}
           </div>)}
         </div>}
-      {sendpulseRulesOpen && <SendpulseAdRulesDialog executives={assignable} onClose={() => setSendpulseRulesOpen(false)} />}
+      {sendpulseRulesOpen && <SendpulseAdRulesDialog onClose={() => setSendpulseRulesOpen(false)} />}
       {archiveMove && <DashboardFormModal eyebrow="Clientes" title="Reactivar cliente" onClose={closeArchiveMove}>
         <form ref={focusArchiveMove} onKeyDown={(event) => { if (event.key === "Escape") closeArchiveMove(); }}
           onSubmit={(event) => { event.preventDefault(); void reactivateClient(); }}>

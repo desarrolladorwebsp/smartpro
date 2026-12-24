@@ -3,30 +3,9 @@ import { Prisma } from "@prisma/client";
 import { linkImportedContact } from "@/lib/clients/account-repository";
 import { prisma } from "@/lib/db";
 import { parseClientServiceInterests } from "@/lib/clients/service-interests";
-import { sendpulseExecutiveScope } from "./executives";
 import { fetchContactProfile, resolveContact, type ContactAction } from "./contact";
 
 type ImportContact = NonNullable<ReturnType<typeof resolveContact>>;
-
-const defaultAssignment = {
-  key: "default",
-  emails: ["cgallo@smartpro.cl", "iuribe@smartpro.cl"],
-};
-
-async function nextExecutive(tx: Prisma.TransactionClient, lastExecutiveId: string | null) {
-  const executives = await tx.user.findMany({
-    where: {
-      email: { in: defaultAssignment.emails },
-      ...sendpulseExecutiveScope,
-    },
-    select: { id: true, email: true },
-  });
-  const byEmail = new Map(executives.map(({ email, id }) => [email.toLowerCase(), id]));
-  const eligible = defaultAssignment.emails.flatMap((email) => byEmail.get(email) ?? []);
-  if (!eligible.length) return null;
-  const last = eligible.findIndex((id) => id === lastExecutiveId);
-  return eligible[(last + 1) % eligible.length];
-}
 
 export async function registerSendpulseContact(action: ContactAction): Promise<200 | 409 | 422 | 503> {
   try {
@@ -119,9 +98,9 @@ export async function importSendpulseContact(contact: ImportContact) {
   for (let attempt = 0; ; attempt++) {
     try {
       return await db.$transaction(async (tx) => {
-        // Lock the shared turn before checking for matching clients so simultaneous imports use the same order.
+        // Keep the existing lock so simultaneous imports cannot create duplicate clients.
         await tx.$executeRaw`
-          INSERT INTO SendpulseAssignmentCursor (\`key\`) VALUES (${defaultAssignment.key})
+          INSERT INTO SendpulseAssignmentCursor (\`key\`) VALUES ('default')
           ON DUPLICATE KEY UPDATE \`key\` = \`key\`
         `;
         const linked = await tx.sendpulseContact.findUnique({ where: { externalId: contact.externalId } });
@@ -149,14 +128,6 @@ export async function importSendpulseContact(contact: ImportContact) {
         let serviceRequestedAt: Date | undefined;
         if (!clientId) {
           const activeRule = rule?.active ? rule : null;
-          const assigned = activeRule?.executiveEmail ? await tx.user.findFirst({
-            where: { email: activeRule.executiveEmail, ...sendpulseExecutiveScope },
-            select: { id: true },
-          }) : null;
-          const cursor = assigned ? null : await tx.sendpulseAssignmentCursor.findUniqueOrThrow({
-            where: { key: defaultAssignment.key },
-          });
-          const executiveId = assigned?.id ?? await nextExecutive(tx, cursor?.lastExecutiveId ?? null);
           const serviceInterests = contact.serviceInterests ??
             parseClientServiceInterests(activeRule?.serviceInterests) ?? undefined;
           const legacy = await tx.client.create({
@@ -168,17 +139,13 @@ export async function importSendpulseContact(contact: ImportContact) {
               phone: contact.phone,
               status: "ACTIVO",
               crmStage: "SENDPULSE",
-              assignedExecutiveId: executiveId,
               serviceInterests,
             },
           });
           await linkImportedContact(tx, legacy, {
-            origin: "SENDPULSE", registrationSource: "SENDPULSE", responsibleId: executiveId, serviceInterests,
+            origin: "SENDPULSE", registrationSource: "SENDPULSE", serviceInterests,
           });
           if (contact.serviceInterests?.length) serviceRequestedAt = contact.requestedAt ?? new Date();
-          if (!assigned && executiveId) await tx.sendpulseAssignmentCursor.update({
-            where: { key: defaultAssignment.key }, data: { lastExecutiveId: executiveId },
-          });
           clientId = legacy.id;
         } else {
           serviceRequestedAt = await applyRequestedService(tx, clientId, contact);

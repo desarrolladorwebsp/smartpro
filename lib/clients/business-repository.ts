@@ -3,6 +3,7 @@ import type { ManualCrmArchiveState } from "./crm-archive";
 import { Prisma } from "@prisma/client";
 import type { ClientCrmStage, ClientStatus } from "./types";
 import { prisma } from "../db";
+import { automaticExecutiveId } from "./assignment";
 import { normalizeBusinessRut } from "./business";
 
 function database() {
@@ -43,10 +44,12 @@ export async function updateBusinessDetails(id: string, input: { name?: unknown;
 
 export async function saveBusiness(input: { name?: unknown; rut?: unknown; address?: unknown }) {
   const { name, rut, address } = parseBusinessCreation(input);
-  const business = await database().business.upsert({
+  const db = database();
+  const responsibleId = await automaticExecutiveId(db);
+  const business = await db.business.upsert({
     where: { rut },
     update: {},
-    create: { name, rut, address, registrationSource: "MANUAL" },
+    create: { name, rut, address, responsibleId, registrationSource: "MANUAL" },
   });
   if (business.name !== name || business.address !== address) throw new Error("Ya existe un negocio con ese RUT.");
   return business;

@@ -3,7 +3,7 @@ import { getCurrentAdminSession } from "@/lib/auth";
 import { parseClientServiceInterests } from "@/lib/clients/service-interests";
 import { prisma } from "@/lib/db";
 import { parseSendpulseAdId, type SendpulseAdRule } from "@/lib/sendpulse/ad-rules";
-import { sendpulseExecutiveScope } from "@/lib/sendpulse/executives";
+import { automaticExecutiveEmail } from "@/lib/clients/assignment-config.mjs";
 
 async function hasAccess() {
   return (await getCurrentAdminSession())?.role === "ADMIN";
@@ -25,6 +25,7 @@ export async function GET() {
     const records = await prisma.sendpulseAdRule.findMany({ orderBy: [{ title: "asc" }, { adId: "asc" }] });
     const rules: SendpulseAdRule[] = records.map((record) => ({
       ...record,
+      executiveEmail: record.executiveEmail ? automaticExecutiveEmail : null,
       serviceInterests: parseClientServiceInterests(record.serviceInterests) ?? [],
     }));
     return Response.json({ rules }, { headers: { "Cache-Control": "no-store" } });
@@ -40,26 +41,15 @@ export async function PATCH(request: Request) {
   const input = await request.json().catch(() => null);
   const adId = parseSendpulseAdId(input?.adId);
   const title = typeof input?.title === "string" ? input.title.normalize("NFKC").trim() : "";
-  const executiveEmail = typeof input?.executiveEmail === "string" ? input.executiveEmail.trim().toLowerCase() : null;
   const active: unknown = input?.active;
   const serviceInterests = parseClientServiceInterests(input?.serviceInterests);
 
-  if (!adId || title.length > 160 || !executiveEmail || executiveEmail.length > 191 || !serviceInterests || typeof active !== "boolean") {
-    return Response.json({ error: "Revisa el ID, el título y la ejecutiva seleccionada." }, { status: 400 });
+  if (!adId || title.length > 160 || !serviceInterests || typeof active !== "boolean") {
+    return Response.json({ error: "Revisa el ID, el título y los servicios del anuncio." }, { status: 400 });
   }
 
   try {
-    const executive = await prisma.user.findFirst({
-      where: { email: executiveEmail, ...sendpulseExecutiveScope }, select: { id: true },
-    });
-    if (!executive) {
-      const saved = await prisma.sendpulseAdRule.findUnique({ where: { adId }, select: { executiveEmail: true } });
-      if (active || saved?.executiveEmail !== executiveEmail) {
-        return Response.json({ error: "Selecciona a una persona con cuenta activa." }, { status: 400 });
-      }
-    }
-
-    const data = { title, executiveEmail, serviceInterests, active };
+    const data = { title, executiveEmail: automaticExecutiveEmail, serviceInterests, active };
     const rule = input.create === true
       ? await prisma.sendpulseAdRule.create({ data: { adId, ...data } })
       : await prisma.sendpulseAdRule.update({ where: { adId }, data });

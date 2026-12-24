@@ -1,6 +1,7 @@
 import { recordCrmChange } from "./crm-history";
 import { Prisma, type Client, type ClientAcquisitionOrigin, type ClientRegistrationSource } from "@prisma/client";
 import { prisma } from "../db";
+import { automaticExecutiveId } from "./assignment";
 import { parseClientAcquisitionOrigin } from "./acquisition-origin";
 import { normalizeBusinessRut } from "./business";
 import { isClientStatus } from "./types";
@@ -48,8 +49,8 @@ function legacyContactData(contact: ReturnType<typeof contactData>) {
   return { contactFirstName: firstName, contactLastName: lastName, phone, email };
 }
 
-async function addAccountContact(tx: Prisma.TransactionClient, accountId: string, contact: ReturnType<typeof contactData>) {
-  const bridge = await tx.client.create({ data: { businessId: accountId, companyName: "", ...legacyContactData(contact) } });
+async function addAccountContact(tx: Prisma.TransactionClient, accountId: string, contact: ReturnType<typeof contactData>, assignedExecutiveId?: string | null) {
+  const bridge = await tx.client.create({ data: { businessId: accountId, assignedExecutiveId, companyName: "", ...legacyContactData(contact) } });
   const record = await tx.contact.create({ data: contact });
   await tx.clientContact.create({ data: { accountId, contactId: record.id, legacyClientId: bridge.id } });
   return { ...record, legacyClientId: bridge.id };
@@ -61,8 +62,9 @@ export async function createAccount(input: unknown) {
   if (!Array.isArray(form.contacts) || form.contacts.length === 0) throw new Error("Agrega al menos un contacto.");
   const contacts = form.contacts.map(contactData);
   return database().$transaction(async (tx) => {
-    const account = await tx.business.create({ data: { ...data, registrationSource: "MANUAL" } });
-    for (const contact of contacts) await addAccountContact(tx, account.id, contact);
+    const responsibleId = await automaticExecutiveId(tx);
+    const account = await tx.business.create({ data: { ...data, registrationSource: "MANUAL", responsibleId } });
+    for (const contact of contacts) await addAccountContact(tx, account.id, contact, responsibleId);
     return account;
   });
 }
@@ -136,16 +138,16 @@ export function accountApiError(error: unknown) {
 export async function linkImportedContact(
   tx: Prisma.TransactionClient,
   client: Client,
-  { origin, registrationSource, responsibleId, serviceInterests }: {
+  { origin, registrationSource, serviceInterests }: {
     origin?: ClientAcquisitionOrigin;
     registrationSource?: ClientRegistrationSource;
-    responsibleId?: string | null;
     serviceInterests?: Prisma.InputJsonValue;
   } = {},
 ) {
   const { contactFirstName, contactLastName, phone, email } = client;
   let accountId = client.businessId;
   if (!accountId) {
+    const responsibleId = client.assignedExecutiveId ?? await automaticExecutiveId(tx);
     const fullName = [contactFirstName, contactLastName].filter(Boolean).join(" ");
     const name = client.companyName && client.companyName !== contactFirstName ? client.companyName : fullName;
     const rut = normalizeBusinessRut(client.rut);
@@ -171,7 +173,7 @@ export async function linkImportedContact(
     if (registrationSource === "SENDPULSE") {
       await tx.sendpulseLead.create({ data: { businessId: account.id, capturedAt: client.createdAt } });
     }
-    await tx.client.update({ where: { id: client.id }, data: { businessId: accountId } });
+    await tx.client.update({ where: { id: client.id }, data: { businessId: accountId, assignedExecutiveId: responsibleId } });
   }
   await tx.clientContact.create({
     data: {

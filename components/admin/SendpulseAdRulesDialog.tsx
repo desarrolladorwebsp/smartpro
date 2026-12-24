@@ -5,7 +5,6 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { ClientServiceIcons } from "@/components/admin/ClientServiceInterests";
 import { DashboardFormActions, DashboardFormField, DashboardFormFooter, dashboardFieldClassName } from "@/components/admin/dashboard-form";
 import { CLIENT_SERVICE_INTERESTS, CLIENT_SERVICE_INTEREST_KEYS, type ClientServiceInterest } from "@/lib/clients/service-interests";
-import type { ClientAssignedExecutive } from "@/lib/clients/types";
 import type { SendpulseAdRule } from "@/lib/sendpulse/ad-rules";
 
 const endpoint = "/api/clients/sendpulse-ad-rules";
@@ -13,8 +12,7 @@ const emptyRule: SendpulseAdRule = {
   adId: "", title: "", executiveEmail: null, serviceInterests: [], active: true,
 };
 
-export function SendpulseAdRulesDialog({ executives, onClose }: {
-  executives: ClientAssignedExecutive[];
+export function SendpulseAdRulesDialog({ onClose }: {
   onClose: () => void;
 }) {
   const id = useId();
@@ -94,7 +92,6 @@ export function SendpulseAdRulesDialog({ executives, onClose }: {
     }
   }
 
-  const hasUnavailableExecutive = draft?.executiveEmail && !executives.some(({ email }) => email.toLowerCase() === draft.executiveEmail);
   const sortedRules = [...(rules ?? [])].sort((a, b) =>
     Number(Boolean(a.executiveEmail)) - Number(Boolean(b.executiveEmail)) || a.title.localeCompare(b.title, "es") || a.adId.localeCompare(b.adId),
   );
@@ -125,15 +122,7 @@ export function SendpulseAdRulesDialog({ executives, onClose }: {
                 value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
             </DashboardFormField>
           </div>
-          <DashboardFormField label="Ejecutiva responsable" htmlFor={id + "-executive"}>
-            <select id={id + "-executive"} className={dashboardFieldClassName} required
-              value={draft.executiveEmail ?? ""} onChange={(event) => setDraft({ ...draft, executiveEmail: event.target.value })}>
-              <option value="">Selecciona una cuenta</option>
-              {hasUnavailableExecutive && <option value={draft.executiveEmail!}>{draft.executiveEmail} (no disponible)</option>}
-              {executives.map(({ id, email, firstName, lastName }) =>
-                <option key={id} value={email.toLowerCase()}>{[firstName, lastName].filter(Boolean).join(" ")} · {email}</option>)}
-            </select>
-          </DashboardFormField>
+          <p className="text-sm text-muted">Constanza Gallo recibe todos los leads nuevos. La regla solo define los servicios de interés.</p>
           <fieldset className="grid gap-2 sm:grid-cols-2">
             <legend className="mb-2 text-sm font-semibold">Servicios e íconos de la ficha</legend>
             {CLIENT_SERVICE_INTEREST_KEYS.map((service) => <label key={service} className="flex items-center gap-2 text-sm">
@@ -153,7 +142,7 @@ export function SendpulseAdRulesDialog({ executives, onClose }: {
         </DashboardFormFooter>
       </form> : <div className="min-h-0 space-y-3 overflow-y-auto p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="max-w-sm text-sm text-muted">Los anuncios pendientes y pausados usan el reparto alternado.</p>
+          <p className="max-w-sm text-sm text-muted">Todos los leads nuevos se asignan a Constanza Gallo, incluso si el anuncio está pendiente o pausado.</p>
           {rules && <button type="button" onClick={() => edit(emptyRule, true)}
             className="inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-border px-3 text-sm font-semibold text-primary hover:bg-primary/10">
             <Plus size={15} aria-hidden="true" /> Registrar anuncio
@@ -168,7 +157,7 @@ export function SendpulseAdRulesDialog({ executives, onClose }: {
           {sortedRules.map((rule) => <li key={rule.adId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border p-3">
             <div className="min-w-0 flex-1">
               <p className="break-words text-sm font-semibold">{rule.title || "Anuncio sin nombre"}</p>
-              <p className="break-words text-xs text-muted">{rule.adId}{rule.executiveEmail && " · " + rule.executiveEmail}</p>
+              <p className="break-words text-xs text-muted">{rule.adId}</p>
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <span className={rule.active ? "text-xs font-semibold text-emerald-700" : "text-xs font-semibold text-muted"}>
                   {rule.active ? "Activa" : rule.executiveEmail ? "Pausada" : "Pendiente"}

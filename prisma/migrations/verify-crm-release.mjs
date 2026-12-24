@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import mariadb from "mariadb";
+import { automaticExecutiveEmail } from "../../lib/clients/assignment-config.mjs";
 
 const production = process.env.VERCEL_ENV === "production";
 const rehearsalSocket = process.env.SMARTPRO_CRM_REHEARSAL_SOCKET;
@@ -380,6 +381,14 @@ try {
   // The SendPulse migration intentionally changes the stage of qualifying cards.
   await ensureSendpulseStage();
   await ensureDefaultCompletedProjectColumn();
+  if (production) {
+    const recipients = await connection.query(
+      "SELECT 1 FROM User WHERE email = ? AND status = 'ACTIVE' AND deletedAt IS NULL AND role IN ('ADMIN', 'EXECUTIVE')",
+      [automaticExecutiveEmail],
+    );
+    if (recipients.length === 1) console.log("[smartpro:crm] Asignación automática verificada: cuenta activa.");
+    else console.warn("[smartpro:crm] Cuenta de asignación no disponible. Las altas quedarán sin responsable.");
+  }
 } catch (error) {
   if (error.sqlMessage) throw new Error(`Falló la migración CRM (${error.code}).`);
   throw error;
