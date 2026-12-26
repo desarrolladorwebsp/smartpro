@@ -2,6 +2,8 @@
 
 El ID público del origen web de SmartPro se configura en `NEXT_PUBLIC_META_PIXEL_ID` antes de compilar. Sin ID o sin aceptación de marketing, no se inicia el píxel. Mantener desactivadas la captura automática de eventos y la coincidencia automática avanzada en Meta. Verificar en «Probar eventos» del conjunto correcto tras publicar. Revisar las URL, el referente y los parámetros en cada prueba.
 
+El conjunto web creado para el sitio se llama **SmartPro | smartpro.cl**. La variable de compilación se configura exclusivamente en el entorno Production del proyecto existente de Vercel.
+
 | Evento | Cuándo se envía | Qué permite comparar |
 | --- | --- | --- |
 | PageView | Inicio, tarifario, checkout y retorno web sin número de orden en la URL | Entradas por página |
