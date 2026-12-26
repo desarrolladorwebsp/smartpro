@@ -1,6 +1,6 @@
 # SmartPro · Cómo medir consultas y contrataciones
 
-**Propuesta de integración.** Formulario de portada corregido y probado localmente. No se activaron eventos ni se verificó tráfico de producción. Los nombres personalizados y las ventanas de análisis son propuestas iniciales.
+**Estado de la integración.** Consultar el [mapa de eventos implementados](meta-pixel.md) para la cobertura actual y las condiciones de activación. La propuesta siguiente describe también mejoras futuras, como distinguir las altas únicas del CRM mediante la API de conversiones. La presencia del código no acredita recepción en Meta.
 
 ## Qué corregir antes de optimizar campañas
 

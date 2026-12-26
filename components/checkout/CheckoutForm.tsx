@@ -1,5 +1,7 @@
 "use client";
 
+import { measurementHeaders, paymentStarted } from "@/lib/measurement/pixel";
+
 import { useMemo, useState } from "react";
 
 import { AnimatePresence, motion } from "motion/react";
@@ -103,7 +105,7 @@ export default function CheckoutForm() {
   const handleMercadoPago = async () => {
     const response = await fetch("/api/mercadopago/preference", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...measurementHeaders() },
       body: JSON.stringify(checkoutPayload()),
       signal: AbortSignal.timeout(PAYMENT_REQUEST_TIMEOUT_MS),
     });
@@ -119,13 +121,14 @@ export default function CheckoutForm() {
     }
 
     setSuccess(PUBLIC_PAYMENT_STATUS_COPY.redirecting);
+    paymentStarted("mercadopago");
     window.location.href = mercadopago.checkoutUrl;
   };
 
   const handleWebpay = async () => {
     const response = await fetch("/api/webpay/transaction", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...measurementHeaders() },
       body: JSON.stringify(checkoutPayload()),
       signal: AbortSignal.timeout(PAYMENT_REQUEST_TIMEOUT_MS),
     });
@@ -146,6 +149,7 @@ export default function CheckoutForm() {
     }
 
     setSuccess(PUBLIC_PAYMENT_STATUS_COPY.redirecting);
+    paymentStarted("webpay");
     redirectToWebpay(webpay.url, webpay.token);
   };
 

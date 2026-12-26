@@ -10,10 +10,10 @@ import {
   PUBLIC_PAYMENT_STATUS_COPY,
 } from "@/lib/payments/public-messages";
 
-export default function CheckoutResultClient() {
+export default function CheckoutResultClient({ checkoutId }: { checkoutId?: string }) {
   const searchParams = useSearchParams();
   const status = searchParams.get("status") ?? "failed";
-  const orderId = searchParams.get("orderId");
+  const orderId = searchParams.get("orderId") ?? checkoutId ?? null;
   const whatsappHref = getCheckoutPaymentWhatsAppUrl(orderId);
 
   const mapped = {

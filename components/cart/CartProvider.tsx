@@ -1,5 +1,7 @@
 "use client";
 
+import { track } from "@/lib/measurement/pixel";
+
 import {
   createContext,
   useContext,
@@ -90,6 +92,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    track("AddToCart", { content_name: sanitized.name, content_category: sanitized.category, num_items: sanitized.quantity });
     setItems((current) => {
       const existing = current.find((entry) => entry.id === sanitized.id);
 

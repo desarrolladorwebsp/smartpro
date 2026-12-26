@@ -1,5 +1,7 @@
 "use client";
 
+import { track } from "@/lib/measurement/pixel";
+
 import { useId, useState } from "react";
 import Image from "next/image";
 
@@ -233,6 +235,7 @@ export default function PlanCard({ plan, index, onAdded, onInquire }: PlanCardPr
             onClick={(event) => {
               event.preventDefault();
               event.stopPropagation();
+              if (!featuresExpanded) track("ViewContent", { content_name: plan.name, content_category: plan.category });
               setFeaturesExpanded((current) => !current);
             }}
             className="

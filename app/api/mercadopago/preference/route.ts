@@ -1,3 +1,4 @@
+import { withReceipt } from "@/lib/measurement/receipt";
 import { NextResponse } from "next/server";
 
 import { CheckoutValidationError, buildServerCheckoutOrder } from "@/lib/orders/checkout";
@@ -13,11 +14,11 @@ export async function POST(request: Request) {
     const checkout = await buildServerCheckoutOrder(payload as Parameters<typeof buildServerCheckoutOrder>[0]);
     const result = await startMercadoPagoCheckout(checkout);
 
-    return NextResponse.json({
+    return withReceipt(request, NextResponse.json({
       success: true,
       order: result.order,
       mercadopago: result.mercadopago,
-    });
+    }), result.order);
   } catch (error) {
     if (error instanceof CheckoutValidationError) {
       return NextResponse.json(publicPaymentErrorPayload(error, "validation"), { status: 400 });

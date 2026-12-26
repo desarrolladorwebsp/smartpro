@@ -1,5 +1,7 @@
 "use client";
 
+import { track } from "@/lib/measurement/pixel";
+
 import { useState } from "react";
 
 import { motion } from "motion/react";
@@ -83,6 +85,7 @@ export default function ViewServiceButton({
     return (
       <motion.a
         href={href}
+        onClick={() => track("ServiceOutbound", { content_category: categorySlug })}
         target="_blank"
         rel="noopener noreferrer"
         whileTap={{ scale: 0.97 }}

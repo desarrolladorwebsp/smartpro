@@ -1,5 +1,7 @@
 "use client";
 
+import { track } from "@/lib/measurement/pixel";
+
 import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -61,6 +63,12 @@ export default function ServicePlansModal({
     if (selectedCategory === "all") return plans;
     return plans.filter((plan) => plan.subcategory === selectedCategory);
   }, [isCategoryOverview, selectedCategory, plans]);
+
+  useEffect(() => {
+    if (open && !isLoading && !error && plans.length > 0) {
+      track("ViewContent", { content_category: title, content_name: selectedCategory === "all" ? title : selectedCategory });
+    }
+  }, [open, isLoading, error, plans.length, title, selectedCategory]);
 
   const showFilter = categoryCards.length > 0;
   const showBackToCategories = !isCategoryOverview && categoryCards.length > 0;

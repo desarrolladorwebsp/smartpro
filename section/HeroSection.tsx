@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 
+import BookingLink from "@/components/measurement/BookingLink";
 import { SmartImage } from "@/components/ui/SmartImage";
 
 const HERO_IMAGES = [
@@ -414,10 +415,7 @@ export default function HeroSection() {
             }}
             className="mt-6 sm:mt-7"
           >
-            <a
-              href="https://calendly.com/agencia-smartpro/online?month=2026-08"
-              target="_blank"
-              rel="noopener noreferrer"
+            <BookingLink
               className="btn-gradient group shadow-[0_10px_28px_rgb(109_40_217_/_0.2)]"
             >
               <CalendarDays
@@ -430,7 +428,7 @@ export default function HeroSection() {
                 "
               />
               Agendar reunión
-            </a>
+            </BookingLink>
           </motion.div>
         </div>
       </div>

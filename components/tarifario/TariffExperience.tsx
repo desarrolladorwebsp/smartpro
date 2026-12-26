@@ -1,5 +1,7 @@
 "use client";
 
+import { track } from "@/lib/measurement/pixel";
+
 import { useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowUpRight, Check, Clock3, FileCheck2, MessageCircle } from "lucide-react";
 import { tariffConditions, tariffGroups } from "@/lib/tarifario";
@@ -12,10 +14,12 @@ export default function TariffExperience() {
   const [selectedService, setSelectedService] = useState("");
   const [summary, setSummary] = useState("");
   const [copyStatus, setCopyStatus] = useState("");
+  const started = useRef(false);
   const serviceSelect = useRef<HTMLSelectElement>(null);
   const summaryRef = useRef<HTMLTextAreaElement>(null);
 
   function selectService(name: string) {
+    track("ViewContent", { content_category: "tarifario", content_name: name });
     setSelectedService(name);
     setSummary("");
     setCopyStatus("");
@@ -25,6 +29,7 @@ export default function TariffExperience() {
   function prepareRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
+    if (!summary) track("QuotePrepared", { placement: "tarifario" });
     setSummary([
       "Hola SmartPro, quiero solicitar una cotización formal.",
       `Servicio: ${selectedService || "Necesito asesoría"}`,
@@ -88,7 +93,11 @@ export default function TariffExperience() {
       <div className="mx-auto grid max-w-6xl gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:gap-20">
         <div><p className="text-xs font-bold uppercase tracking-[0.2em] text-violet-300">Hablemos de tu proyecto</p><h2 id="tariff-contact-title" className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">Confirma tu servicio<br />con un ejecutivo.</h2><p className="mt-5 leading-7 text-white/75">Cuéntanos qué necesitas para preparar una cotización formal.</p><p className="mt-6 text-sm leading-6 text-white/75">Completa el formulario para preparar tu solicitud. Podrás revisar y copiar el resumen, y enviarlo al ejecutivo por WhatsApp o correo.</p><a href="mailto:contacto@smartpro.cl" className="mt-6 inline-flex min-h-11 items-center text-sm font-semibold text-violet-300 underline underline-offset-4">contacto@smartpro.cl</a></div>
         <div className="min-w-0">
-          <form onSubmit={prepareRequest} onChange={() => { setSummary(""); setCopyStatus(""); }} className="grid gap-5 sm:grid-cols-2">
+          <form onSubmit={prepareRequest} onChange={() => {
+            if (!started.current) started.current = track("LeadFormStart", { placement: "tarifario" });
+            setSummary("");
+            setCopyStatus("");
+          }} className="grid gap-5 sm:grid-cols-2">
             <label className="text-sm font-medium">Nombre completo<input className={fieldClass} name="name" autoComplete="name" maxLength={100} required /></label>
             <label className="text-sm font-medium">Teléfono / WhatsApp<input className={fieldClass} name="phone" type="tel" autoComplete="tel" maxLength={30} required /></label>
             <label className="text-sm font-medium">Correo electrónico<input className={fieldClass} name="email" type="email" autoComplete="email" maxLength={150} required /></label>

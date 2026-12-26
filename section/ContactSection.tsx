@@ -1,5 +1,7 @@
 "use client";
 
+import { track } from "@/lib/measurement/pixel";
+
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { validateContactForm, type ContactForm, type ContactErrors } from "@/lib/contact/form";
 import { motion } from "motion/react";
@@ -100,6 +102,7 @@ export default function ContactSection() {
 
   const [status, setStatus] = useState<FormStatus>("idle");
 
+  const started = useRef(false);
   const sending = useRef(false);
   const attemptId = useRef<string | null>(null);
   const [rateLimited, setRateLimited] = useState(false);
@@ -122,6 +125,7 @@ export default function ContactSection() {
   ========================================================== */
 
   const handleChange = (field: keyof ContactForm, value: string) => {
+    if (!started.current) started.current = track("LeadFormStart", { placement: "contacto" });
     attemptId.current = null;
     setFormData((current) => ({
       ...current,
@@ -165,6 +169,8 @@ export default function ContactSection() {
         setStatus("error");
         return;
       }
+      track("Lead", { placement: "contacto" }, attemptId.current);
+      started.current = false;
       attemptId.current = null;
       setStatus("success");
       setFormData(INITIAL_FORM);

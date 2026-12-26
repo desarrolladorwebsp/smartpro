@@ -1,3 +1,4 @@
+import { Preferences } from "@/components/measurement/MetaMeasurement";
 import type { Metadata } from "next";
 
 import { JsonLd } from "@/components/seo/JsonLd";
@@ -67,6 +68,19 @@ export default function PoliticaPrivacidadPage() {
             </p>
           </section>
 
+          <section id="medicion">
+            <h2 className="mt-6 text-2xl font-bold tracking-[-0.04em] text-foreground">Medición opcional con Meta</h2>
+            <p className="mt-3">
+              Si lo autorizas, usamos el píxel de Meta y cookies para medir la navegación, el interés en servicios,
+              los contactos, las reservas y las compras, y evaluar campañas. Meta puede recibir información del
+              dispositivo, identificadores del navegador, la página visitada, las acciones y el importe de la compra.
+              Excluimos de los eventos los campos del formulario y los datos de pago. Guardamos tu elección en este
+              navegador y una referencia de verificación de compra por un máximo de 24 horas.
+              Puedes retirar el permiso aquí y seguir usando la web.
+            </p>
+            <Preferences />
+          </section>
+
           <section>
             <h2 className="mt-6 text-2xl font-bold tracking-[-0.04em] text-foreground">Protección de datos</h2>
             <p className="mt-3">
@@ -78,7 +92,7 @@ export default function PoliticaPrivacidadPage() {
           <section>
             <h2 className="mt-6 text-2xl font-bold tracking-[-0.04em] text-foreground">Compartir información</h2>
             <p className="mt-3">
-              No vendemos ni alquilamos tu información personal. La información se compartirá solo cuando sea
+              No vendemos ni alquilamos tu información personal. Además de la medición que autorices, compartiremos información solo cuando sea
               necesario para brindar el servicio solicitado o cuando exista un requerimiento legal.
             </p>
           </section>
