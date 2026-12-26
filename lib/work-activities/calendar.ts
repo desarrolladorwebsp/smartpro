@@ -55,6 +55,7 @@ export type ActivityEvent = {
   typeId?: string | null;
   clientKey?: string | null;
   contactId?: string | null;
+  briefing?: { href: string; modality: string; status: string };
   meeting?: { joinUrl: string | null; reason: string | null; canEdit: boolean; canReschedule: boolean };
   version?: string;
   conflicts?: ActivityScheduleConflict[];
@@ -69,7 +70,7 @@ export function activityBlocksSchedule(event: ActivityEvent) {
 }
 
 export function hasActivityStatus(event: ActivityEvent) {
-  return event.kind === "activity" || Boolean(event.meeting);
+  return event.kind === "activity" || Boolean(event.meeting || event.briefing);
 }
 
 export function meetingHasEnded(end: string, now = new Date()) {

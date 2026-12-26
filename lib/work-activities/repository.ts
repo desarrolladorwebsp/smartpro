@@ -1,3 +1,6 @@
+import { auditActivity } from "../tracking/audit";
+import { briefingEvents } from "../tracking/briefing-events";
+import { briefHref } from "../tracking/briefings";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
@@ -104,7 +107,7 @@ export async function listWorkActivityEvents(
 ): Promise<ActivityEvent[]> {
   const database = db();
   const meetingStart = parseCalendarDate(addActivityDays(activityTime(startAt).slice(0, 10), -1))!;
-  const [activities, meetings, staff] = await Promise.all([
+  const [activities, meetings, staff, briefs] = await Promise.all([
     archived ? listArchivedWorkActivities(startAt, endAt) : database.workActivity.findMany({
       where: { deletedAt: null, startAt: { lt: endAt }, endAt: { gt: startAt } },
       select: activitySelect, orderBy: [{ startAt: "asc" }, { id: "asc" }],
@@ -119,15 +122,17 @@ export async function listWorkActivityEvents(
       select: {
         id: true, title: true, date: true, time: true, duration: true, ownerEmail: true, notificationTargets: true,
         clientKey: true, contactId: true, reason: true, joinUrl: true, status: true, agendaVersion: true,
+        briefing: { select: { id: true, clientKey: true, projectId: true } },
         agencies: { select: { agencyId: true } },
       },
       orderBy: [{ date: "asc" }, { time: "asc" }],
     }) : [],
     viewer ? listAssignableExecutives() : [],
+    viewer && !archived ? briefingEvents(database, startAt, endAt, viewer) : { events: [], canSee: () => false },
   ]);
   const staffIds = new Set(staff.map(({ id }) => id));
   const byEmail = new Map(staff.map(({ email, id }) => [email.toLowerCase(), id]));
-  return [...activities, ...meetings.flatMap<ActivityEvent>((meeting) => {
+  return [...activities, ...briefs.events, ...meetings.flatMap<ActivityEvent>((meeting) => {
     const start = parseActivityTime(activityTime(meeting.date).slice(0, 10) + "T" + meeting.time);
     if (!start || meeting.duration <= 0 || !viewer) return [];
     const end = new Date(start.getTime() + meeting.duration * 60_000);
@@ -138,10 +143,16 @@ export async function listWorkActivityEvents(
     const assigneeIds = [...new Set([...participantIds.filter((id) => staffIds.has(id)), ...(owner ? [owner] : [])])];
     const canEdit = ownerEmail === viewer.email.toLowerCase();
     const canView = canEdit || viewer.role === "ADMIN";
-    if (!canView && (assigneeIds.length === 0 || !meeting.joinUrl)) return [];
+    const linked = meeting.briefing && meeting.clientKey === meeting.briefing.clientKey && briefs.canSee(meeting.briefing)
+      ? meeting.briefing : null;
+    if (!canView && !linked && (assigneeIds.length === 0 || !meeting.joinUrl)) return [];
     return [{
-      id: meeting.id, kind: "meeting", title: canView ? meeting.title : "Horario ocupado",
+      id: meeting.id, kind: "meeting", title: canView || linked ? meeting.title : "Horario ocupado",
       start: activityTime(start), end: activityTime(end), assigneeIds,
+      ...(linked && {
+        clientKey: linked.clientKey, status: meeting.status,
+        briefing: { href: briefHref(linked.clientKey, linked.id), modality: "Zoom", status: "" },
+      }),
       ...(canView && { status: meeting.status, version: meeting.agendaVersion ?? "initial",
         agencyIds: meeting.agencies.map(({ agencyId }) => agencyId).sort(),
         clientKey: meeting.clientKey, contactId: meeting.contactId, meeting: { joinUrl: meeting.joinUrl, reason: meeting.reason, canEdit, canReschedule: canView } }),
@@ -215,6 +226,7 @@ export async function rescheduleWorkActivity(input: z.infer<typeof activityResch
       where: { id: input.id }, data: { startAt, endAt, updatedAt: nextActivityVersion(version) }, select: activitySelect,
     });
     await tx.workActivityNote.create({ data: { ...key, authorName, content: activityScheduleNote(current, newRange) } });
+    await auditActivity(tx,authorId,updated,current);
     return asEvent(updated);
   });
 }
@@ -223,7 +235,7 @@ function statusFields(status: ActivityStatus) {
   return { status, pending: status === "pending" };
 }
 
-export async function setWorkActivityStatus({ id, version, status }: z.infer<typeof activityStatusUpdate>): Promise<ActivityEvent> {
+export async function setWorkActivityStatus({ id, version, status }: z.infer<typeof activityStatusUpdate>, authorId?:string): Promise<ActivityEvent> {
   const expectedVersion = new Date(version);
   const stale = new WorkActivityError("La actividad cambió. Vuelve a abrirla para actualizar el estado.", 409);
   return db().$transaction(async (tx) => {
@@ -236,12 +248,13 @@ export async function setWorkActivityStatus({ id, version, status }: z.infer<typ
     const updated = await tx.workActivity.update({
       where: { id }, data: { ...statusFields(status), updatedAt: nextActivityVersion(expectedVersion) }, select: activitySelect,
     });
+    await auditActivity(tx,authorId,updated,current);
     return asEvent(updated);
   });
 }
 
-export function confirmWorkActivity({ id, version }: z.infer<typeof activityConfirm>) {
-  return setWorkActivityStatus({ action: "status", id, version, status: "confirmed" });
+export function confirmWorkActivity({ id, version }: z.infer<typeof activityConfirm>, authorId?:string) {
+  return setWorkActivityStatus({ action: "status", id, version, status: "confirmed" },authorId);
 }
 
 export async function setWorkActivityArchive({ id, version, archived }: z.infer<typeof activityArchive>, actorEmail: string) {
@@ -316,11 +329,13 @@ export async function saveWorkActivity(input: z.infer<typeof activityWrite>, aut
   try {
     const row = await database.$transaction(async (tx) => {
       const version = input.version ? new Date(input.version) : null;
+      let prior:ActivityRow|undefined;
       let note: Prisma.WorkActivityNoteUncheckedCreateInput | undefined;
       if (version) {
         const stale = new WorkActivityError("Esta actividad cambió. Cierra el formulario y vuelve a abrirla.", 409);
         await lockActiveWorkActivity(tx, input.id, stale);
         const current = await tx.workActivity.findUniqueOrThrow({ where: { id: input.id }, select: activitySelect });
+        prior=current;
         const key = input.scheduleChangeRequestId && authorId
           ? { activityId: input.id, authorId, requestId: input.scheduleChangeRequestId }
           : null;
@@ -346,7 +361,7 @@ export async function saveWorkActivity(input: z.infer<typeof activityWrite>, aut
       }
       if (!version) {
         await checkAgencies(tx, agencyIds);
-        return tx.workActivity.create({
+        const created=await tx.workActivity.create({
           data: {
             ...data, id: input.id,
             assignments: { create: assigneeIds.map((userId) => ({ userId })) },
@@ -354,6 +369,8 @@ export async function saveWorkActivity(input: z.infer<typeof activityWrite>, aut
           },
           select: activitySelect,
         });
+        await auditActivity(tx,authorId,created);
+        return created;
       }
       await tx.workActivity.update({
         where: { id: input.id },
@@ -373,7 +390,9 @@ export async function saveWorkActivity(input: z.infer<typeof activityWrite>, aut
       await tx.workActivityAssignment.deleteMany({ where: { activityId: input.id } });
       await tx.workActivityAssignment.createMany({ data: assigneeIds.map((userId) => ({ activityId: input.id, userId })) });
       if (note) await tx.workActivityNote.create({ data: note });
-      return tx.workActivity.findUniqueOrThrow({ where: { id: input.id }, select: activitySelect });
+      const saved=await tx.workActivity.findUniqueOrThrow({ where: { id: input.id }, select: activitySelect });
+      await auditActivity(tx,authorId,saved,prior);
+      return saved;
     });
     return { event: asEvent(row) };
   } catch (error) {

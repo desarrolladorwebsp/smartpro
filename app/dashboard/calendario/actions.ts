@@ -1,5 +1,6 @@
 "use server";
 
+import { recordActions } from "@/lib/tracking/audit";
 import { revalidatePath } from "next/cache";
 import { getCurrentAdminSession } from "@/lib/auth";
 import { parseCommercialClientId, personName } from "@/lib/clients/commercial-clients";
@@ -343,7 +344,9 @@ export async function bookCalendarZoomMeeting(form: FormData): Promise<ZoomBooki
           ...(recipient ? { clientInvitationEmail: recipient.toLowerCase(), clientInvitationStatus: "PENDING" } : {}),
         },
       });
-      if (!client) return false;
+      if (!client || !link.clientKey) return false;
+      await recordActions(tx,session.id,[{clientKey:link.clientKey,source:"Calendario",sourceId:meeting.id,title,summary:"Programó una reunión de Zoom",
+        details:{eventId:meeting.id,date,body:date+" · "+time}}]);
       return moveCrmStage(tx, {
         businessId: client.kind === "business" ? client.id : null,
         clientId: client.kind === "person" ? client.id : null,

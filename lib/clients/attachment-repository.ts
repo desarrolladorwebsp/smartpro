@@ -1,3 +1,4 @@
+import { recordActions } from "../tracking/audit";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 
@@ -72,7 +73,12 @@ export async function saveClientAttachment(
 ) {
   const { db, owner } = access;
   try {
-    return await db.clientAttachment.create({ data: { ...owner, ...data, uploadedBy }, select: clientAttachmentColumns });
+    return await db.$transaction(async tx=>{
+      const saved=await tx.clientAttachment.create({ data: { ...owner, ...data, uploadedBy }, select: clientAttachmentColumns });
+      const clientKey=owner.businessId?"business:"+owner.businessId:"person:"+owner.clientId;
+      await recordActions(tx,undefined,[{clientKey,source:"General",sourceId:saved.id,title:saved.fileName,summary:"Adjuntó un archivo a la ficha"}],uploadedBy);
+      return saved;
+    });
   } catch (error) {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
     const existing = await db.clientAttachment.findFirst({ where: { ...owner, fingerprint: data.fingerprint }, select: clientAttachmentColumns });

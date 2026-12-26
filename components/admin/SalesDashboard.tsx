@@ -50,12 +50,13 @@ type SalesDashboardProps = {
   initialSales: SaleRecord[];
   initialCollections: Record<string, SaleCollectionSummary>;
   accounts: CommercialClient[];
+  initialCreateOpen?: boolean;
   initialClientId?: string;
   initialQuote: QuoteForSaleConversion | null;
   quoteError: string;
 };
 
-export function SalesDashboard({ initialSales, initialCollections, accounts, initialClientId, initialQuote, quoteError }: SalesDashboardProps) {
+export function SalesDashboard({ initialSales, initialCollections, accounts, initialClientId, initialCreateOpen, initialQuote, quoteError }: SalesDashboardProps) {
   const router = useRouter();
   const [sales, setSales] = useState(initialSales);
   const [collections, setCollections] = useState(initialCollections);
@@ -65,7 +66,7 @@ export function SalesDashboard({ initialSales, initialCollections, accounts, ini
   const [clientFilter, setClientFilter] = useState(initialClientId || "ALL");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [isCreateOpen, setIsCreateOpen] = useState(Boolean(initialQuote));
+  const [isCreateOpen, setIsCreateOpen] = useState(Boolean(initialQuote || initialCreateOpen));
   const [invoiceSale, setInvoiceSale] = useState<SaleRecord | null>(null);
   const [paymentSale, setPaymentSale] = useState<SaleRecord | null>(null);
   const [collectionSale, setCollectionSale] = useState<{ saleId: string; initialCollection?: SaleCollection } | null>(null);

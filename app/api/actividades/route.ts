@@ -56,8 +56,8 @@ export async function PATCH(request: Request) {
     if ("action" in input.data) {
       switch (input.data.action) {
         case "reschedule": return Response.json({ event: await rescheduleWorkActivity(input.data, session.id) }, { headers });
-        case "confirm": return Response.json({ event: await confirmWorkActivity(input.data) }, { headers });
-        case "status": return Response.json({ event: await setWorkActivityStatus(input.data) }, { headers });
+        case "confirm": return Response.json({ event: await confirmWorkActivity(input.data,session.id) }, { headers });
+        case "status": return Response.json({ event: await setWorkActivityStatus(input.data,session.id) }, { headers });
       }
     }
     await setWorkActivityArchive(input.data, session.email);

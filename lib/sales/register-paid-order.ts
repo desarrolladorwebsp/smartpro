@@ -1,3 +1,4 @@
+import { projectForSale } from "../tracking/sale";
 import { Prisma } from "@prisma/client";
 
 import { parseBusinessRecipient } from "../clients/business";
@@ -173,6 +174,7 @@ export async function registerSaleFromPaidOrder(order: CustomerOrder): Promise<R
         contactId: quote?.contactId ?? client.contactId,
         businessRecipient: businessRecipient ?? undefined,
         businessId: quote?.businessId ?? business?.id,
+        trackingProject: projectForSale(number, client.id, quote?.businessId ?? business?.id ?? client.businessId),
         contactSnapshot: quote ? quote.contactSnapshot ?? undefined : snapshotContact(client, true),
         agencyId: agency.id,
         agencySnapshot: agency,

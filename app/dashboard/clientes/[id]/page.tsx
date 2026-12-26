@@ -1,3 +1,4 @@
+import { ClientTracking } from "@/components/admin/ClientTracking";
 import { ClientCrmHistory } from "@/components/admin/ClientCrmHistory";
 import { ClientAttachments } from "@/components/admin/ClientAttachments";
 import { ClientAuthorizations } from "@/components/authorizations/ClientAuthorizations";
@@ -90,13 +91,15 @@ async function ClientDetailContent({ params }: { params: Promise<{ id: string }>
       initialQuotes={clientQuotes}
       notes={clientNotes}
       sales={sales}
-    />
+      tracking={<ClientTracking clientKey={commercialClientId(client.id, client.businessId)} session={session} />}
+    >
     <section className="space-y-3 rounded-2xl border border-border bg-white p-5" aria-labelledby="archivos">
       <h2 id="archivos" className="font-semibold">Archivos</h2>
       <ClientAttachments key={client.id} clientKey={commercialClientId(client.id, client.businessId)} />
     </section>
     <ClientAuthorizations clientKey={commercialClientId(client.id, client.businessId)} session={session} />
     <ClientCrmHistory accountId={client.businessId ?? null} clientId={client.id} />
+    </ClientDetailView>
     </div>
   );
 }

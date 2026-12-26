@@ -306,6 +306,49 @@ async function ensureDefaultCompletedProjectColumn() {
   }
 }
 
+async function ensureClientTrackingSchema() {
+  const folders = [
+    "20261222201500_client_tracking",
+    "20261223130000_work_plan",
+    "20261223150000_work_materials",
+    "20261223170000_briefings",
+    "20261223190000_client_actions",
+  ];
+  for (const folder of folders) {
+    const [applied] = await connection.query("SELECT 1 FROM CrmDataMigration WHERE name = ?", [folder]);
+    if (applied) continue;
+    const sql = await readFile(new URL(`./${folder}/migration.sql`, import.meta.url), "utf8");
+    const statements = sql.split(/;\s*(?:\r?\n|$)/)
+      .map(statement => statement.replace(/^--.*$/gm, "").trim()).filter(Boolean);
+    const dataStatements = [];
+    for (const statement of statements) {
+      if (/^(INSERT|UPDATE)\b/.test(statement)) {
+        dataStatements.push(statement);
+        continue;
+      }
+      const foreignKey = statement.match(/^ALTER TABLE `([^`]+)` ADD CONSTRAINT `([^`]+)` FOREIGN KEY/);
+      if (foreignKey) {
+        const [existing] = await connection.query(
+          "SELECT 1 FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = ?",
+          [foreignKey[1], foreignKey[2]],
+        );
+        if (existing) continue;
+      }
+      await connection.query(statement);
+    }
+    await connection.beginTransaction();
+    try {
+      for (const statement of dataStatements) await connection.query(statement);
+      await connection.query("INSERT INTO CrmDataMigration(name) VALUES (?)", [folder]);
+      await connection.commit();
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    }
+    console.log(`[smartpro:crm] Migración aplicada: ${folder}`);
+  }
+}
+
 try {
   const [{ name }] = await connection.query("SELECT DATABASE() AS name");
   if (name !== database) throw new Error("La conexión del CRM apunta a una base inesperada.");
@@ -381,6 +424,7 @@ try {
   // The SendPulse migration intentionally changes the stage of qualifying cards.
   await ensureSendpulseStage();
   await ensureDefaultCompletedProjectColumn();
+  await ensureClientTrackingSchema();
   if (production) {
     const recipients = await connection.query(
       "SELECT 1 FROM User WHERE email = ? AND status = 'ACTIVE' AND deletedAt IS NULL AND role IN ('ADMIN', 'EXECUTIVE')",

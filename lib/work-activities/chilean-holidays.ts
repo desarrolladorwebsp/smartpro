@@ -24,3 +24,5 @@ const nationalHolidays = new Map([
 export function chileanPublicHoliday(day: string) {
   return nationalHolidays.get(day);
 }
+
+export const holidayDates = Array.from(nationalHolidays.keys());

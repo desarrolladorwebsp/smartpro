@@ -1,0 +1,157 @@
+"use client";
+
+import { FilterBar, FilterSelect, PersonIdentity, panel, tableHead, StatusBadge } from "./TrackingUI";
+
+import { useEffect, useState } from "react";
+import { ArrowUp, ChevronLeft, ChevronRight, ClockPlus, ExternalLink, ListChecks, Pencil } from "lucide-react";
+import { duration, isOpen, states, type PlanData, type SavePlan, type Task } from "@/lib/tracking/plan";
+import { areaDots } from "./AreaCards";
+import styles from "./WorkPlan.module.css";
+import { PlanDialog, type Editor } from "./WorkPlanDialog";
+
+const tool = "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-primary hover:bg-violet-100";
+const pageSize = 10;
+const fold = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const formatDate = (date: string, today: string) => new Date(date).toLocaleDateString("es-CL", {
+  day: "numeric", month: "short", year: date.slice(0, 4) === today.slice(0, 4) ? undefined : "numeric", timeZone: "UTC",
+});
+
+type Props = {
+  data: PlanData; project: string; area: string; savePlan: SavePlan;
+  creatingProject: boolean; closeProject: () => void; onProject: (id: string) => void;
+};
+
+export function WorkPlan({ data, project, area, savePlan, creatingProject, closeProject, onProject }: Props) {
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
+  const [owner, setOwner] = useState("");
+  const [closed, setClosed] = useState(false);
+  const [pagination, setPagination] = useState({ project, area, page: 0 });
+  const page = pagination.project === project && pagination.area === area ? pagination.page : 0;
+  const setPage = (page: number) => setPagination({ project, area, page });
+  const [notice, setNotice] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+  const projects = new Map(data.projects.map(p => [p.id, p.name]));
+  const areas = new Map(data.areas.map(a => [a.id, a.name]));
+  const owners = new Map(data.tasks.flatMap(t => t.owners.map(u => [u.id, u.name] as const)));
+  const term = fold(query.trim());
+  const filtered = data.tasks.filter(t => (!project || project === t.projectId) && (!area || area === t.areaId)
+    && (!status || t.status === status) && (!owner || t.owners.some(u => u.id === owner))
+    && (!term || fold(t.title + " " + projects.get(t.projectId)).includes(term))
+    && (status || (closed ? t.status === "DONE" : isOpen(t.status))))
+    .sort((a, b) => (closed ? b.delivered.localeCompare(a.delivered) : a.due.localeCompare(b.due)) || a.title.localeCompare(b.title, "es"));
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const current = Math.min(page, pages - 1);
+  const start = current * pageSize;
+  const dialog: Editor | null = creatingProject ? { kind: "project" } : editor;
+  function open(next: Editor) { setNotice(""); setEditor(next); }
+  function toggle(done: boolean) { setClosed(done); setStatus(""); setPage(0); }
+  function clear() { setQuery(""); setOwner(""); toggle(false); }
+  function action(t: Task, kind: "state" | "log" | "edit") {
+    const label = { state: "Estado y entrega", log: "Registrar horas", edit: "Editar tarea" }[kind];
+    const Icon = { state: ListChecks, log: ClockPlus, edit: Pencil }[kind];
+    return <button className={tool} type="button" aria-label={label + " · " + t.title} title={label}
+      onClick={() => open({ kind, task: t })}><Icon size={17} /></button>;
+  }
+
+  return (
+    <section aria-label="Plan de trabajo" className={panel}>
+      <FilterBar title="Plan de trabajo" count={filtered.length} className="@5xl:flex-nowrap"
+        placeholder="Buscar tarea o entregable" query={query} onSearch={value => { setQuery(value); setPage(0); }}
+        action={data.admin ? { label: "Nueva tarea", onClick: () => open(data.projects.length ? { kind: "create" } : { kind: "project" }) } : undefined}>
+        <FilterSelect label="Filtrar por estado" className="order-3 flex-1 @5xl:order-none @5xl:max-w-36" value={status} onChange={value => { setStatus(value); if (value) setClosed(value === "DONE"); setPage(0); }}>
+          <option value="">Estado</option>
+          {Object.entries(states).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </FilterSelect>
+        <FilterSelect label="Filtrar por responsable" className="order-3 flex-1 @5xl:order-none @5xl:max-w-40" value={owner} onChange={value => { setOwner(value); setPage(0); }}>
+          <option value="">Responsable</option>
+          {Array.from(owners, ([id, name]) => <option key={id} value={id}>{name}</option>)}
+        </FilterSelect>
+        <div className="order-4 flex w-full shrink-0 rounded-xl bg-soft-background p-1 @5xl:w-auto @5xl:order-none">
+          {["Pendientes", "Completadas"].map((name, i) => (
+            <button type="button" key={name} aria-pressed={closed === Boolean(i) && status !== "CANCELLED"}
+              className="h-8 flex-1 cursor-pointer rounded-lg px-2 text-[13px] font-semibold text-muted aria-pressed:bg-white aria-pressed:text-primary aria-pressed:shadow-sm"
+              onClick={() => toggle(Boolean(i))}>{name}</button>
+          ))}
+        </div>
+      </FilterBar>
+      {notice && <p role="status" className="px-4 pb-2 text-sm text-emerald-800">{notice}</p>}
+      <div className="overflow-x-auto">
+        <table className={styles.tasks + " w-full text-left text-sm tabular-nums"}>
+          <thead className={tableHead + " border-y border-border "}>
+            <tr className="whitespace-nowrap [&>th]:px-2 [&>th]:py-3">
+              <th className="pl-4!">Tarea o entregable</th><th>Área</th><th>Responsable</th>
+              <th aria-sort={!closed ? "ascending" : undefined}>Vence {!closed && <ArrowUp size={13} className="inline" />}</th>
+              <th>Estado</th><th>Entrega</th><th className="text-right">Estimadas</th>
+              <th className="text-right">Registradas</th><th className="text-right">Pendientes</th>
+              <th scope="col" className="text-center">Acciones</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {filtered.slice(start, start + pageSize).map(t => {
+              const remaining = t.estimatedMinutes - t.loggedMinutes;
+              const overdue = isOpen(t.status) && t.due < data.today;
+              return <tr key={t.id} className="hover:bg-violet-50/40 [&>td]:px-2 [&>td]:py-3">
+                <td className="col-span-6 min-w-40 max-w-72 @[62rem]:pl-4! [overflow-wrap:anywhere]">
+                  <button type="button" onClick={() => open({ kind: "state", task: t })} className="cursor-pointer text-left text-sm font-bold hover:text-primary">{t.title}</button>
+                  <p className="text-xs text-muted">{projects.get(t.projectId)}</p>
+                </td>
+                <td className="col-span-3 max-w-36 [overflow-wrap:anywhere]"><span className={"mr-1.5 inline-block size-2 rounded-full " + areaDots[t.areaId]} />{areas.get(t.areaId)}</td>
+                <td className="col-span-3 max-w-44 [overflow-wrap:anywhere]">
+                  {t.owners.map(u => <PersonIdentity key={u.id} name={u.name} className="py-0.5"/>)}
+                  {!t.owners.length && "Sin asignar"}
+                </td>
+                <td data-label="Vence" className={"col-span-3 whitespace-nowrap " + (overdue ? "font-bold text-red-600" : "")}>
+                  {overdue && <span className="sr-only">Vencida </span>}<time dateTime={t.due}>{formatDate(t.due, data.today)}</time>
+                </td>
+                <td className="order-first col-span-3"><StatusBadge label={states[t.status]} onClick={() => open({ kind: "state", task: t })}/></td>
+                <td data-label="Entrega" className="col-span-3 whitespace-nowrap">{t.delivered ? formatDate(t.delivered, data.today) : "—"}
+                  {t.deliveryUrl && <a aria-label={"Abrir entrega de " + t.title} href={t.deliveryUrl} target="_blank" rel="noopener noreferrer" className="ml-1 inline-block text-primary"><ExternalLink size={14} /></a>}
+                </td>
+                <td data-label="Estimadas" className="col-span-2 whitespace-nowrap text-right">{duration(t.estimatedMinutes)}</td>
+                <td data-label="Registradas" className="col-span-2 whitespace-nowrap text-right">{duration(t.loggedMinutes)}</td>
+                <td data-label="Pendientes" className="col-span-2 whitespace-nowrap text-right font-bold text-primary">
+                  {duration(isOpen(t.status) ? Math.max(0, remaining) : 0)}
+                  {remaining < 0 && <p className="text-xs text-red-600">+{duration(-remaining)} extra</p>}
+                </td>
+                <td className="order-first col-span-3 @[62rem]:pr-3!"><div className="flex justify-end">
+                  {isOpen(t.status) && action(t, "log")}{action(t, "state")}{data.admin && action(t, "edit")}
+                </div></td>
+              </tr>;
+            })}
+          </tbody>
+        </table>
+      </div>
+      {!filtered.length && <p className="p-8 text-center text-sm text-muted">
+        {!data.projects.length && data.admin ? "Crea el primer proyecto desde el selector superior." : "No hay tareas para esta selección."}
+        {(query || status || owner || closed) && <button className="ml-2 font-semibold text-primary" onClick={clear}>Limpiar filtros</button>}
+      </p>}
+      {!!filtered.length && <div className="flex items-center justify-between border-t border-border px-4 py-2 text-xs text-muted">
+        <span>{start + 1}–{Math.min(start + pageSize, filtered.length)} de {filtered.length} tareas</span>
+        <div className="flex items-center gap-2">
+          <button type="button" className={tool + " disabled:opacity-30"} aria-label="Página anterior" disabled={!current} onClick={() => setPage(current - 1)}><ChevronLeft size={16} /></button>
+          {current + 1} / {pages}
+          <button type="button" className={tool + " disabled:opacity-30"} aria-label="Página siguiente" disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}><ChevronRight size={16} /></button>
+        </div>
+      </div>}
+      {dialog && <PlanDialog editor={dialog} data={data} area={area} project={project} savePlan={savePlan}
+        onClose={() => { closeProject(); setEditor(null); }}
+        onSaved={(message, id) => {
+          closeProject(); setEditor(null); setNotice(message);
+          if (id) {
+            clear();
+            if (dialog.kind === "edit") {
+              setClosed(dialog.task.status === "DONE");
+              if (dialog.task.status === "CANCELLED") setStatus("CANCELLED");
+            }
+            onProject(id);
+          }
+        }} />}
+    </section>
+  );
+}

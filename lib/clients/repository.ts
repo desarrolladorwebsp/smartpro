@@ -1,3 +1,5 @@
+import { commercialClientId } from "./commercial-clients";
+import { auditGeneral } from "../tracking/audit";
 import { recordCrmChange } from "./crm-history";
 import type { ManualCrmArchiveState } from "./crm-archive";
 import { Prisma, type ClientRegistrationSource } from "@prisma/client";
@@ -574,7 +576,7 @@ export async function updateClientRecord(id: string, input: ClientPayload, actor
   try {
     const updated = await getPrisma().$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM Client WHERE id = ${id} FOR UPDATE`;
-      const previous = await tx.client.findUniqueOrThrow({ where: { ...visibleClientWhere, id }, select: { status: true } });
+      const previous = await tx.client.findUniqueOrThrow({ where: { ...visibleClientWhere, id } });
       const client = await tx.client.update({
         where: { id },
         data: {
@@ -596,6 +598,7 @@ export async function updateClientRecord(id: string, input: ClientPayload, actor
         },
         include: CLIENT_RELATIONS,
       });
+      await auditGeneral(tx,client.businessId?"business:"+client.businessId:"person:"+id,previous,client,"Actualizó la ficha",actorEmail);
       if (actorEmail) await recordCrmChange(tx, {
         clientId: id, accountId: client.businessId, event: "CLASSIFICATION",
         fromState: previous.status, toState: client.status, actorEmail,
@@ -664,6 +667,7 @@ export async function updateClientCrmStage(id: string, crmStage: NonNullable<Cli
 export async function updateClientCommercialStatus(
   id: string,
   commercialStatus: ClientCommercialStatus,
+  email?:string,
 ): Promise<ClientRecord> {
   const current = await getClientById(id);
 
@@ -671,16 +675,17 @@ export async function updateClientCommercialStatus(
     throw new Error("El cliente no existe.");
   }
 
-  const updated = await getPrisma().client.update({
-    where: { id },
-    data: { commercialStatus },
-    include: CLIENT_RELATIONS,
+  const updated=await getPrisma().$transaction(async tx=>{
+    const before=await tx.client.findUniqueOrThrow({where:{id}});
+    const row=await tx.client.update({where:{id},data:{commercialStatus},include:CLIENT_RELATIONS});
+    await auditGeneral(tx,row.businessId?"business:"+row.businessId:"person:"+id,before,row,"Cambió el estado comercial",email);
+    return row;
   });
 
   return toClientRecord(updated);
 }
 
-export async function assignClientExecutive(id: string, executiveId: string | null): Promise<ClientRecord> {
+export async function assignClientExecutive(id: string, executiveId: string | null,email?:string): Promise<ClientRecord> {
   const current = await getClientById(id);
 
   if (!current) {
@@ -706,10 +711,11 @@ export async function assignClientExecutive(id: string, executiveId: string | nu
     }
   }
 
-  const updated = await getPrisma().client.update({
-    where: { id },
-    data: { assignedExecutiveId: executiveId },
-    include: CLIENT_RELATIONS,
+  const updated=await getPrisma().$transaction(async tx=>{
+    const before=await tx.client.findUniqueOrThrow({where:{id}});
+    const row=await tx.client.update({where:{id},data:{assignedExecutiveId:executiveId},include:CLIENT_RELATIONS});
+    await auditGeneral(tx,row.businessId?"business:"+row.businessId:"person:"+id,before,row,"Cambió el ejecutivo",email);
+    return row;
   });
 
   return toClientRecord(updated);
@@ -725,10 +731,57 @@ function noteData(input: ClientNotePayload, executiveEmail: string) {
   };
 }
 
+function noteSnapshot(accountId: string, note: { id: string; title: string; content: string; executiveEmail: string; createdAt: Date }) {
+  return {
+    clientKey: commercialClientId("", accountId), source: "General", sourceId: note.id,
+    author: note.executiveEmail, title: note.title || "Nota", summary: "Agregó una nota",
+    createdAt: note.createdAt, details: { body: note.content },
+  };
+}
+
+export async function editAccountNote(accountId: string, noteId: string, input: ClientNotePayload, email: string) {
+  const { title, content, executiveEmail } = noteData(input, email);
+  return getPrisma().$transaction(async tx => {
+    const where = {
+      id: noteId, executiveEmail,
+      OR: [
+        { accountId, account: { deletedAt: null } },
+        { accountId: null, client: { businessId: accountId, deletedAt: null, business: { deletedAt: null } } },
+      ],
+    };
+    const before = await tx.clientNote.findFirst({ where });
+    if (!before) return false;
+    if (before.title === title && before.content === content) return true;
+    const updated = await tx.clientNote.updateMany({
+      where: { ...where, title: before.title, content: before.content }, data: { title, content },
+    });
+    if (!updated.count) return false;
+    const snapshot = noteSnapshot(accountId, before);
+    const { clientKey, source, sourceId } = snapshot;
+    const versions = await tx.clientAction.findMany({
+      where: { clientKey, source, sourceId }, select: { id: true, previousId: true },
+    });
+    const superseded = new Set(versions.map(v => v.previousId));
+    const previousId = versions.find(v => !superseded.has(v.id))?.id
+      ?? (await tx.clientAction.create({ data: snapshot })).id;
+    const changes = [
+      { field: "Título", before: before.title, after: title },
+      { field: "Contenido", before: before.content, after: content },
+    ].filter(c => c.before !== c.after);
+    await tx.clientAction.create({ data: {
+      clientKey, source, sourceId, previousId, author: executiveEmail,
+      title: title || "Nota", summary: "Editó una nota", details: { body: content, changes },
+    } });
+    return true;
+  });
+}
+
 export async function createAccountNote(accountId: string, input: ClientNotePayload, executiveEmail: string) {
-  return toNoteRecord(await getPrisma().clientNote.create({
-    data: { accountId, ...noteData(input, executiveEmail) },
-  }));
+  return getPrisma().$transaction(async tx => {
+    const note = await tx.clientNote.create({ data: { accountId, ...noteData(input, executiveEmail) } });
+    await tx.clientAction.create({ data: noteSnapshot(accountId, note) });
+    return toNoteRecord(note);
+  });
 }
 
 export async function createClientNote(

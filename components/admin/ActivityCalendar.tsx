@@ -8,6 +8,7 @@ import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import { ActivityConflictIcon, ActivityDetails, ActivityHoliday, ActivityLegend, ActivityLegendHelp, ActivityMonth, ActivityStatusIcon, CalendarCardClient, activityCardAppearance, activityConflictLabel, zoomCardClientName, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
 import { ActivityEditor, activityEndpoint, eventTimeLabel, updateActivityArchive, updateActivitySchedule } from "@/components/admin/ActivityEditor";
 import { ActivityAgendaEntry, ActivityMobileAgenda } from "@/components/admin/ActivityMobileAgenda";
+import { useSearchParams } from "next/navigation";
 import { saveAgendaMeeting } from "@/components/admin/AgendaMeetingActions";
 import { CalendarOperationsDialog } from "./CalendarOperationsDialog";
 import { CalendarSlotDialog } from "./CalendarSlotDialog";
@@ -262,7 +263,7 @@ function Timeline({ markers, columns, view, selected, ready, startHour, endHour,
                     const status = activityStatusOf(event);
                     const client = clientById.get(event.clientKey ?? "");
                     const servicesId = `${groupPanelId}-${column.key}-${event.id}-services`;
-                    const description = [event.title, time, event.meeting ? zoomCardClientName(client) : client?.name, hasActivityStatus(event) && activityStatusLabels[status]].filter(Boolean).join(" · ");
+                    const description = [event.title, time, event.meeting ? zoomCardClientName(client) : client?.name, hasActivityStatus(event) && (event.briefing?.status || activityStatusLabels[status])].filter(Boolean).join(" · ");
                     const adjustable = canAdjustActivitySchedule(event);
                     const previewing = adjustable && preview?.event.id === event.id;
                     const left = index * step;
@@ -281,7 +282,7 @@ function Timeline({ markers, columns, view, selected, ready, startHour, endHour,
                         <span className="flex min-w-0 items-start gap-1 font-bold">
                           <Icon size={13} className="mt-px shrink-0" />
                           <span className={`min-w-0 flex-1 ${!event.meeting && label.height >= 52 ? "line-clamp-2" : "truncate"}`}>{event.title}</span>
-                          {hasActivityStatus(event) && <ActivityStatusIcon status={status} compact />}
+                          {hasActivityStatus(event) && <ActivityStatusIcon status={status} label={event.briefing?.status || undefined} compact />}
                         </span>
                         {label.height >= 36 && <span className="truncate tabular-nums">{time}</span>}
                         {(event.meeting || client) && label.height >= 46 && <CalendarCardClient client={client} servicesId={servicesId} compact />}
@@ -296,7 +297,7 @@ function Timeline({ markers, columns, view, selected, ready, startHour, endHour,
                     style={{ ...frontColors, ...frontPosition, left: offset, paddingBottom: gripPadding }}
                     aria-expanded={expanded} aria-controls={expanded ? groupPanelId : undefined}
                     title={[adjustable ? `Arrastra «${front.title}» para moverla` : `${caption} · ${time}`, frontClientName].filter(Boolean).join(" · ")}
-                    aria-label={[caption, column.label, time, conflicts, `Al frente: ${front.title}`, frontClientName, hasActivityStatus(front) && activityStatusLabels[frontStatus]].filter(Boolean).join(" · ")}
+                    aria-label={[caption, column.label, time, conflicts, `Al frente: ${front.title}`, frontClientName, hasActivityStatus(front) && (front.briefing?.status || activityStatusLabels[frontStatus])].filter(Boolean).join(" · ")}
                     aria-describedby={frontClient?.serviceInterests?.length ? frontServicesId : undefined}
                     onPointerDown={adjustable ? (e) => gesture.begin(e, front, column.key, "move") : undefined}
                     onClick={(e) => {
@@ -310,7 +311,7 @@ function Timeline({ markers, columns, view, selected, ready, startHour, endHour,
                       <Icon size={13} className="shrink-0" />
                       <span className="flex-1 truncate">{front.title}</span>
                       {conflicts && <ActivityConflictIcon label={conflicts} />}
-                      {hasActivityStatus(front) && <ActivityStatusIcon status={frontStatus} compact />}
+                      {hasActivityStatus(front) && <ActivityStatusIcon status={frontStatus} label={front.briefing?.status || undefined} compact />}
                     </span>
                     <span className="flex w-full items-center justify-between gap-1 tabular-nums" aria-hidden="true">
                       <span className="min-w-0 truncate">{eventTimeLabel(front)}</span>
@@ -339,7 +340,7 @@ function Timeline({ markers, columns, view, selected, ready, startHour, endHour,
               const time = eventTimeLabel(event);
               const status = activityStatusOf(event);
               const conflict = getConflictLabel(event, column.executive, display);
-              const label = [event.title, typeLabel, time, event.meeting ? zoomCardClientName(client) : client?.name, assignees, hasActivityStatus(event) && activityStatusLabels[status], conflict].filter(Boolean).join(" · ");
+              const label = [event.title, typeLabel, time, event.meeting ? zoomCardClientName(client) : client?.name, assignees, hasActivityStatus(event) && (event.briefing?.status || activityStatusLabels[status]), conflict].filter(Boolean).join(" · ");
               const adjustable = canAdjustActivitySchedule(event);
               const hasGrip = adjustable && event.end <= display.end;
               const previewing = adjustable && preview?.event.id === event.id;
@@ -353,7 +354,7 @@ function Timeline({ markers, columns, view, selected, ready, startHour, endHour,
                     <Icon aria-hidden="true" size={12} className="shrink-0" />
                     <span className="flex-1 truncate">{event.title}</span>
                     {conflict && <ActivityConflictIcon label={conflict} />}
-                    {hasActivityStatus(event) && <ActivityStatusIcon status={status} compact />}
+                    {hasActivityStatus(event) && <ActivityStatusIcon status={status} label={event.briefing?.status || undefined} compact />}
                   </span>
                   <span className="w-full tabular-nums">{time}</span>
                   {showClient && <CalendarCardClient client={client} servicesId={servicesId} compact />}
@@ -437,7 +438,9 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
   const [onlyMyMeetings, setOnlyMyMeetings] = useState(initiallyOnlyMyMeetings);
   const [types, setTypes] = useState(initialTypes);
   const [editing, setEditing] = useState<OpenEditor | null>(null);
-  const [detail, setDetail] = useState<ActivityEvent | null>(null);
+  const initialEventId = useSearchParams().get("evento");
+  const [detail, setDetail] = useState<ActivityEvent | null>(() =>
+    initialEvents.find(e => e.kind === "meeting" && e.id === initialEventId && (e.meeting || e.briefing)) ?? null);
   const [pendingSchedule, setPendingSchedule] = useState<PendingScheduleChange | null>(null);
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [scheduleError, setScheduleError] = useState("");

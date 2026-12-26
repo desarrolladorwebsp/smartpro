@@ -21,7 +21,7 @@ import type { QuoteForSaleConversion, SaleRecord } from "@/lib/sales/types";
 export const dynamic = "force-dynamic";
 
 type SalesPageProps = {
-  searchParams: Promise<{ clientId?: string | string[]; cotizacion?: string | string[] }>;
+  searchParams: Promise<{ clientId?: string | string[]; nueva?: string; cotizacion?: string | string[] }>;
 };
 
 export default function SalesPage({ searchParams }: SalesPageProps) {
@@ -93,6 +93,7 @@ async function SalesPageContent({ searchParams }: SalesPageProps) {
       initialSales={sales}
       initialCollections={collections}
       accounts={accounts}
+      initialCreateOpen={params.nueva === "1" && !requestedQuoteId && accounts.some(a => a.id === params.clientId)}
       initialClientId={typeof params.clientId === "string" ? params.clientId : undefined}
       initialQuote={initialQuote}
       quoteError={quoteError}

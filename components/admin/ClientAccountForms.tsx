@@ -2,7 +2,8 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ContactRound, IdCard, Plus, Trash2, type LucideIcon } from "lucide-react";
+import { ContactRound, Pencil, IdCard, Plus, Trash2, type LucideIcon } from "lucide-react";
+import { primary } from "./TrackingUI";
 import { DashboardFormFooter, DashboardFormModal } from "@/components/admin/dashboard-form";
 import { CLIENT_ACQUISITION_ORIGINS } from "@/lib/clients/acquisition-origin";
 import type { BusinessProfile } from "@/lib/clients/business";
@@ -170,7 +171,7 @@ export function ClientAccountForm({ account, onClose }: { account?: BusinessProf
 export function EditClientButton({ account }: { account: BusinessProfile }) {
   const [open, setOpen] = useState(false);
   return <>
-    <button type="button" className={linkButton} onClick={() => setOpen(true)}>Editar cliente</button>
+    <button type="button" className={primary} onClick={() => setOpen(true)}><Pencil size={16}/>Editar cliente</button>
     {open && <ClientAccountForm account={account} onClose={() => setOpen(false)} />}
   </>;
 }
@@ -262,7 +263,7 @@ export function AccountContactForm({ accountId, accountName, contact, onClose, o
     setError("");
     try {
       const { contact: saved } = await save(`/api/clientes/${encodeURIComponent(accountId)}/contactos`, "POST", {
-        ...payload, id: contact?.contactId,
+        ...payload, id: contact?.contactId, legacyClientId: contact?.id,
       });
       onSaved(saved);
     } catch (error) {
@@ -303,8 +304,8 @@ export function ContactButton({ accountId, contact }: { accountId: string; conta
   const [open, setOpen] = useState(false);
 
   return <>
-    <button type="button" className={linkButton} onClick={() => setOpen(true)}>
-      {contact ? "Editar contacto" : "Agregar contacto"}
+    <button type="button" className="inline-flex h-9 cursor-pointer items-center justify-center gap-1 rounded-lg px-2 text-sm font-semibold text-primary hover:bg-violet-50" onClick={() => setOpen(true)} aria-label={contact ? "Editar contacto " + contact.contactFirstName : "Agregar contacto"}>
+      {contact ? <Pencil size={16}/> : <><Plus size={16}/>Agregar</>}
     </button>
     {open && <AccountContactForm accountId={accountId} contact={contact} onClose={() => setOpen(false)}
       onSaved={() => { setOpen(false); router.refresh(); }} />}

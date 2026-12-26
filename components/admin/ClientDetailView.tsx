@@ -1,13 +1,11 @@
 "use client";
 
+import { ClientTabs } from "./TrackingPanel";
 import Link from "next/link";
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
-  ArrowLeft,
   BriefcaseBusiness,
   Building2,
-  CalendarClock,
-  ChevronRight,
   Globe,
   Mail,
   MapPin,
@@ -50,6 +48,8 @@ const quoteStatusStyles: Record<QuoteStatus, string> = {
 };
 
 type ClientDetailViewProps = {
+  tracking: React.ReactNode;
+  children: React.ReactNode;
   initialClient: ClientRecord;
   executives: ExecutiveRecord[];
   initialQuotes: QuoteRecord[];
@@ -64,7 +64,7 @@ function formatDate(value: string | null): string {
   return new Intl.DateTimeFormat("es-CL", { day: "2-digit", month: "2-digit", year: "numeric" }).format(date);
 }
 
-export function ClientDetailView({ initialClient, executives, initialQuotes, notes, sales }: ClientDetailViewProps) {
+export function ClientDetailView({ initialClient, executives, initialQuotes, notes, sales, tracking, children }: ClientDetailViewProps) {
   const [client, setClient] = useState(initialClient);
   const [quotes, setQuotes] = useState(initialQuotes);
   const [isQuoteOpen, setIsQuoteOpen] = useState(false);
@@ -75,15 +75,7 @@ export function ClientDetailView({ initialClient, executives, initialQuotes, not
   const isSavingStatusRef = useRef(false);
   const dismissSuccess = useCallback(() => setSuccessMessage(""), []);
 
-  const initials = useMemo(() => {
-    return (client.contactFirstName + " " + client.contactLastName).trim()
-      .split(" ")
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase() ?? "")
-      .join("") || "C";
-  }, [client.contactFirstName, client.contactLastName]);
-
+  const contactName = [client.contactFirstName, client.contactLastName].filter(Boolean).join(" ").trim();
   const interest = [client.interestServiceName, client.interestSubcategoryName, client.interestPlanName]
     .filter(Boolean)
     .join(" / ") || "—";
@@ -91,7 +83,7 @@ export function ClientDetailView({ initialClient, executives, initialQuotes, not
   const infoItems: Array<{ label: string; value: string; icon: LucideIcon }> = [
     { label: "Cliente asociado", value: client.businessName ?? "Independiente", icon: Building2 },
     { label: "RUT", value: client.rut || "—", icon: BriefcaseBusiness },
-    { label: "Contacto", value: `${client.contactFirstName} ${client.contactLastName}`.trim() || "—", icon: UserRound },
+    { label: "Contacto", value: contactName || "—", icon: UserRound },
     { label: "Email", value: client.email || "—", icon: Mail },
     { label: "Teléfono", value: client.phone || "—", icon: Phone },
     { label: "Sitio web", value: client.website || "—", icon: Globe },
@@ -138,71 +130,44 @@ export function ClientDetailView({ initialClient, executives, initialQuotes, not
   }
 
   return (
-    <div className="space-y-5">
-      <header className="rounded-[24px] border border-border bg-white p-4 shadow-[0_12px_30px_rgba(16,16,36,0.04)] sm:p-5">
-        <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-primary/15 to-magenta/15 text-base font-bold text-primary ring-1 ring-primary/10">
-              {initials}
-            </div>
-            <div className="min-w-0">
-              <div className="mb-1 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.22em] text-primary">
-                <span>Clientes</span>
-                <ChevronRight size={12} className="text-muted" />
-                <span className="text-muted">Detalle</span>
-              </div>
-              <h1 className="truncate text-2xl font-bold tracking-[-0.05em] text-foreground sm:text-[1.85rem]">
-                {client.contactFirstName} {client.contactLastName}
-              </h1>
-              {client.businessId ? <Link className="mt-1 block truncate text-sm font-semibold text-primary" href={`/dashboard/clientes/ficha/${client.businessId}`}>{client.businessName}</Link>
-                : <p className="mt-1 truncate text-sm text-muted">Cliente</p>}
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <label className="flex min-w-[220px] flex-col gap-1">
-              <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">Estado comercial</span>
-              <select
-                value={client.commercialStatus}
-                disabled={isSavingStatus}
-                onChange={(event) => void handleCommercialStatusChange(event.target.value as ClientCommercialStatus)}
-                className={`dashboard-field h-10 py-0 text-sm font-semibold ${commercialStatusStyles[client.commercialStatus]}`}
-                aria-label="Estado comercial"
-              >
-                {CLIENT_COMMERCIAL_STATUSES.map((status) => (
-                  <option key={status} value={status}>
-                    {getClientCommercialStatusLabel(status)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {!client.businessId && <DeleteClientButton id={client.id} kind="person"
-              name={[client.contactFirstName, client.contactLastName].filter(Boolean).join(" ")} />}
-            <Link
-              href="/dashboard/clientes"
-              className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-border bg-white px-3.5 text-sm font-semibold text-foreground transition hover:border-primary/30 hover:text-primary"
-            >
-              <ArrowLeft size={14} />
-              Volver
-            </Link>
-          </div>
-        </div>
-
-        {statusError ? (
-          <p className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
-            {statusError}
-          </p>
-        ) : null}
-      </header>
-
+    <ClientTabs
+      title={contactName}
+      tracking={tracking}
+      trailing={client.businessId ? (
+        <Link className="truncate text-sm font-semibold text-primary hover:underline" href={`/dashboard/clientes/ficha/${client.businessId}`}>
+          {client.businessName || "Ver empresa"}
+        </Link>
+      ) : undefined}
+    >
       <div className="grid gap-5 xl:grid-cols-[1.7fr_0.9fr]">
         <section className="rounded-[26px] border border-border bg-white p-4 shadow-[0_12px_30px_rgba(16,16,36,0.04)] sm:p-5">
-          <div className="mb-4 flex items-start justify-between gap-3">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-primary">Información</p>
               <h2 className="mt-1 text-xl font-bold tracking-[-0.05em] text-foreground">Datos generales</h2>
             </div>
+            <div className="flex max-w-full flex-wrap items-center gap-3">
+              <label className="flex min-w-[220px] flex-col gap-1">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted">Estado comercial</span>
+                <select
+                  value={client.commercialStatus}
+                  disabled={isSavingStatus}
+                  onChange={(event) => void handleCommercialStatusChange(event.target.value as ClientCommercialStatus)}
+                  className={`dashboard-field h-10 py-0 text-sm font-semibold ${commercialStatusStyles[client.commercialStatus]}`}
+                  aria-label="Estado comercial"
+                >
+                  {CLIENT_COMMERCIAL_STATUSES.map((status) => (
+                    <option key={status} value={status}>
+                      {getClientCommercialStatusLabel(status)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!client.businessId && <DeleteClientButton id={client.id} kind="person"
+                name={contactName} />}
+            </div>
           </div>
+          {statusError && <p className="mb-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{statusError}</p>}
 
           <div className="grid gap-x-5 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
             {infoItems.map(({ label, value, icon: Icon }) => (
@@ -315,21 +280,6 @@ export function ClientDetailView({ initialClient, executives, initialQuotes, not
         )}
       </section>
 
-      <section className="rounded-[26px] border border-dashed border-border bg-white p-4 shadow-[0_12px_30px_rgba(16,16,36,0.04)] sm:p-5">
-        <div className="flex items-start gap-3">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-slate-50 text-primary">
-            <CalendarClock size={18} />
-          </div>
-          <div>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-primary">Seguimiento</p>
-            <h2 className="mt-1 text-xl font-bold tracking-[-0.05em] text-foreground">Gestiones</h2>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
-              Aquí se registrarán llamadas, reuniones y seguimientos de este cliente. Esta sección está preparada y se habilitará en una próxima etapa.
-            </p>
-          </div>
-        </div>
-      </section>
-
       <section className="rounded-[26px] border border-border bg-white p-4 shadow-[0_12px_30px_rgba(16,16,36,0.04)] sm:p-5">
         <div className="mb-4">
           <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-primary">Seguimiento</p>
@@ -406,7 +356,8 @@ export function ClientDetailView({ initialClient, executives, initialQuotes, not
       ) : null}
 
       {successMessage ? <DashboardSuccessToast message={successMessage} onDismiss={dismissSuccess} /> : null}
-    </div>
+      {children}
+    </ClientTabs>
   );
 }
 

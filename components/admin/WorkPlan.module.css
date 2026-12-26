@@ -1,0 +1,40 @@
+/* Keep all fields and actions in the same task on narrow client panels. */
+@container (width < 62rem) {
+  .tasks, .tasks tbody {
+    display: block;
+  }
+
+  .tasks thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .tasks tbody tr {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.875rem 1rem;
+    border-top: 1px solid var(--color-border);
+    border-bottom: none;
+  }
+
+  .tasks tbody tr td {
+    min-width: 0;
+    max-width: none;
+    padding: 0 !important;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .tasks td[data-label]::before {
+    display: block;
+    content: attr(data-label);
+    font-size: 0.7rem;
+    font-weight: 500;
+    color: #526076;
+  }
+}

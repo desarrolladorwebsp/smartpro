@@ -1,3 +1,4 @@
+import { auditGeneral } from "../tracking/audit";
 import { recordCrmChange } from "./crm-history";
 import type { ManualCrmArchiveState } from "./crm-archive";
 import { Prisma } from "@prisma/client";
@@ -38,8 +39,13 @@ export function parseBusinessCreation(input: { name?: unknown; rut?: unknown; ad
   return { ...details, rut };
 }
 
-export async function updateBusinessDetails(id: string, input: { name?: unknown; address?: unknown }) {
-  return database().business.update({ where: { id }, data: businessDetails(input) });
+export async function updateBusinessDetails(id: string, input: { name?: unknown; address?: unknown }, email?:string) {
+  return database().$transaction(async tx=>{
+    const current=await tx.business.findUniqueOrThrow({where:{id}});
+    const row=await tx.business.update({where:{id},data:businessDetails(input)});
+    await auditGeneral(tx,"business:"+id,current,row,"Actualizó la empresa",email);
+    return row;
+  });
 }
 
 export async function saveBusiness(input: { name?: unknown; rut?: unknown; address?: unknown }) {
@@ -144,12 +150,16 @@ export async function moveBusinessCard(id: string, crmStage: ClientCrmStage, act
   });
 }
 
-export async function assignBusinessResponsible(id: string, responsibleId: string | null) {
+export async function assignBusinessResponsible(id: string, responsibleId: string | null,email?:string) {
   return database().$transaction(async (tx) => {
     if (responsibleId && !await tx.user.findFirst({
       where: { id: responsibleId, role: { in: ["ADMIN", "EXECUTIVE"] }, status: "ACTIVE", deletedAt: null },
       select: { id: true },
     })) throw new Error("Selecciona un responsable activo.");
-    return (await tx.business.updateMany({ where: { id }, data: { responsibleId } })).count > 0;
+    const before=await tx.business.findUnique({where:{id},select:{responsibleId:true}});
+    if(!before) return false;
+    await tx.business.update({where:{id},data:{responsibleId}});
+    await auditGeneral(tx,"business:"+id,before,{responsibleId},"Cambió el responsable",email);
+    return true;
   });
 }

@@ -62,7 +62,7 @@ export async function POST(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    await requireAdminSession();
+    const actor=await requireAdminSession();
     const body = (await request.json().catch(() => ({}))) as Record<string, string> & { id?: string };
 
     if (!body.id) {
@@ -90,7 +90,7 @@ export async function PUT(request: Request) {
       interestServiceId: body.interestServiceId,
       interestSubcategoryId: body.interestSubcategoryId,
       interestPlanId: body.interestPlanId,
-    });
+    },actor.email);
 
     return NextResponse.json({ client }, { status: 200 });
   } catch (error) {

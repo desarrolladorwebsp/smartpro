@@ -28,7 +28,7 @@ export function ActivityAgendaEntry({ event, type, assignees, client, conflictLa
   const servicesId = useId();
   const time = eventTimeLabel(event);
   const status = activityStatusOf(event);
-  const statusLabel = hasActivityStatus(event) ? activityStatusLabels[status] : "";
+  const statusLabel = hasActivityStatus(event) ? event.briefing?.status || activityStatusLabels[status] : "";
   const people = assignees.join(", ") || "Sin ejecutivo asignado";
 
   return <button
@@ -50,7 +50,7 @@ export function ActivityAgendaEntry({ event, type, assignees, client, conflictLa
         {conflictLabel}
       </span>}
     </span>
-    {hasActivityStatus(event) && <ActivityStatusIcon status={status} />}
+    {hasActivityStatus(event) && <ActivityStatusIcon status={status} label={event.briefing?.status || undefined} />}
   </button>;
 }
 

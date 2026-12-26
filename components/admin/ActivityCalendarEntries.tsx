@@ -60,6 +60,7 @@ function background({ background, foreground }: { background: string; foreground
 }
 
 export function activityCardAppearance(event: ActivityEvent, type?: ActivityTypeChoice) {
+  if (event.briefing && !event.meeting) return { Icon: CalendarClock, label: "Reunión · " + event.briefing.modality, style: background(meetingColors) };
   if (event.kind === "meeting") return event.meeting
     ? { Icon: Video, label: "Reunión de Zoom", style: background(meetingColors) }
     : { Icon: CalendarClock, label: "Bloque reservado", style: background(activityCategoryStyles.closure) };
@@ -69,9 +70,8 @@ export function activityCardAppearance(event: ActivityEvent, type?: ActivityType
   return { Icon: categoryIcons[category], label: type?.name ?? "Actividad", style: background(colors) };
 }
 
-export function ActivityStatusIcon({ status, compact = false }: { status: ActivityStatus; compact?: boolean }) {
+export function ActivityStatusIcon({ status, label = activityStatusLabels[status], compact = false }: { status: ActivityStatus; label?: string; compact?: boolean }) {
   const { Icon, ...colors } = statusAppearance[status];
-  const label = activityStatusLabels[status];
   return <span role="img" aria-label={label} title={label}
     className={`inline-grid shrink-0 place-items-center ${compact ? "size-3.5 rounded-sm" : "size-5 rounded-md"}`}
     style={background(colors)}>
@@ -129,7 +129,7 @@ function ActivityLegendItems({ showMeetings, showConflicts }: LegendItemsProps) 
     {showConflicts && <li className="inline-flex items-center gap-1.5 text-xs text-muted">
       <span aria-hidden="true" className="inline-flex"><ActivityConflictIcon label="Cruce de horario" /></span> Cruce de horario
     </li>}
-    {showMeetings && <LegendItem Icon={Video} label="Reunión de Zoom" colors={meetingColors} />}
+    {showMeetings && <LegendItem Icon={Video} label="Reuniones" colors={meetingColors} />}
   </>;
 }
 
@@ -174,7 +174,7 @@ function ActivityCard({ event, type, client, inMonth, conflictLabel, onSelect }:
   const { Icon, label, style } = activityCardAppearance(event, type);
   const time = eventTimeLabel(event);
   const status = activityStatusOf(event);
-  const statusLabel = hasActivityStatus(event) ? activityStatusLabels[status] : "";
+  const statusLabel = hasActivityStatus(event) ? event.briefing?.status || activityStatusLabels[status] : "";
   const description = [event.title, label, time, event.meeting && zoomCardClientName(client), statusLabel, conflictLabel].filter(Boolean).join(" · ");
   return <button type="button" aria-label={description} aria-describedby={event.meeting && client?.serviceInterests?.length ? servicesId : undefined} title={description} style={style}
     className={`flex w-full min-w-0 items-start gap-1.5 rounded-lg text-left leading-snug hover:brightness-95 focus-visible:outline-2 focus-visible:outline-primary ${inMonth ? "px-1.5 py-1.5 text-xs" : "min-h-11 px-3 py-2 text-sm"}`}
@@ -186,7 +186,7 @@ function ActivityCard({ event, type, client, inMonth, conflictLabel, onSelect }:
       {event.meeting && <CalendarCardClient client={client} servicesId={servicesId} />}
     </span>
     <span className="grid shrink-0 gap-1">
-      {hasActivityStatus(event) && <ActivityStatusIcon status={status} compact={inMonth} />}
+      {hasActivityStatus(event) && <ActivityStatusIcon status={status} label={event.briefing?.status || undefined} compact={inMonth} />}
       {conflictLabel && <ActivityConflictIcon label={conflictLabel} />}
     </span>
   </button>;
@@ -329,7 +329,7 @@ export function ActivityDetails({ event, type, client, clients, meetingDetails, 
   const overlapDetails = [...new Set(conflicts.map((conflict) => [
     conflictNames(conflict.assigneeIds, executiveNames),
     eventTimeLabel(conflict),
-    conflict.kind === "meeting" ? "Reunión de Zoom" : "Otra actividad",
+    conflict.kind === "meeting" ? "Reunión" : "Otra actividad",
   ].filter(Boolean).join(" · ")))];
   useEffect(() => {
     const element = dialog.current;
@@ -378,7 +378,7 @@ export function ActivityDetails({ event, type, client, clients, meetingDetails, 
         <div className="min-w-0 flex-1 self-center">
           <div className="mb-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="max-w-full wrap-anywhere text-[11px] font-bold tracking-wide uppercase">{label}</span>
-            {hasActivityStatus(event) && <ActivityStatusIcon status={status} />}
+            {hasActivityStatus(event) && <ActivityStatusIcon status={status} label={event.briefing?.status || undefined} />}
           </div>
           <h2 id={titleId} className="wrap-anywhere text-lg leading-tight font-bold tracking-tight text-foreground sm:text-xl">{event.title}</h2>
         </div>
@@ -432,6 +432,10 @@ export function ActivityDetails({ event, type, client, clients, meetingDetails, 
           <div><dt className="font-semibold">Ejecutivos</dt><dd className="wrap-anywhere text-muted">{executives.join(", ") || "Sin ejecutivos disponibles"}</dd></div>
           {hasActivityStatus(event) && <div><dt className="font-semibold">Agencias</dt><dd className="wrap-anywhere text-muted">{agencies.join(", ") || "Sin agencia asociada"}</dd></div>}
         </dl>
+        {event.briefing && <div className="flex items-center justify-between gap-3 px-5 pb-4 text-sm">
+          <span>{event.briefing.status || activityStatusLabels[status]}</span>
+          <a className={actionClassName} href={event.briefing.href}>Ver en Briefings</a>
+        </div>}
         {invitation && <div className="mx-4 mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-sky-50/60 px-3 py-2 sm:mx-5">
           <a href={invitation.joinUrl} target="_blank" rel="noopener noreferrer"
             className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-sky-700 px-3 text-sm font-semibold text-white hover:bg-sky-800">

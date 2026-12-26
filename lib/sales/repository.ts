@@ -1,3 +1,4 @@
+import { projectForSale } from "../tracking/sale";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 
@@ -618,6 +619,7 @@ export async function createExternalSale(input: ExternalSaleInput): Promise<Sale
       contactId: client.contactId,
       businessRecipient: businessRecipient ?? undefined,
       businessId: businessRecipient?.id,
+      trackingProject: projectForSale(number, client.id, businessRecipient?.id ?? client.businessId),
       contactSnapshot,
       agencyId: agency.id,
       agencySnapshot: agency,
@@ -757,6 +759,7 @@ export async function convertQuoteToSale(input: {
           contactId: quote.contactId ?? undefined,
           businessRecipient: quote.businessRecipient ?? undefined,
           businessId: quote.businessId,
+          trackingProject: projectForSale(number, client.id, quote.businessId ?? client.businessId),
           contactSnapshot: quote.contactSnapshot ?? undefined,
           agencyId: quote.agencyId,
           agencySnapshot: quote.agency,
@@ -896,6 +899,7 @@ export async function createDirectSale(input: {
               contactId: client.contactId,
               businessRecipient: businessRecipient ?? undefined,
               businessId: businessRecipient?.id,
+              trackingProject: projectForSale(number, client.id, businessRecipient?.id ?? client.businessId),
               contactSnapshot,
               agencyId: agency.id,
               agencySnapshot: agency,

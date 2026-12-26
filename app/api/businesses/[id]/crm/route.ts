@@ -22,7 +22,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   try {
     const { id } = await params;
     const changed = isClientCrmStage(body?.crmStage) ? await moveBusinessCard(id, body.crmStage, session.email, anchor, from)
-      : assigning ? await assignBusinessResponsible(id, body.responsibleId) : await updateBusinessCrm(id, data!.status!, session.email);
+      : assigning ? await assignBusinessResponsible(id, body.responsibleId,session.email) : await updateBusinessCrm(id, data!.status!, session.email);
     if (!changed) {
       if (from) return NextResponse.json({ error: "El estado del cliente cambió. Actualiza el tablero." }, { status: 409 });
       return NextResponse.json({ error: "El cliente no existe." }, { status: 404 });

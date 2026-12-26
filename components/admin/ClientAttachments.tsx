@@ -1,5 +1,6 @@
 "use client";
 
+import { GeneralSection } from "./GeneralSections";
 import { Download, ExternalLink, FileText, Trash2, Upload } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
@@ -13,7 +14,7 @@ const accept = Object.keys(CLIENT_ATTACHMENT_FORMATS).join(",");
 
 type FileListState = { files: ClientAttachmentItem[] } | { error: string; retry: boolean };
 
-export function ClientAttachments({ clientKey }: { clientKey: string }) {
+export function ClientAttachments({ clientKey, collapsible }: { clientKey: string; collapsible?: boolean }) {
   const endpoint = `/api/clients/${encodeURIComponent(clientKey)}/attachments`;
   const input = useRef<HTMLInputElement>(null);
   const uploadButton = useRef<HTMLButtonElement>(null);
@@ -120,15 +121,12 @@ export function ClientAttachments({ clientKey }: { clientKey: string }) {
     }
   }
 
-  if (!state) return <p role="status" className="text-sm text-muted">Cargando archivos…</p>;
-  if ("error" in state) return (
+  const content = !state ? <p role="status" className="text-sm text-muted">Cargando archivos…</p> : "error" in state ? (
     <div className="flex flex-wrap items-center gap-3 text-sm">
       <p role="alert" className="text-muted">{state.error}</p>
       {state.retry && <button type="button" className={action} onClick={() => { setState(undefined); setAttempt((value) => value + 1); }}>Reintentar</button>}
     </div>
-  );
-
-  return (
+  ) : (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-primary/30 bg-primary/5 p-3.5"
         onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) event.preventDefault(); }}
@@ -198,4 +196,8 @@ export function ClientAttachments({ clientKey }: { clientKey: string }) {
       </dialog>}
     </div>
   );
+  if (!collapsible) return content;
+  const files = state && "files" in state ? state.files : undefined;
+  return <GeneralSection title="Archivos" count={files?.length}
+    upload={files && !busy ? () => input.current?.click() : undefined}>{content}</GeneralSection>;
 }

@@ -85,7 +85,15 @@ const pages: Record<string, DashboardPageHeaderProps> = {
   },
 };
 
+export const clientDetailHeader = {
+  icon: "clientes",
+  eyebrow: "Gestión de clientes",
+  title: "Ficha del cliente",
+  action: { label: "Volver a clientes", icon: "back", href: "/dashboard/clientes" },
+} as const satisfies DashboardPageHeaderProps;
+
 const details: Record<string, DashboardPageHeaderProps> = {
+  clientes: clientDetailHeader,
   ventas: {
     icon: "ventas",
     eyebrow: "Venta",
@@ -123,6 +131,7 @@ const details: Record<string, DashboardPageHeaderProps> = {
 export function getDashboardHeaderDefaults(pathname: string): DashboardPageHeaderProps | null {
   const path = pathname.replace(/\/+$/, "");
   if (Object.hasOwn(pages, path)) return pages[path];
+  if (/^\/dashboard\/clientes\/ficha\/[^/]+$/.test(path)) return clientDetailHeader;
 
   const section = /^\/dashboard\/([^/]+)\/[^/]+$/.exec(path)?.[1];
   return section && Object.hasOwn(details, section) ? details[section] : null;

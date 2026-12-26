@@ -26,6 +26,8 @@ enum InvitationStatus {
 }
 
 model User {
+  authoredBriefings Briefing[]
+  materials WorkMaterial[]
   id              String      @id @default(cuid())
   email           String      @unique
   firstName       String
@@ -49,6 +51,9 @@ model User {
   sales              Sale[]       @relation("SaleExecutive")
   clientBoardPreference ClientBoardPreference?
   workActivityAssignments WorkActivityAssignment[]
+  trackingTasks TrackingTask[]
+  trackingAssignments TrackingAssignment[]
+  trackingEntries TrackingEntry[]
   hostingServices         HostingService[]
 
   @@index([email])
@@ -780,6 +785,7 @@ enum LiorenInvoiceStatus {
 }
 
 model Sale {
+  trackingProject TrackingProject?
   id               String          @id @default(cuid())
   number           String          @unique
   status           SaleStatus      @default(REGISTERED)
@@ -1084,6 +1090,7 @@ enum CalendarInvitationDelivery {
 }
 
 model CalendarZoomMeeting {
+  briefing Briefing?
   notificationTargets Json?
   id String @id @default(cuid())
   ownerEmail String
@@ -1335,4 +1342,195 @@ model ZoomReminder {
   createdAt DateTime @default(now())
 
   @@index([notifiedAt, confirmedAt])
+}
+
+model TrackingArea {
+  briefings Briefing[]
+  materials WorkMaterial[]
+  id String @id @db.VarChar(32)
+  name String @unique @db.VarChar(40)
+  position Int
+  tasks TrackingTask[]
+}
+
+model TrackingProject {
+  briefings Briefing[]
+  materials WorkMaterial[]
+  folderUrl String? @db.VarChar(2048)
+  saleId String? @unique
+  sale Sale? @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  id String @id @default(cuid())
+  clientKey String @db.VarChar(191)
+  name String @db.VarChar(160)
+  tasks TrackingTask[]
+
+  @@index([clientKey])
+}
+
+enum TrackingState {
+  PENDING
+  ACTIVE
+  REVIEW
+  WAITING
+  DONE
+  CANCELLED
+}
+
+model TrackingTask {
+  briefings Briefing[]
+  materials WorkMaterial[]
+  title String @default("Actividad") @db.VarChar(180)
+  status TrackingState @default(PENDING)
+  deliveryUrl String? @db.VarChar(2048)
+  version Int @default(0)
+  assignments TrackingAssignment[]
+  entries TrackingEntry[]
+  id String @id @default(cuid())
+  projectId String
+  project TrackingProject @relation(fields: [projectId], references: [id])
+  areaId String @db.VarChar(32)
+  area TrackingArea @relation(fields: [areaId], references: [id])
+  assigneeId String?
+  assignee User? @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  dueDate DateTime @db.Date
+  estimatedMinutes Int
+  loggedMinutes Int @default(0)
+  completedAt DateTime?
+
+  @@index([projectId, completedAt, assigneeId])
+  @@index([areaId])
+  @@index([assigneeId])
+}
+
+model TrackingAssignment {
+  taskId String
+  task TrackingTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@id([taskId, userId])
+  @@index([userId])
+}
+
+model TrackingEntry {
+  id String @id @default(cuid())
+  taskId String
+  task TrackingTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  workedOn DateTime @db.Date
+  minutes Int
+  description String @db.Text
+  createdAt DateTime @default(now())
+  @@index([taskId, workedOn])
+}
+
+model MaterialCategory {
+  id String @id @default(cuid())
+  name String @unique @db.VarChar(48)
+  active Boolean @default(true)
+  materials WorkMaterial[]
+}
+
+model MaterialClientFolder {
+  clientKey String @id @db.VarChar(191)
+  url String @db.VarChar(2048)
+}
+
+model WorkMaterial {
+  briefings Briefing[]
+  id String @id @default(cuid())
+  clientKey String @db.VarChar(191)
+  title String @db.VarChar(180)
+  categoryId String
+  category MaterialCategory @relation(fields: [categoryId], references: [id])
+  authorId String
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  // A task inherits its current project and area. Only standalone items store them.
+  taskId String?
+  task TrackingTask? @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  projectId String?
+  project TrackingProject? @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  areaId String? @db.VarChar(32)
+  area TrackingArea? @relation(fields: [areaId], references: [id], onDelete: Restrict)
+  url String? @db.VarChar(2048)
+  fileName String?
+  mimeType String? @db.VarChar(64)
+  size Int?
+  bytes Bytes? @db.MediumBlob
+  version Int @default(1)
+  revision Int @default(0)
+  archived Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clientKey, updatedAt])
+  @@index([projectId])
+  @@index([taskId])
+}
+
+model Briefing {
+  id String @id
+  clientKey String @db.VarChar(191)
+  authorId String
+  author User @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  projectId String?
+  project TrackingProject? @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  areaId String @db.VarChar(32)
+  area TrackingArea @relation(fields: [areaId], references: [id])
+  meetingId String? @unique
+  meeting CalendarZoomMeeting? @relation(fields: [meetingId], references: [id], onDelete: Restrict)
+  title String @db.VarChar(180)
+  modality String @db.VarChar(32)
+  status String @db.VarChar(24)
+  startAt DateTime
+  endAt DateTime
+  staffIds Json
+  minutes Json
+  tasks TrackingTask[]
+  materials WorkMaterial[]
+  files BriefingFile[]
+  revision Int @default(0)
+  updatedAt DateTime @updatedAt
+  @@index([clientKey, projectId])
+  @@index([startAt, endAt])
+}
+
+model BriefingFile {
+  id String @id @default(cuid())
+  briefingId String
+  briefing Briefing @relation(fields: [briefingId], references: [id], onDelete: Cascade)
+  fileName String
+  mimeType String @db.VarChar(64)
+  bytes Bytes @db.MediumBlob
+}
+
+// Append-only. Corrections point to the previous manual entry, never overwrite it.
+model ClientAction {
+  id String @id @default(uuid())
+  clientKey String
+  projectId String?
+  areaId String?
+  taskId String?
+  source String @db.VarChar(32)
+  sourceId String?
+  previousId String? @unique
+  originId String?
+  actorId String?
+  author String
+  title String
+  summary String @db.Text
+  details Json
+  createdAt DateTime @default(now()) @db.DateTime(3)
+  files ClientActionFile[]
+  @@index([clientKey, projectId, createdAt])
+  @@index([source, sourceId])
+}
+
+model ClientActionFile {
+  id String @id @default(uuid())
+  actionId String
+  action ClientAction @relation(fields:[actionId], references:[id], onDelete: Restrict)
+  name String
+  mimeType String
+  bytes Bytes @db.LongBlob
 }

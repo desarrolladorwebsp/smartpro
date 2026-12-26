@@ -18,6 +18,10 @@ Estas reglas se aplican a cualquier asistente que edite o publique este reposito
 - Para publicar actualizaciones autorizadas, sincroniza con el remoto preservando cambios ajenos, revisa el diff, ejecuta las pruebas pertinentes y usa **`git commit` y `git push`**. Incluye solo los archivos del encargo. Respeta las protecciones de rama y usa PR si corresponde. La integración de GitHub despliega automáticamente al actualizar `main`. No fuerces el push ni inicies un despliegue manual paralelo.
 - Comprueba el SHA en GitHub y el despliegue de ese mismo SHA en Vercel. Verifica el estado `READY`, la asignación a `smartpro.cl` y la ruta afectada. Si falla, revisa los registros disponibles y comunica el bloqueo. Distingue entre commit local, push confirmado y producción verificada.
 
+# Medición de SmartPro
+
+Al cambiar o reemplazar una sección o flujo con medición de Meta, usa [smartpro-medicion-meta](.agents/skills/smartpro-medicion-meta/SKILL.md). Conserva el evento en la acción equivalente cuando corresponda y avisa en el resumen si se mantuvo, cambió o quedó pendiente. Es solo informativo y nunca bloquea correcciones ni publicaciones.
+
 # Correos de SmartPro
 
 Al crear o modificar un correo de SmartPro o SmartStudio, aplica el skill [smartpro-correos](skills/smartpro-correos/SKILL.md).

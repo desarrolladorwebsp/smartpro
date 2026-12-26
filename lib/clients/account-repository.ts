@@ -1,3 +1,4 @@
+import { auditGeneral } from "../tracking/audit";
 import { recordCrmChange } from "./crm-history";
 import { Prisma, type Client, type ClientAcquisitionOrigin, type ClientRegistrationSource } from "@prisma/client";
 import { prisma } from "../db";
@@ -97,18 +98,40 @@ export async function hideCommercialClient(id: string, kind: "business" | "perso
 export async function updateAccount(id: string, input: unknown, actorEmail: string) {
   return database().$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM Business WHERE id = ${id} FOR UPDATE`;
-    const current = await tx.business.findUniqueOrThrow({ where: { id, deletedAt: null }, select: { rut: true, status: true } });
+    const current = await tx.business.findUniqueOrThrow({ where: { id, deletedAt: null } });
     const result = await tx.business.update({ where: { id }, data: accountData(input, current.rut) });
+    await auditGeneral(tx,"business:"+id,current,result,"Actualizó los datos del cliente",actorEmail);
     await recordCrmChange(tx, { accountId: id, event: "CLASSIFICATION", fromState: current.status, toState: result.status, actorEmail });
     return result;
   });
 }
 
-export async function saveAccountContact(accountId: string, input: unknown) {
+export async function saveAccountContact(accountId: string, input: unknown, email?:string) {
   const form = fields(input);
   const contact = contactData(form);
+  // Older accounts can have a client row without a linked commercial contact.
+  if (!form.id && typeof form.legacyClientId === "string" && form.legacyClientId) {
+    const legacyClientId = form.legacyClientId;
+    return database().$transaction(async tx => {
+      const previous = await tx.client.findFirst({
+        where: { id: legacyClientId, businessId: accountId, deletedAt: null, business: { deletedAt: null }, commercialContact: null },
+        select: { contactFirstName: true, contactLastName: true, phone: true, email: true },
+      });
+      if (!previous) throw new Error("El contacto cambió o ya no está disponible. Actualiza la ficha.");
+      const saved = await tx.contact.create({ data: contact });
+      await tx.clientContact.create({ data: { accountId, contactId: saved.id, legacyClientId } });
+      await tx.client.update({ where: { id: legacyClientId }, data: legacyContactData(contact) });
+      await auditGeneral(tx, "business:" + accountId, { firstName: previous.contactFirstName, lastName: previous.contactLastName,
+        phone: previous.phone, email: previous.email, jobTitle: "" }, saved, "Editó un contacto", email);
+      return { ...saved, legacyClientId };
+    });
+  }
   if (typeof form.id !== "string" || !form.id) {
-    return database().$transaction((tx) => addAccountContact(tx, accountId, contact));
+    return database().$transaction(async tx=>{
+      const result=await addAccountContact(tx,accountId,contact);
+      await auditGeneral(tx,"business:"+accountId,{},result,"Agregó un contacto",email);
+      return result;
+    });
   }
   const contactId = form.id;
   return database().$transaction(async (tx) => {
@@ -116,11 +139,13 @@ export async function saveAccountContact(accountId: string, input: unknown) {
       where: { accountId_contactId: { accountId, contactId } },
     });
     if (!relation) throw new Error("El contacto no pertenece al cliente.");
+    const before=await tx.contact.findUniqueOrThrow({where:{id:contactId}});
     const updated = await tx.contact.update({ where: { id: contactId }, data: contact });
     await tx.client.updateMany({
       where: { commercialContact: { contactId } },
       data: legacyContactData(contact),
     });
+    await auditGeneral(tx,"business:"+accountId,before,updated,"Editó un contacto",email);
     return { ...updated, legacyClientId: relation.legacyClientId };
   });
 }

@@ -1,3 +1,4 @@
+import { recordActions } from "@/lib/tracking/audit";
 import { getCurrentAdminSession } from "@/lib/auth";
 import { getClientAttachmentAccess } from "@/lib/clients/attachment-repository";
 import { isClientAttachmentMimeType } from "@/lib/clients/attachments";
@@ -55,7 +56,13 @@ export async function DELETE(request: Request, { params }: Context) {
     const access = attachmentId.length <= 191 ? await getClientAttachmentAccess(id, session) : null;
     if (!access) return Response.json({ error: "Archivo no disponible." }, { status: 404, headers });
 
-    const { count } = await access.db.clientAttachment.deleteMany({ where: { ...access.owner, id: attachmentId } });
+    const count=await access.db.$transaction(async tx=>{
+      const where={...access.owner,id:attachmentId};
+      const prior=await tx.clientAttachment.findFirst({where,select:{fileName:true}});
+      if(!prior||!(await tx.clientAttachment.deleteMany({where})).count) return 0;
+      await recordActions(tx,session.id,[{clientKey:id,source:"General",sourceId:attachmentId,title:prior.fileName,summary:"Eliminó un archivo de la ficha"}]);
+      return 1;
+    });
     if (!count) return Response.json({ error: "El archivo ya no está disponible.", missing: true }, { status: 404, headers });
     return new Response(null, { status: 204, headers });
   } catch (error) {
