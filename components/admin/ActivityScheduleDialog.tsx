@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle, CalendarClock } from "lucide-react";
 
 import { activityBlocksSchedule, activityEndpoint, meetingArchiveCancelsZoom, parseActivityTime, type ActivityChoice, type ActivityEvent, type ActivityStatus } from "@/lib/work-activities/calendar";
+import { meetingLinkLabel } from "@/lib/meeting-platform";
 import { AgendaMeetingRecipients } from "./AgendaMeetingActions";
 
 export type ActivityScheduleChange = {
@@ -64,6 +65,7 @@ export function ActivityScheduleDialog({ change, saving, error, editEndOnly = fa
   const descriptionId = useId();
   const timeErrorId = useId();
   const archiving = change.mode === "archive";
+  const provider = change.event.meeting?.joinUrl ? meetingLinkLabel(change.event.meeting.joinUrl) : "la plataforma de reuniones";
   const archiveCancels = archiving && change.event.kind === "meeting" && meetingArchiveCancelsZoom(change.event);
   const cancelling = change.meetingStatus === "cancelled";
   const removing = archiving || cancelling;
@@ -87,7 +89,7 @@ export function ActivityScheduleDialog({ change, saving, error, editEndOnly = fa
   const checkingConflicts = Boolean(conflictQuery && !conflictCheck);
   const names = new Map(executives.map(({ id, name }) => [id, name]));
   const title = archiving ? (change.event.kind === "meeting" ? "Eliminar reunión" : "Eliminar actividad")
-    : cancelling ? "Cancelar reunión de Zoom" : reactivating ? "Reactivar reunión de Zoom" : reviewing
+    : cancelling ? `Cancelar reunión de ${provider}` : reactivating ? `Reactivar reunión de ${provider}` : reviewing
     ? durationOnly ? "Confirmar cambio de duración" : "Confirmar cambio de horario"
     : durationOnly ? "Ajustar duración" : "Cambiar horario";
 
@@ -180,11 +182,11 @@ export function ActivityScheduleDialog({ change, saving, error, editEndOnly = fa
           </div>}
           <p className="text-sm text-muted">{archiving
             ? "El evento saldrá del Calendario. Podrás recuperarlo desde la papelera."
-            : cancelling ? "La reunión se cancelará en Zoom y liberará el horario de los ejecutivos."
-            : reactivating ? "Zoom generará un nuevo enlace. El cambio quedará registrado en el historial."
-              : askingRecipients ? "El nuevo horario se actualizará en Zoom y quedará registrado en el historial."
+            : cancelling ? `La reunión se cancelará en ${provider} y liberará el horario de los ejecutivos.`
+            : reactivating ? `${provider} generará un nuevo enlace. El cambio quedará registrado en el historial.`
+              : askingRecipients ? `El nuevo horario se actualizará en ${provider} y quedará registrado en el historial.`
                 : "Al confirmar, el cambio quedará registrado en las notas de la actividad con tu nombre."}</p>
-          {archiveCancels && <p className="text-sm text-muted">También se cancelará la cita en Zoom. Si recuperas la reunión, volverá al Calendario como cancelada.</p>}
+          {archiveCancels && <p className="text-sm text-muted">También se cancelará la cita en {provider}. Si recuperas la reunión, volverá al Calendario como cancelada.</p>}
           {askingRecipients && <AgendaMeetingRecipients meeting={change.event} value={selection} onChange={setSelection} disabled={saving} />}
           {error && <p role="alert" className="rounded-lg bg-rose-50 p-2 text-sm text-rose-800">{error}</p>}
         </> : <>
