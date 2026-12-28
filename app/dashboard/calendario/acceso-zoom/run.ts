@@ -25,20 +25,22 @@ async function inspect(row: Row, token: string, apply: boolean) {
     if (data.host_email?.toLowerCase() !== host.toLowerCase() || data.type !== 2 || data.settings?.use_pmi === true)
       return { error: "Anfitrión o tipo distinto" };
     if (data.status === "started" || !(Date.parse(data.start_time) > Date.now())) return { error: "En curso o pasada" };
-    return { ready: Object.entries(desired).every(([key, value]) => data.settings?.[key] === value),
+    const detail = JSON.stringify({ anticipado: data.settings?.join_before_host, minutos: data.settings?.jbh_time,
+      espera: data.settings?.waiting_room, personal: data.settings?.use_pmi, autenticacion: data.settings?.meeting_authentication });
+    return { detail, ready: Object.entries(desired).every(([key, value]) => data.settings?.[key] === value),
       password: data.password, start: data.start_time, auth: data.settings?.meeting_authentication === true };
   };
   const before = await read();
   if (before.error) return before.error;
   if (before.ready) return before.auth ? "Verificada con autenticación" : "Verificada";
-  if (!apply) return "Requiere ajuste";
+  if (!apply) return "Requiere ajuste " + before.detail;
   const res = await fetch(endpoint, { method: "PATCH", headers: auth, cache: "no-store",
     signal: AbortSignal.timeout(9500), body: JSON.stringify({ settings: desired }) });
   if (res.status !== 204) return "Edición HTTP " + res.status;
   const after = await read();
   if (after.error || after.password !== before.password || after.start !== before.start)
     return "Detener y revisar " + (after.error || "código u horario");
-  return after.ready ? "Actualizada y verificada" : "Ajuste no confirmado por Zoom";
+  return after.ready ? "Actualizada y verificada" : "Ajuste no confirmado por Zoom " + after.detail;
 }
 
 async function probe() {
@@ -50,7 +52,24 @@ async function probe() {
   let check = "Lectura no disponible";
   let removed = false;
   try {
-    check = await inspect({ ...test, host: config.host, date: new Date(date), time: "06:15" }, await getZoomAccessToken(config), false);
+    const token = await getZoomAccessToken(config);
+    const row = { ...test, host: config.host, date: new Date(date), time: "06:15" };
+    check = await inspect(row, token, false);
+    if (check.startsWith("Requiere ajuste")) {
+      check += "\nEdición de prueba " + await inspect(row, token, true);
+      await new Promise(resolve => setTimeout(resolve, 1600));
+      check += "\nSegunda lectura " + await inspect(row, token, false);
+    }
+    try {
+      const response = await fetch("https://api.zoom.us/v2/users/" + encodeURIComponent(config.host) + "/settings", {
+        headers: { Authorization: "Bearer " + token }, cache: "no-store", signal: AbortSignal.timeout(5500),
+      });
+      const defaults = await response.json();
+      check += "\nConfiguración de usuario " + response.status + " " + JSON.stringify({
+        anticipado: defaults.schedule_meeting?.join_before_host, minutos: defaults.schedule_meeting?.jbh_time,
+        espera: defaults.in_meeting?.waiting_room,
+      });
+    } catch { check += "\nSin lectura de configuración"; }
   } catch {
     check = "Error de lectura";
   } finally {
