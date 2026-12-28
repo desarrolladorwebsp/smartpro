@@ -11,7 +11,7 @@ import { ActivityAgendaEntry, ActivityMobileAgenda } from "@/components/admin/Ac
 import { useSearchParams } from "next/navigation";
 import { saveAgendaMeeting } from "@/components/admin/AgendaMeetingActions";
 import { CalendarOperationsDialog } from "./CalendarOperationsDialog";
-import { meetingPlatformLabel, type MeetingPlatform } from "@/lib/meeting-platform";
+import type { MeetingPlatform } from "@/lib/meeting-platform";
 import { CalendarSlotDialog } from "./CalendarSlotDialog";
 import { DeleteActivityDialog } from "./DashboardCalendar";
 import type { CalendarClient, CalendarReminder, CalendarZoomMeeting } from "./calendar-types";
@@ -874,7 +874,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
               setChoosingEvent(false);
               setCalendarEditor({ mode: "zoom", platform, date: selected });
             }}>
-            <Video size={16} aria-hidden="true" /> Reunión de {meetingPlatformLabel(platform)}
+            <Video size={16} aria-hidden="true" /> Reunión de {platform === "meet" ? "Meet" : "Zoom"}
           </button>
         ))}
         <button type="button" className={button} onClick={() => {
