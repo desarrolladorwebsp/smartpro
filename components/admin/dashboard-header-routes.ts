@@ -7,6 +7,12 @@ const pages: Record<string, DashboardPageHeaderProps> = {
     title: "Resumen",
     action: { label: "Ver periodo", icon: "calendario" },
   },
+  "/dashboard/clientes/spam": {
+    icon: "clientes",
+    eyebrow: "Gestión de clientes",
+    title: "Revisión de contactos web",
+    action: { label: "Volver a clientes", icon: "back", href: "/dashboard/clientes" },
+  },
   "/dashboard/clientes": {
     icon: "clientes",
     eyebrow: "Gestión de clientes",

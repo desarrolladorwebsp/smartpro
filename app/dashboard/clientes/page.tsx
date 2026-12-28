@@ -1,3 +1,4 @@
+import { getPrismaClient } from "@/lib/db";
 import { Suspense } from "react";
 import { listAssignableExecutives } from "@/lib/executives/repository";
 import { redirect } from "next/navigation";
@@ -81,6 +82,9 @@ async function ClientsPageContent({ searchParams }: { searchParams: Promise<{ em
   return <ClientsDashboard
     key={session.id}
     userId={session.id}
+    pendingWebReviews={session.role === "ADMIN" ? await getPrismaClient()?.contactReview.count({
+      where: { state: "PENDING" },
+    }).catch(() => undefined) : undefined}
     canManageSendpulseRules={session.role === "ADMIN"}
     initialPreferences={preferences}
     preferenceKey={`smartpro:crm:collapsed:${session.email.trim().toLowerCase()}`}

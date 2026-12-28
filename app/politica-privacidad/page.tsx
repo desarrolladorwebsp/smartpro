@@ -68,6 +68,17 @@ export default function PoliticaPrivacidadPage() {
             </p>
           </section>
 
+          <section>
+            <h2 className="mt-6 text-2xl font-bold tracking-[-0.04em] text-foreground">Protección del formulario</h2>
+            <p className="mt-3">
+              Usamos Cloudflare Turnstile para detectar envíos automatizados. Cloudflare puede procesar la
+              dirección IP y señales del navegador durante la verificación. Nuestro servidor valida el
+              comprobante sin enviar los campos del formulario a Cloudflare. Si la verificación falla o
+              detectamos indicios de spam, guardamos la consulta para que un administrador la revise.
+              Puedes consultar la <a className="font-semibold text-primary underline" href="https://www.cloudflare.com/privacypolicy/">política de privacidad de Cloudflare</a>.
+            </p>
+          </section>
+
           <section id="medicion">
             <h2 className="mt-6 text-2xl font-bold tracking-[-0.04em] text-foreground">Medición opcional con Meta</h2>
             <p className="mt-3">

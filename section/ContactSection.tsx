@@ -1,5 +1,6 @@
 "use client";
 
+import { ContactVerification, type ContactCheck } from "./ContactVerification";
 import { track } from "@/lib/measurement/pixel";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
@@ -77,7 +78,7 @@ const SOCIAL_LINKS = [
    TYPES
 ============================================================ */
 
-type FormStatus = "idle" | "sending" | "success" | "error";
+type FormStatus = "idle" | "sending" | "success" | "review" | "error";
 
 /* ============================================================
    INITIAL STATE
@@ -102,6 +103,9 @@ export default function ContactSection() {
 
   const [status, setStatus] = useState<FormStatus>("idle");
 
+  const [active, setActive] = useState(false);
+  const check = useRef<ContactCheck>(null);
+  const website = useRef<HTMLInputElement>(null);
   const started = useRef(false);
   const sending = useRef(false);
   const attemptId = useRef<string | null>(null);
@@ -153,31 +157,39 @@ export default function ContactSection() {
     setErrors(validation);
     if (Object.keys(validation).length) return;
 
+    setActive(true);
     sending.current = true;
     setStatus("sending");
     setRateLimited(false);
     try {
       attemptId.current ??= crypto.randomUUID();
+      const turnstile = await check.current?.token();
       const response = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": attemptId.current },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({ ...formData, website: website.current?.value, turnstile }),
         signal: AbortSignal.timeout(20000),
       });
       setRateLimited(response.status === 429);
-      if (!response.ok || (await response.json()).delivered !== true) {
+      const result = await response.json();
+      const review = response.status === 202 && result.review === true;
+      if (!response.ok || (!review && result.delivered !== true)) {
         setStatus("error");
         return;
       }
-      track("Lead", { placement: "contacto" }, attemptId.current);
+      if (!review && result.delivered === true && result.duplicate === false) {
+        track("Lead", { placement: "contacto" }, attemptId.current, "contact:" + attemptId.current);
+      }
+      if (website.current) website.current.value = "";
       started.current = false;
       attemptId.current = null;
-      setStatus("success");
+      setStatus(review ? "review" : "success");
       setFormData(INITIAL_FORM);
     } catch {
       setStatus("error");
     } finally {
       sending.current = false;
+      check.current?.reset();
     }
   };
 
@@ -580,6 +592,7 @@ export default function ContactSection() {
             {/* FORM */}
 
             <form
+              onFocusCapture={() => setActive(true)}
               onSubmit={handleSubmit}
               aria-busy={status === "sending"}
               noValidate
@@ -590,6 +603,9 @@ export default function ContactSection() {
               "
             >
               <fieldset disabled={status === "sending"} className="min-w-0 space-y-4">
+                <div aria-hidden="true" className="absolute -left-[10000px] size-px overflow-hidden">
+                  <label>Deja este campo vacío<input ref={website} name="website" tabIndex={-1} autoComplete="off" /></label>
+                </div>
                 {/* NAME + PHONE */}
 
                 <div
@@ -724,6 +740,10 @@ export default function ContactSection() {
                   )}
                 </div>
               </fieldset>
+              <ContactVerification active={active} ref={check} />
+              {status === "review" && <p role="status" className="rounded-xl border border-white/20 bg-white/5 p-4 text-sm text-white">
+                Recibimos tu consulta para revisión. No necesitas volver a enviarla.
+              </p>}
 
               {/* ==================================================
                   FORM STATUS
@@ -835,6 +855,7 @@ export default function ContactSection() {
                     >
                       {rateLimited ? "Espera un minuto antes de volver a intentarlo." : "Conservamos tus datos en el formulario. Inténtalo nuevamente."}
                     </p>
+                    <a className="mt-2 inline-block text-sm text-white underline" href={CONTACT.whatsapp.href}>También puedes escribirnos por WhatsApp</a>
                   </div>
                 </motion.div>
               )}

@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Megaphone, Search, SlidersHorizontal } from "lucide-react";
+import Link from "next/link";
+import { ShieldCheck, ChevronDown, ChevronsDownUp, ChevronsUpDown, Megaphone, Search, SlidersHorizontal } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ClientAccountForm } from "@/components/admin/ClientAccountForms";
@@ -57,7 +58,7 @@ function ClientFilterGroup<T extends string>({ label, options, selected, onToggl
   </details>;
 }
 
-export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndicators, contactedWithUnsentQuotes, assignable, preferenceKey, userId, initialPreferences, hasPaused, calendarDate, initialNow, zoomMeetings, zoomConfigured, agencies, canManageSendpulseRules }: {
+export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndicators, contactedWithUnsentQuotes, assignable, preferenceKey, userId, initialPreferences, hasPaused, calendarDate, initialNow, zoomMeetings, zoomConfigured, agencies, canManageSendpulseRules, pendingWebReviews }: {
   initialClients: ClientRecord[];
   initialBusinesses: BusinessProfile[];
   quoteIndicators: Record<string, CrmQuoteIndicator>;
@@ -66,6 +67,7 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
   preferenceKey: string;
   userId: string;
   canManageSendpulseRules: boolean;
+  pendingWebReviews?: number;
   initialPreferences: ClientBoardPreferences;
   hasPaused: boolean;
   calendarDate: string;
@@ -284,6 +286,11 @@ export function ClientsDashboard({ initialClients, initialBusinesses, quoteIndic
             value={search} onChange={(event) => setSearch(event.target.value)} />
         </div>
 
+        {canManageSendpulseRules && <Link href="/dashboard/clientes/spam" prefetch={false} title="Revisar contactos web"
+          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-white px-2.5 text-sm font-semibold hover:bg-primary/10 2xl:h-11">
+          <ShieldCheck size={16} aria-hidden="true" /> Spam
+          {!!pendingWebReviews && <span className="rounded-full bg-amber-100 px-1.5 text-xs text-amber-900" aria-label={pendingWebReviews + " pendientes"}>{pendingWebReviews}</span>}
+        </Link>}
         {canManageSendpulseRules && <button type="button" aria-haspopup="dialog" onClick={() => setSendpulseRulesOpen(true)}
           className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-border bg-white px-2.5 text-sm font-semibold hover:bg-primary/10 sm:px-3 2xl:h-11">
           <Megaphone size={16} aria-hidden="true" /> Anuncios de SendPulse

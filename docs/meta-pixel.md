@@ -12,7 +12,7 @@ El conjunto web creado para el sitio se llama **SmartPro | smartpro.cl**. La var
 | LeadFormStart | Primera edición del formulario | Formularios iniciados frente a resultados por ubicación |
 | QuotePrepared | El tarifario genera el resumen | Solicitudes preparadas frente a clics de contacto |
 | Contact | Clic a WhatsApp o correo | Intenciones por canal. Filtrar ayuda_pago para excluir soporte |
-| Lead | El CRM confirma una consulta de portada. El intento conserva su ID al reintentar | Consultas recibidas, incluidas reconsultas. Consultar el CRM para altas únicas |
+| Lead | El CRM confirma una consulta verificada de portada. Se excluyen duplicados, revisión y recuperación manual. El intento conserva su ID al reintentar | Consultas recibidas, incluidas reconsultas. Consultar el CRM para altas únicas |
 | ScheduleClick, Schedule | Clic de agenda y confirmación del widget de Calendly | Reservas observables. La pestaña externa solo registra la salida |
 | AddToCart, InitiateCheckout | Plan admitido en el carrito y checkout con artículos tras hidratar | Paso del carrito a la contratación |
 | PaymentStarted | La pasarela entrega una sesión de pago | Intentos de pago frente a pagos confirmados |

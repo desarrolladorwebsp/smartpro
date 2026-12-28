@@ -1534,3 +1534,28 @@ model ClientActionFile {
   mimeType String
   bytes Bytes @db.LongBlob
 }
+
+model ContactRateWindow {
+  id        String   @id @db.Char(64)
+  hits      Int
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model ContactReview {
+  id         String   @id @db.VarChar(68)
+  name       String
+  company    String
+  phone      String
+  email      String
+  message    String   @db.Text
+  reason     String
+  state      String   @default("PENDING") @db.VarChar(16)
+  createdAt  DateTime @default(now())
+  reviewedAt DateTime?
+  reviewedBy String?
+
+  @@index([state, createdAt])
+  @@index([reviewedAt])
+}

@@ -16,16 +16,45 @@ function retryableWrite(error: unknown) {
   return error.code === "P2039" && ["1020", "1205", "1213"].includes(String(cause?.originalCode));
 }
 
-export async function registerWebContact(form: ContactForm, requestId: string) {
+export function registerWebContact(form: ContactForm, requestId: string, reason: string | null = null) {
+  const noteId = "web-" + createHash("sha256").update(JSON.stringify([requestId, form])).digest("hex");
+  return saveContact(noteId, { form, reason });
+}
+
+export function reviewContact(id: string, state: "PENDING" | "SPAM", actor: string, release: boolean) {
+  return saveContact(id, { state, actor, release });
+}
+
+type Intake = { form: ContactForm; reason: string | null } |
+  { state: "PENDING" | "SPAM"; actor: string; release: boolean };
+
+async function saveContact(noteId: string, input: Intake) {
   const db = getPrismaClient();
   if (!db) throw new Error("CRM no disponible");
 
-  // La clave primaria de la nota identifica un envío, incluso si se perdió la respuesta.
-  const noteId = "web-" + createHash("sha256").update(JSON.stringify([requestId, form])).digest("hex");
   for (let attempt = 0; ; attempt++) {
     try {
-      const created = await db.$transaction(async (tx) => {
-        if (await tx.clientNote.findUnique({ where: { id: noteId }, select: { id: true } })) return null;
+      const result = await db.$transaction(async (tx) => {
+        const review = await tx.contactReview.findUnique({ where: { id: noteId } });
+        let form: ContactForm;
+        if ("actor" in input) {
+          if (!review || review.state !== input.state) return { status: "conflict" } as const;
+          const changed = await tx.contactReview.updateMany({
+            where: { id: noteId, state: input.state },
+            data: { state: input.release ? "RELEASED" : "SPAM", reviewedBy: input.actor, reviewedAt: new Date() },
+          });
+          if (!changed.count) return { status: "conflict" } as const;
+          if (!input.release) return { status: "spam" } as const;
+          form = review;
+        } else {
+          if (review) return { status: "review" } as const;
+          form = input.form;
+        }
+        if (await tx.clientNote.findUnique({ where: { id: noteId }, select: { id: true } })) return { status: "duplicate" } as const;
+        if ("reason" in input && input.reason) {
+          await tx.contactReview.create({ data: { ...input.form, id: noteId, reason: input.reason } });
+          return { status: "review" } as const;
+        }
 
         // El correo tiene índice pero no es único. No adjuntar mensajes a una cuenta arbitraria.
         const matches = await tx.client.findMany({
@@ -65,10 +94,10 @@ export async function registerWebContact(form: ContactForm, requestId: string) {
             content: form.message + "\n\n" + sender,
           },
         });
-        return lead;
+        return { status: "saved", lead } as const;
       }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-      if (created) await notifyClientCreated(created);
-      return;
+      if (result.status === "saved" && result.lead) await notifyClientCreated(result.lead);
+      return result.status;
     } catch (error) {
       if (attempt >= 4 || !retryableWrite(error)) throw error;
       await setTimeout(25 * 2 ** attempt + Math.random() * 25);

@@ -7,6 +7,11 @@ const production = process.env.VERCEL_ENV === "production";
 const rehearsalSocket = process.env.SMARTPRO_CRM_REHEARSAL_SOCKET;
 if (!production && !rehearsalSocket) process.exit(0);
 
+if (production && [process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY, process.env.TURNSTILE_SECRET_KEY]
+  .some(key => !key?.trim() || /^[123]x0{10}/.test(key.trim()))) {
+  throw new Error("Configura las claves reales de Turnstile antes de publicar el formulario.");
+}
+
 const database = production ? "smartpro_db" : "smartpro_crm_rehearsal";
 if (production && process.env.DB_NAME?.trim() !== database) {
   throw new Error("La migración CRM requiere la base de producción de SmartPro.");
@@ -79,6 +84,8 @@ const steps = [
   ["20261214130000_client_registration_source", "Business", "registrationSource"],
   ["20261214153000_calendar_zoom_trash", "CalendarZoomMeeting", "deletedAt"],
   ["20261215120000_zoom_reminders", "ZoomReminder", "id"],
+  ["20261228130000_contact_protection", "ContactRateWindow", "expiresAt"],
+  ["20261228130000_contact_protection", "ContactReview", "reviewedAt"],
 ];
 
 const protectedTables = ["Business", "Client", "ClientNote", "Contact", "ClientContact", "ClientCrmHistory", "Quote", "QuoteItem", "Sale", "SalePayment", "SaleInternalComment"];
