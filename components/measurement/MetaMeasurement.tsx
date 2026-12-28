@@ -4,8 +4,9 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useCart } from "@/components/cart/CartProvider";
 import {
-  checkPurchase, choice, choiceKey, clearReceipt, configured, safePage, startPixel, stopPixel, track,
+  checkPurchase, choice, choiceKey, clearReceipt, configured, safePage, startMeasurement, stopMeasurement, stopPixel, track,
 } from "@/lib/measurement/pixel";
+import { analyticsChoice, analyticsChoiceKey, analyticsConfigured, clearAnalyticsCookies, ecommerce, stopAnalytics } from "@/lib/measurement/ga4";
 
 function subscribe(refresh: () => void) {
   window.addEventListener("storage", refresh);
@@ -20,32 +21,48 @@ function snapshot() {
   return configured() ? choice() : "disabled";
 }
 
-function select(value: "yes" | "no") {
-  if (value === "no") {
-    stopPixel(true);
-    clearReceipt();
-    for (const name of ["_fbp", "_fbc"]) {
-      document.cookie = name + "=; Path=/; Max-Age=0";
-      document.cookie = name + "=; Path=/; Domain=smartpro.cl; Max-Age=0";
-    }
-  }
+function analyticsSnapshot() {
+  return analyticsConfigured() ? analyticsChoice() : "disabled";
+}
+
+function select(provider: "meta" | "analytics", value: "yes" | "no") {
   try {
-    localStorage.setItem(choiceKey, value);
-    if (value === "no") localStorage.removeItem("smartpro:last-purchase");
+    localStorage.setItem(provider === "meta" ? choiceKey : analyticsChoiceKey, value);
+    if (value === "no") {
+      if (provider === "meta") {
+        stopPixel(true);
+        for (const name of ["_fbp", "_fbc"]) {
+          document.cookie = name + "=; Path=/; Max-Age=0";
+          document.cookie = name + "=; Path=/; Domain=smartpro.cl; Max-Age=0";
+        }
+      } else {
+        stopAnalytics(true);
+        clearAnalyticsCookies();
+      }
+      if (snapshot() !== "yes" && analyticsSnapshot() !== "yes") {
+        clearReceipt();
+        localStorage.removeItem("smartpro:last-purchase");
+      }
+    }
     window.dispatchEvent(new Event("sp:privacy"));
-  } catch { stopPixel(true); }
+  } catch { stopMeasurement(true); }
 }
 
 export function Preferences() {
-  const selected = useSyncExternalStore(subscribe, snapshot, () => "disabled");
-  if (selected === "disabled") return null;
+  const meta = useSyncExternalStore(subscribe, snapshot, () => "disabled");
+  const analytics = useSyncExternalStore(subscribe, analyticsSnapshot, () => "disabled");
   return (
-    <div className="mt-4 flex flex-wrap items-center gap-3">
-      <span role="status">Medición con Meta {selected === "yes" ? "activada" : "desactivada"}</span>
-      <button type="button" className="font-semibold text-primary underline"
-        onClick={() => select(selected === "yes" ? "no" : "yes")}>
-        {selected === "yes" ? "Retirar consentimiento" : "Permitir medición"}
-      </button>
+    <div className="mt-4 space-y-3">
+      {([ ["meta", "Meta", meta], ["analytics", "Google Analytics", analytics] ] as const)
+        .filter(([, , value]) => value !== "disabled").map(([provider, label, value]) => (
+          <div key={provider} className="flex flex-wrap items-center gap-3">
+            <span role="status">Medición con {label} {value === "yes" ? "activada" : "desactivada"}</span>
+            <button type="button" className="font-semibold text-primary underline"
+              onClick={() => select(provider, value === "yes" ? "no" : "yes")}>
+              {value === "yes" ? "Retirar consentimiento" : "Permitir medición"}
+            </button>
+          </div>
+        ))}
     </div>
   );
 }
@@ -93,45 +110,52 @@ function observePage() {
     window.clearTimeout(timer);
     controller.abort();
     sections?.disconnect();
-    stopPixel();
+    stopMeasurement();
   };
 }
 
 export default function MetaMeasurement() {
   const path = usePathname();
   const selected = useSyncExternalStore(subscribe, snapshot, () => "disabled");
-  const { items, isHydrated, total } = useCart();
+  const analytics = useSyncExternalStore(subscribe, analyticsSnapshot, () => "disabled");
+  const { items, isHydrated, total, subtotal } = useCart();
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
-    if (selected !== "yes" || !startPixel()) {
-      stopPixel(true);
+    if (!startMeasurement()) {
+      stopMeasurement(true);
       return;
     }
     return observePage();
-  }, [path, selected]);
+  }, [path, selected, analytics]);
 
   useEffect(() => {
-    if (selected === "yes" && path === "/checkout" && isHydrated && items.length) {
+    if ((selected === "yes" || analytics === "yes") && path === "/checkout" && isHydrated && items.length) {
       track("InitiateCheckout", {
         value: Math.round(total), currency: "CLP", num_items: items.reduce((n, i) => n + i.quantity, 0),
-      }, undefined, "checkout");
+      }, undefined, "checkout", { currency: "CLP", value: subtotal, items: ecommerce(items) });
     }
-  }, [selected, path, isHydrated, items, total]);
+  }, [selected, analytics, path, isHydrated, items, total, subtotal]);
 
-  if (selected !== null || dismissed || typeof window === "undefined" || !safePage(new URL(location.href))) return null;
+  if ((selected !== null && analytics !== null) || dismissed || typeof window === "undefined" || !safePage(new URL(location.href))) return null;
+  const label = selected === null && analytics === null ? "Meta y Google Analytics" : selected === null ? "Meta" : "Google Analytics";
+  function selectPending(value: "yes" | "no") {
+    if (selected === null) select("meta", value);
+    if (analytics === null) select("analytics", value);
+    setDismissed(true);
+  }
   return (
     <aside aria-label="Preferencias de medición"
       className="fixed inset-x-3 bottom-3 z-[120] mx-auto flex max-w-3xl flex-wrap items-center gap-4 rounded-2xl border border-slate-200 bg-white p-5 text-sm text-slate-900 shadow-xl">
       <p className="min-w-48 flex-1 leading-5">
-        ¿Nos permites usar cookies de Meta para medir visitas, consultas y compras y mejorar nuestras campañas?{" "}
+        ¿Nos permites usar cookies de {label} para medir visitas, consultas y compras y mejorar nuestras campañas?{" "}
         <a href="/politica-privacidad#medicion" className="font-semibold underline">Privacidad y ajustes</a>
       </p>
       <div className="flex gap-2">
         <button className="min-h-11 rounded-full border px-4 font-semibold" type="button"
-          onClick={() => { select("no"); setDismissed(true); }}>Rechazar</button>
+          onClick={() => selectPending("no")}>Rechazar</button>
         <button className="min-h-11 rounded-full bg-violet-700 px-4 font-semibold text-white" type="button"
-          onClick={() => { select("yes"); setDismissed(true); }}>Aceptar</button>
+          onClick={() => selectPending("yes")}>Aceptar</button>
       </div>
     </aside>
   );

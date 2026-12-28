@@ -22,7 +22,7 @@ export function receiptOrder(receipt?: string, secret = process.env.ADMIN_SESSIO
 // Issued only by the direct storefront, after a gateway creates a session.
 export function withReceipt(request: Request, response: NextResponse, order: CustomerOrder) {
   const secret = process.env.ADMIN_SESSION_SECRET?.trim();
-  if (process.env.NEXT_PUBLIC_META_PIXEL_ID && secret && request.headers.get("x-sp-measurement") === "yes" && !order.quoteId && !order.apiClientId) {
+  if ((process.env.NEXT_PUBLIC_META_PIXEL_ID || process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID) && secret && request.headers.get("x-sp-measurement") === "yes" && !order.quoteId && !order.apiClientId) {
     response.cookies.set(receiptCookie, issueReceipt(order.id, secret), {
       httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: lifetime,
     });

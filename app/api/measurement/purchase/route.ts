@@ -1,6 +1,7 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 import { confirmedPurchase, receiptCookie, receiptOrder } from "@/lib/measurement/receipt";
+import { ecommerce } from "@/lib/measurement/ga4";
 import { getOrderRecord } from "@/lib/orders/repository";
 import { getWebpayEnvironment } from "@/lib/webpay/config";
 
@@ -19,7 +20,10 @@ export async function POST(request: NextRequest) {
   const live = order.paymentMethod === "transbank"
     ? getWebpayEnvironment() === "production"
     : Boolean(process.env.MERCADOPAGO_ACCESS_TOKEN?.trim().startsWith("APP_USR-"));
-  return NextResponse.json(confirmedPurchase(order, live, secret), {
+  const purchase = confirmedPurchase(order, live, secret);
+  return NextResponse.json(purchase && { ...purchase, analytics: {
+    value: order.subtotal, tax: order.tax, currency: "CLP", items: ecommerce(order.items),
+  } }, {
     headers: { "Cache-Control": "private, no-store" },
   });
 }

@@ -21,3 +21,27 @@ El conjunto web creado para el sitio se llama **SmartPro | smartpro.cl**. La var
 El comprobante firmado con el secreto de sesión del sitio dura 24 horas y corresponde al último intento de este navegador. El navegador vuelve a consultar si el pago sigue pendiente. La medición depende de que el visitante vuelva al sitio en ese plazo, acepte la medición y pueda cargar el píxel. Contrastar con las órdenes del sistema. No se incluyen pagos de cotizaciones privadas, abonos ni ventas en otros dominios.
 
 Probar en un entorno aislado con el SDK interceptado. Verificar que al rechazar o revocar el consentimiento cesen los envíos, que un fallo del CRM no genere un Lead y que ni alterar la URL ni recargar la confirmación sume compras. No enviar conversiones ficticias al conjunto de producción. Al reemplazar secciones, conservar el evento en la acción equivalente y comunicar cualquier cambio de cobertura. Es un aviso informativo, nunca un requisito de publicación.
+
+## Google Analytics 4
+
+Configurar `NEXT_PUBLIC_GA_MEASUREMENT_ID` en Production con el ID del flujo web de smartpro.cl. La etiqueta se inicia tras aceptar Google Analytics, con una preferencia independiente de Meta. Mantener desactivada la medición mejorada en el flujo: las visitas y eventos de negocio se registran desde el código. Las funciones publicitarias de Google están deshabilitadas.
+
+| Evento de Meta | Evento de GA4 |
+| --- | --- |
+| PageView | `page_view` |
+| ViewContent | `view_content` |
+| Contact | `contact` |
+| Lead | `generate_lead` |
+| Schedule | `schedule` |
+| AddToCart | `add_to_cart` |
+| InitiateCheckout | `begin_checkout` |
+| Purchase | `purchase` |
+| ScrollDepth | `scroll_depth` |
+| SectionView | `section_view` |
+| LeadFormStart | `lead_form_start` |
+| QuotePrepared | `quote_prepared` |
+| PaymentStarted | `payment_started` |
+| ScheduleClick | `schedule_click` |
+| ServiceOutbound | `service_outbound` |
+
+Los eventos de comercio electrónico incluyen artículos del catálogo, moneda CLP, valor neto de los artículos y, para compras, impuestos y un identificador opaco de transacción. La navegación usa URL y referentes acotados; se admiten parámetros UTM simples para atribución. El consentimiento de cada proveedor controla sus propios envíos. Verificar visitas y eventos en Tiempo real tras publicar y contrastar los eventos clave `generate_lead` y `purchase` con el CRM y las órdenes reales.

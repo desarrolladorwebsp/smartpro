@@ -1,3 +1,7 @@
+import { analyticsMeasuring, startAnalytics, stopAnalytics, trackAnalytics, type EcommerceParams } from "./ga4";
+import { measurementHost, safePage } from "./urls";
+export { safePage } from "./urls";
+
 const events = {
   PageView: "track", ViewContent: "track", Contact: "track", Lead: "track", Schedule: "track",
   AddToCart: "track", InitiateCheckout: "track", Purchase: "track",
@@ -21,43 +25,52 @@ declare global {
 const pixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim();
 export const choiceKey = "smartpro:marketing:v1";
 export const pendingKey = "smartpro:awaiting-payment";
-const routes = ["/", "/tarifario", "/checkout", "/checkout/result"];
 let activePath = "";
 let lastPath = "";
 const seen = new Set<string>();
 
 export function configured() {
-  return !!pixelId && /^\d{8,20}$/.test(pixelId) && typeof window !== "undefined" &&
-    (["smartpro.cl", "www.smartpro.cl"].includes(location.hostname) ||
-      (process.env.NODE_ENV === "development" && ["localhost", "127.0.0.1"].includes(location.hostname)));
-}
-
-export function safePage(url: URL) {
-  if (!routes.includes(url.pathname) || !/^#?[a-z0-9_-]*$/i.test(url.hash)) return false;
-  if (url.pathname === "/checkout/result")
-    return /^\?status=(approved|failed|cancelled|pending)&web=1$/.test(url.search);
-  return [...url.searchParams].every(([key, value]) =>
-    /^(utm_(source|medium|campaign|term|content|id)|fbclid|gclid|servicio)$/.test(key) &&
-    /^[a-z0-9 áéíóúñ_-]{1,512}$/i.test(value));
+  return !!pixelId && /^\d{8,20}$/.test(pixelId) && measurementHost();
 }
 
 export function choice() {
   try { return localStorage.getItem(choiceKey); } catch { return "no"; }
 }
 
-export function measuring() {
+function metaMeasuring() {
   return typeof window !== "undefined" && !!activePath && activePath === location.pathname &&
     choice() === "yes" && safePage(new URL(location.href));
 }
 
-export function track(name: keyof typeof events, params: Params = {}, eventID?: string, once?: string) {
+function trackMeta(name: keyof typeof events, params: Params = {}, eventID?: string, once?: string) {
   try {
-    if (!measuring() || !window.fbq || (once && seen.has(once))) return false;
+    if (!metaMeasuring() || !window.fbq || (once && seen.has(once))) return false;
     const args = [events[name], name, { ...params, page_path: activePath }];
     window.fbq(...args, ...(eventID ? [{ eventID }] : []));
     if (once) seen.add(once);
     return true;
   } catch { return false; }
+}
+
+export function measuring() {
+  return metaMeasuring() || analyticsMeasuring();
+}
+
+export function track(name: keyof typeof events, params: Params = {}, eventID?: string, once?: string, commerce?: EcommerceParams) {
+  const meta = trackMeta(name, params, eventID, once);
+  const analytics = trackAnalytics(name, params, eventID, once, commerce);
+  return meta || analytics;
+}
+
+export function startMeasurement() {
+  const meta = startPixel();
+  const analytics = startAnalytics();
+  return meta || analytics;
+}
+
+export function stopMeasurement(reset = false) {
+  stopPixel(reset);
+  stopAnalytics(reset);
 }
 
 function install() {
@@ -97,7 +110,7 @@ export function startPixel() {
     if (lastPath !== activePath) {
       seen.clear();
       lastPath = activePath;
-      track("PageView");
+      trackMeta("PageView");
     }
     return true;
   } catch { return false; }
@@ -135,11 +148,11 @@ export async function checkPurchase(signal: AbortSignal) {
     if (!response.ok) return true;
     const purchase = await response.json();
     if (signal.aborted || !measuring() || localStorage.getItem(pendingKey) !== pending) return false;
-    if (!purchase || !window.fbq?.callMethod) return true;
+    if (!purchase || (!window.fbq?.callMethod && !analyticsMeasuring())) return true;
     const { eventID, value, currency } = purchase;
     if (!/^[a-f0-9]{64}$/.test(eventID) || currency !== "CLP" || !Number.isSafeInteger(value) || value <= 0) return false;
     if (localStorage.getItem("smartpro:last-purchase") !== eventID) {
-      if (!track("Purchase", { value, currency }, eventID, eventID)) return true;
+      if (!track("Purchase", { value, currency }, eventID, eventID, purchase.analytics)) return true;
       localStorage.setItem("smartpro:last-purchase", eventID);
     }
     // Keep the HttpOnly receipt until expiry so reloading the return still shows the order number.

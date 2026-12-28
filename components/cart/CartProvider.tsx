@@ -1,5 +1,6 @@
 "use client";
 
+import { ecommerce } from "@/lib/measurement/ga4";
 import { track } from "@/lib/measurement/pixel";
 
 import {
@@ -92,7 +93,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    track("AddToCart", { content_name: sanitized.name, content_category: sanitized.category, num_items: sanitized.quantity });
+    track("AddToCart", { content_name: sanitized.name, content_category: sanitized.category, num_items: sanitized.quantity }, undefined, undefined, {
+      currency: "CLP", value: sanitized.quantity * sanitized.unitPrice, items: ecommerce([sanitized]),
+    });
     setItems((current) => {
       const existing = current.find((entry) => entry.id === sanitized.id);
 

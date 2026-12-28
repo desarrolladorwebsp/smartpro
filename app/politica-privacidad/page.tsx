@@ -80,7 +80,7 @@ export default function PoliticaPrivacidadPage() {
           </section>
 
           <section id="medicion">
-            <h2 className="mt-6 text-2xl font-bold tracking-[-0.04em] text-foreground">Medición opcional con Meta</h2>
+            <h2 className="mt-6 text-2xl font-bold tracking-[-0.04em] text-foreground">Medición opcional</h2>
             <p className="mt-3">
               Si lo autorizas, usamos el píxel de Meta y cookies para medir la navegación, el interés en servicios,
               los contactos, las reservas y las compras, y evaluar campañas. Meta puede recibir información del
@@ -88,6 +88,12 @@ export default function PoliticaPrivacidadPage() {
               Excluimos de los eventos los campos del formulario y los datos de pago. Guardamos tu elección en este
               navegador y una referencia de verificación de compra por un máximo de 24 horas.
               Puedes retirar el permiso aquí y seguir usando la web.
+            </p>
+            <p className="mt-3">
+              Con tu autorización independiente, usamos Google Analytics 4 y sus cookies para analizar el origen
+              de las visitas, la navegación, el interés en servicios y las conversiones. Enviamos eventos del
+              sitio público y excluimos los campos de formularios, datos de contacto y datos de pago. Puedes
+              consultar <a className="underline" href="https://policies.google.com/technologies/partner-sites">cómo utiliza Google la información de sitios web que utilizan sus servicios</a>.
             </p>
             <Preferences />
           </section>
