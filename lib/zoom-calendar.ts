@@ -21,7 +21,7 @@ export function zoomCalendarConfig(meetingHost?: string) {
 
 type ZoomCalendarConfig = NonNullable<ReturnType<typeof zoomCalendarConfig>>;
 
-async function getZoomAccessToken(config: ZoomCalendarConfig): Promise<string> {
+export async function getZoomAccessToken(config: ZoomCalendarConfig): Promise<string> {
   const response = await fetch("https://zoom.us/oauth/token", {
     method: "POST",
     cache: "no-store",
