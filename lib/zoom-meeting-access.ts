@@ -18,11 +18,16 @@ export function newZoomMeetingAccess() {
 
 // Las políticas de la cuenta pueden prevalecer sobre lo solicitado al crear la reunión.
 export function zoomAccessNotice(settings?: {
-  join_before_host?: boolean; waiting_room?: boolean; jbh_time?: number; use_pmi?: boolean;
+  join_before_host?: boolean; waiting_room?: boolean; jbh_time?: number; use_pmi?: boolean; meeting_authentication?: boolean;
 }) {
-  if (settings?.join_before_host === true && settings.waiting_room === false &&
-      settings.jbh_time === earlyMinutes && settings.use_pmi !== true) {
-    return `Los invitados pueden entrar sin anfitrión desde ${earlyMinutes} minutos antes. Cada ejecutivo debe usar su propia cuenta o entrar como invitado.`;
+  if (settings?.join_before_host === true && settings.waiting_room === false && settings.use_pmi !== true) {
+    const minutes = settings.jbh_time;
+    const when = minutes === 0 ? " en cualquier momento"
+      : minutes === 5 || minutes === 10 || minutes === 15 ? ` desde ${minutes} minutos antes` : "";
+    const account = settings.meeting_authentication
+      ? "Zoom exige iniciar sesión. Usa tu propia cuenta."
+      : "Usa tu propia cuenta de Zoom o entra como invitado.";
+    return `Los invitados pueden entrar sin anfitrión${when}. ${account}`;
   }
-  return `Zoom no confirmó el ingreso sin anfitrión desde ${earlyMinutes} minutos antes. Revisa la sala de espera y el acceso anticipado en Zoom.`;
+  return "Zoom no confirmó el ingreso sin anfitrión. Revisa la sala de espera y el acceso anticipado en Zoom.";
 }

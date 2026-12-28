@@ -442,6 +442,9 @@ export function ActivityDetails({ event, type, client, clients, meetingDetails, 
             <Video size={16} aria-hidden="true" /> Abrir Zoom
           </a>
           <CalendarInvitationActions meeting={invitation} />
+          <p className="w-full text-xs leading-5 text-sky-950">
+            Entra con tu propia cuenta o como invitado. Si Zoom ofrece «Cambiar», cancela para no desconectar al otro ejecutivo.
+          </p>
         </div>}
         {event.version && canUpdateDetails && <div className="border-t border-border px-4 py-3 sm:px-5">
           <label className="block text-sm font-semibold">Estado

@@ -38,8 +38,24 @@ test("Zoom crea reuniones independientes con código nuevo e ingreso cinco minut
   assert.ok(!JSON.stringify(result).includes("privado"));
 });
 
+test("Zoom permite entrar en cualquier momento si devuelve cero minutos", async (t) => {
+  mockZoom(t, { ...meeting, settings: { ...settings, jbh_time: 0, meeting_authentication: false } });
+  const result = await createZoomMeeting(config, input);
+  assert.equal(result.status, "created");
+  assert.match(result.accessNotice, /sin anfitrión en cualquier momento/);
+  assert.doesNotMatch(result.accessNotice, /5 minutos|no confirmó/);
+});
+
+test("Si Zoom exige autenticación no recomienda ingresar como invitado", async (t) => {
+  mockZoom(t, { ...meeting, settings: { ...settings, jbh_time: 10, meeting_authentication: true } });
+  const result = await createZoomMeeting(config, input);
+  assert.equal(result.status, "created");
+  assert.match(result.accessNotice, /10 minutos antes.*exige iniciar sesión/);
+  assert.doesNotMatch(result.accessNotice, /como invitado/);
+});
+
 for (const applied of [{ ...settings, waiting_room: true }, { ...settings, join_before_host: false },
-  { ...settings, jbh_time: 0 }, undefined]) {
+  { ...settings, use_pmi: true }, undefined]) {
   test("Avisa si Zoom no confirma el acceso solicitado " + JSON.stringify(applied), async (t) => {
     mockZoom(t, { ...meeting, settings: applied });
     const result = await createZoomMeeting(config, input);
