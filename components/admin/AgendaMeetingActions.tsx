@@ -40,13 +40,14 @@ export async function saveAgendaMeeting(event: ActivityEvent, change: {
     body: JSON.stringify({ version: event.version, ...change }),
   });
   const data = await response.json() as Pick<ActivityEvent, "start" | "end" | "status" | "version"> & {
-    joinUrl: string | null; notices?: { client?: string; internal?: string }; error?: string;
+    joinUrl: string | null; notices?: { client?: string; internal?: string }; error?: string; accessNotice?: string;
   };
   if (!response.ok) throw new Error(data.error ?? "No se pudo guardar la reunión.");
   return {
     event: { ...event, start: data.start, end: data.end, status: data.status, version: data.version,
       meeting: event.meeting && { ...event.meeting, joinUrl: data.joinUrl } },
     notificationFailed: Object.values(data.notices ?? {}).includes("failed"),
+    accessNotice: data.accessNotice,
   };
 }
 

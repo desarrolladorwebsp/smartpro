@@ -23,7 +23,7 @@ import {
 } from "@/lib/calendar-activity-notifications";
 
 type ZoomBookingResult =
-  | { meeting: CalendarZoomMeeting; internalInvitation?: NotificationStatus; existing?: boolean }
+  | { meeting: CalendarZoomMeeting; internalInvitation?: NotificationStatus; existing?: boolean; accessNotice?: string }
   | { meeting?: never; error: string };
 
 const validTime = /^(09|1[0-9]):(00|30)$/;
@@ -332,6 +332,7 @@ export async function bookCalendarZoomMeeting(form: FormData): Promise<ZoomBooki
       await prisma.calendarZoomMeeting.delete({ where: { id: meeting.id } });
       return { error: zoom.error };
     }
+    if (zoom.status === "incomplete") return { error: zoom.error };
     if (zoom.status === "unknown") {
       return { error: "Zoom no confirmó el resultado. Revisa las reuniones de la cuenta anfitriona antes de volver a agendar." };
     }
@@ -359,7 +360,7 @@ export async function bookCalendarZoomMeeting(form: FormData): Promise<ZoomBooki
     const bookedMeeting = { id: meeting.id, date, time, title, reason, duration, agencyIds, ...link, joinUrl: zoom.joinUrl, notificationTargets: plan.targets };
     // Only the request that creates the reservation sends invitations.
     const { internalInvitation, ...delivery } = await inviteZoomMeetingAttendees(prisma, bookedMeeting, plan);
-    return { meeting: { ...bookedMeeting, ...delivery }, internalInvitation };
+    return { meeting: { ...bookedMeeting, ...delivery }, internalInvitation, accessNotice: zoom.accessNotice };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const existing = await prisma.calendarZoomMeeting.findFirst({

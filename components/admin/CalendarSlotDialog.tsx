@@ -59,6 +59,7 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
   const [deliveries, setDeliveries] = useState<{
     internalInvitation?: "sent" | "failed";
     existing?: boolean;
+    accessNotice?: string;
   }>({});
   const [copyStatus, setCopyStatus] = useState("");
   const [meeting, setMeeting] = useState<CalendarZoomMeeting | null>(null);
@@ -220,6 +221,7 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
           setDeliveries({
             internalInvitation: result.internalInvitation,
             existing: result.existing,
+            accessNotice: result.accessNotice,
           });
           onMeetingSaved?.(result.meeting);
         } else setError(result.error);
@@ -273,6 +275,7 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
       {mode === "zoom" && (meeting ? (
         <div className="space-y-3 p-4">
           <p role="status" className="font-medium text-emerald-700">Reunión agendada en Zoom.</p>
+          {deliveries.accessNotice && <p role="status" className="rounded-xl bg-sky-50 p-3 text-sm text-sky-950">{deliveries.accessNotice}</p>}
           <p className="text-sm">{meeting.title} · {meeting.date.split("-").reverse().join("/")} · {formatCalendarTime(meeting.time)} · {meeting.duration} min</p>
           {meeting.reason && <p className="whitespace-pre-wrap wrap-anywhere text-sm text-muted">Motivo: {meeting.reason}</p>}
           {meeting.clientInvitationStatus === "PENDING" && (

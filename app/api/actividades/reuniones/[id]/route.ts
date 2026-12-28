@@ -158,15 +158,17 @@ export async function PATCH(request: Request, { params }: MeetingRoute) {
           archived, actorEmail: session.email,
         });
       }
+      let accessNotice: string | undefined;
       if ((cancelZoom && meeting.zoomId) || rebooking || schedule.changed) {
         const config = zoomCalendarConfig(meeting.host);
         if (!config) throw new CalendarInputError("Conecta la cuenta anfitriona de Zoom para guardar este cambio.");
         if (rebooking) {
           const remote = await createZoomMeeting(config, { ...schedule, title: meeting.title });
           if (remote.status !== "created") {
-            throw new CalendarInputError(remote.status === "rejected" ? remote.error
+            throw new CalendarInputError(remote.status !== "unknown" ? remote.error
               : "Zoom no confirmó la reactivación. Revisa la cuenta anfitriona antes de volver a intentarlo.");
           }
+          accessNotice = remote.accessNotice;
           changed = await tx.calendarZoomMeeting.update({ where, data: { zoomId: remote.zoomId, joinUrl: remote.joinUrl } });
         } else {
           if (!meeting.zoomId) throw new CalendarInputError("La reunión no tiene un identificador en Zoom.");
@@ -180,7 +182,7 @@ export async function PATCH(request: Request, { params }: MeetingRoute) {
       } else if (cancelZoom && meeting.joinUrl) {
         throw new CalendarInputError("La reunión no tiene un identificador en Zoom.");
       }
-      return { meeting: changed, noticeKind: cancelZoom ? "deleted" as const : schedule.changed || rebooking ? "updated" as const : undefined };
+      return { meeting: changed, accessNotice, noticeKind: cancelZoom ? "deleted" as const : schedule.changed || rebooking ? "updated" as const : undefined };
     }, { timeout: 30_000 });
 
     const { meeting, noticeKind } = result;
@@ -191,7 +193,7 @@ export async function PATCH(request: Request, { params }: MeetingRoute) {
     const notices = noticeKind && plan ? await notifyCalendarActivity({
       id, title, date, time, duration, reason, joinUrl: joinUrl ?? "", clientKey: meeting.clientKey, contactId: meeting.contactId,
     }, noticeKind, plan) : undefined;
-    return Response.json({ start, end, status, version: agendaVersion ?? "initial", joinUrl, notices }, { headers });
+    return Response.json({ start, end, status, version: agendaVersion ?? "initial", joinUrl, notices, accessNotice: result.accessNotice }, { headers });
   } catch (error) {
     if (error instanceof CalendarInputError) return Response.json({ error: error.message }, { status: 400, headers });
     console.error("[smartpro:agenda:reuniones]", error);

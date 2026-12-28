@@ -1,4 +1,5 @@
 import "server-only";
+import { newZoomMeetingAccess, zoomAccessNotice } from "./zoom-meeting-access";
 
 function readZoomAccount(prefix: "ZOOM" | "ZOOM_PRIMARY") {
   const accountId = process.env[`${prefix}_ACCOUNT_ID`]?.trim();
@@ -59,7 +60,7 @@ export async function createZoomMeeting(
         start_time: input.date + "T" + input.time + ":00",
         timezone: "America/Santiago",
         duration: input.duration,
-        settings: { use_pmi: false },
+        ...newZoomMeetingAccess(),
       }),
     });
     if (response.status >= 400 && response.status < 500 && response.status !== 408) {
@@ -72,7 +73,21 @@ export async function createZoomMeeting(
     if (url.protocol !== "https:" || !(url.hostname === "zoom.us" || url.hostname.endsWith(".zoom.us"))) {
       return { status: "unknown" } as const;
     }
-    return { status: "created", zoomId: String(data.id), joinUrl: url.toString() } as const;
+    // Las invitaciones solo contienen el enlace de participante. Nunca enviar un
+    // enlace sin el código integrado ni sustituirlo por la URL del anfitrión.
+    if (url.pathname !== "/j/" + data.id || url.searchParams.has("zak")) return { status: "unknown" } as const;
+    if (!url.searchParams.get("pwd")?.trim()) {
+      // Revertir únicamente la reserva nueva. Un resultado incierto no se debe reintentar automáticamente.
+      if (response.status === 201 && data.type === 2 && data.settings?.use_pmi === false) {
+        const rollback = await deleteWithToken(token, String(data.id), 5000);
+        if (!rollback.error) {
+          return { status: "rejected", error: "No se agendó la reunión. Activa en Zoom la opción de integrar el código de acceso en el enlace de invitación." } as const;
+        }
+      }
+      return { status: "incomplete", error: "Zoom creó la reunión sin incluir el código en el enlace. No se enviaron invitaciones. Revisa la reunión en Zoom antes de volver a agendar." } as const;
+    }
+    return { status: "created", zoomId: String(data.id), joinUrl: url.toString(),
+      accessNotice: zoomAccessNotice(data.settings) } as const;
   } catch {
     return { status: "unknown" } as const;
   }
@@ -117,6 +132,10 @@ export async function deleteZoomMeeting(config: ZoomCalendarConfig, zoomId: stri
     return { error: "Zoom no autorizó la conexión. Revisa la configuración de la aplicación." };
   }
 
+  return deleteWithToken(token, zoomId, 12000);
+}
+
+async function deleteWithToken(token: string, zoomId: string, timeout: number): Promise<{ error?: string }> {
   const unconfirmed = { error: "Zoom no confirmó la eliminación. Vuelve a intentarlo." };
   try {
     const url = new URL(`https://api.zoom.us/v2/meetings/${encodeURIComponent(zoomId)}`);
@@ -125,7 +144,7 @@ export async function deleteZoomMeeting(config: ZoomCalendarConfig, zoomId: stri
     const response = await fetch(url, {
       method: "DELETE",
       cache: "no-store",
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(timeout),
       headers: { Authorization: "Bearer " + token },
     });
 

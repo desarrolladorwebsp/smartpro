@@ -645,7 +645,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
         : meetingStatus ? "Reunión reactivada. El cambio quedó registrado en el historial."
           : meetingChange ? "Horario de Zoom actualizado. El cambio quedó registrado en el historial."
             : "Horario actualizado. El cambio quedó registrado en Notas.";
-      setNotice(meetingChange?.notificationFailed ? message + " Algunos avisos no se pudieron enviar." : message);
+      setNotice([message, meetingChange?.accessNotice, meetingChange?.notificationFailed && "Algunos avisos no se pudieron enviar."].filter(Boolean).join(" "));
       announceCalendarChange();
       setRefresh((value) => value + 1);
       if (meetingChange) router.refresh();
