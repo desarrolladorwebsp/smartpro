@@ -1,3 +1,4 @@
+import { meetingLinkLabel } from "../meeting-platform";
 import { auditTasks, briefSnapshot, diff, recordActions, validOrigin } from "./audit";
 import { randomUUID } from "node:crypto";
 import type { Prisma, PrismaClient } from "@prisma/client";
@@ -72,7 +73,7 @@ export async function readBriefs(db: Db, key: string, actor: Actor): Promise<Bri
     db.user.findMany({ where: staff, select: { id: true, firstName: true, lastName: true }, orderBy: { firstName: "asc" } }),
     db.client.findMany({ where: contactsFor(key), select: { id: true, contactFirstName: true, contactLastName: true } }),
     db.calendarZoomMeeting.findMany({ where: { ...zoomWhere, briefing: null }, orderBy: [{ date: "desc" }, { time: "desc" }],
-      select: { id: true, title: true, date: true, time: true, duration: true, contactId: true, status: true,
+      select: { id: true, title: true, date: true, time: true, duration: true, contactId: true, status: true, joinUrl: true,
         agendaVersion: true, notificationTargets: true, notes: { orderBy: { createdAt: "asc" }, select: { content: true } } } }),
     db.workMaterial.findMany({ where: { ...materials, archived: false }, select: {
       id: true, title: true, url: true, projectId: true, task: { select: { projectId: true } },
@@ -83,8 +84,8 @@ export async function readBriefs(db: Db, key: string, actor: Actor): Promise<Bri
     contacts: contacts.map(c => ({ id: c.id, name: [c.contactFirstName, c.contactLastName].filter(Boolean).join(" ") || "Contacto" })),
     materials: files.map(m => ({ id: m.id, name: m.title, projectId: m.task?.projectId ?? m.projectId ?? "",
       url: m.url ?? materialEndpoint(key) + "?file=" + encodeURIComponent(m.id) })),
-    zoom: zoom.map(({ notificationTargets, notes, agendaVersion, ...m }) => ({
-      ...m, date: m.date.toISOString().slice(0,10), version: agendaVersion ?? "initial",
+    zoom: zoom.map(({ notificationTargets, notes, agendaVersion, joinUrl, ...m }) => ({
+      ...m, modality: meetingLinkLabel(joinUrl), date: m.date.toISOString().slice(0,10), version: agendaVersion ?? "initial",
       participants: readCalendarNotificationTargets(notificationTargets).participantIds,
       notes: notes.map(n => n.content).join("\n").slice(0,12000),
     })),
@@ -192,7 +193,7 @@ export async function saveBrief(db: PrismaClient, key: string, actor: Actor, raw
       linked.add(taskId);
     }
     const fields = {
-      projectId: b.projectId || null, areaId: b.areaId, title: zoom?.title ?? b.title, modality: zoom ? "Zoom" : b.modality,
+      projectId: b.projectId || null, areaId: b.areaId, title: zoom?.title ?? b.title, modality: zoom ? meetingLinkLabel(zoom.joinUrl) : b.modality,
       status: zoom?.status ?? b.status, startAt, endAt, staffIds: b.staffIds, minutes: b.minutes,
     };
     const links = Array.from(linked, id => ({ id }));

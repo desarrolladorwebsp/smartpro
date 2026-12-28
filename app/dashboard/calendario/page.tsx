@@ -11,6 +11,7 @@ import { listCollectionDues } from "@/lib/sales/collection-repository";
 import { activityCalendarRange, calendarEventsWithConflicts } from "@/lib/work-activities/calendar";
 import { listWorkActivityAgencies, listWorkActivityEvents, listWorkActivityTypes } from "@/lib/work-activities/repository";
 import { zoomCalendarConfig } from "@/lib/zoom-calendar";
+import { googleMeetCalendarConfig } from "@/lib/google-meet-calendar";
 
 type CalendarSearch = Record<string, string | string[] | undefined>;
 
@@ -57,7 +58,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     today={today} initialDate={initialDate} initialClient={initialClient} initialMeeting={initialMeeting}
     openNewMeeting={nuevaReunion === "1"} executives={executives} agencies={agencies} clients={clients}
     initialTypes={types} initialEvents={calendarEventsWithConflicts(events, true)}
-    zoomConfigured={Boolean(zoomCalendarConfig())} meetings={calendarMeetings} collectionDues={dues}
+    zoomConfigured={Boolean(zoomCalendarConfig())} meetConfigured={Boolean(googleMeetCalendarConfig())} meetings={calendarMeetings} collectionDues={dues}
     showCollectionExecutive={session.role === "ADMIN"} executiveId={session.id} initiallyOnlyMyMeetings={reuniones === "mias"}
     reminders={reminders.map(({ id, date, time, note, clientKey, contactId, notificationTargets }) => ({
       id, date: date.toISOString().slice(0, 10), time, note, clientKey, contactId,

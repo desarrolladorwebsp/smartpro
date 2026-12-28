@@ -5,6 +5,7 @@ import { listBusinesses } from "@/lib/clients/business-repository";
 import { listClients } from "@/lib/clients/repository";
 import { listCommercialClients, personName } from "@/lib/clients/commercial-clients";
 import { zoomCalendarConfig } from "@/lib/zoom-calendar";
+import { googleMeetCalendarConfig } from "@/lib/google-meet-calendar";
 import { prisma } from "@/lib/db";
 import { requireAdminSession } from "@/lib/auth";
 import { calendarToday, parseCalendarDate } from "@/lib/calendar-slots";
@@ -74,7 +75,7 @@ async function CalendarContent({ searchParams }: CalendarPageProps) {
   const openNewMeeting = nuevaReunion === "1";
   return <DashboardCalendar key={JSON.stringify([initialClientKey, initialDate, meetingToEdit?.id, openNewMeeting])}
     initialClientKey={initialClientKey} initialToday={calendarToday()} initialDate={initialDate}
-    initialMeetingId={meetingToEdit?.id} openNewMeeting={openNewMeeting} zoomConfigured={Boolean(zoomCalendarConfig())} clients={clients} participants={participants}
+    initialMeetingId={meetingToEdit?.id} openNewMeeting={openNewMeeting} zoomConfigured={Boolean(zoomCalendarConfig())} meetConfigured={Boolean(googleMeetCalendarConfig())} clients={clients} participants={participants}
     meetingScope={meetingScope} agencies={agencies}
     collectionDues={initialClientKey ? collectionDues.filter(({ clientKey }) => clientKey === initialClientKey) : collectionDues}
     initialMeetings={zoomMeetings.flatMap(({ ownerEmail: organizer, clientInvitationEmail, notificationTargets, clientInvitationFailure, agencies: meetingAgencies, ...meeting }) => {

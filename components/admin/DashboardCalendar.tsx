@@ -1,5 +1,7 @@
 "use client";
 
+import { meetingLinkLabel } from "@/lib/meeting-platform";
+
 import { Bell, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Copy, Pencil, Trash2, Video, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -65,7 +67,7 @@ function InvitationDelivery({ meeting }: { meeting: CalendarZoomMeeting }) {
 
 function zoomInvitationText({ title, date, time, duration, joinUrl }: CalendarZoomMeeting) {
   const day = date.split("-").reverse().join("/");
-  return [title, `${day} · ${formatCalendarTime(time)} (hora de Chile) · ${duration} min`, "", "Enlace para unirse por Zoom", joinUrl].join("\n");
+  return [title, `${day} · ${formatCalendarTime(time)} (hora de Chile) · ${duration} min`, "", "Enlace para unirse por " + meetingLinkLabel(joinUrl), joinUrl].join("\n");
 }
 
 export function CalendarInvitationActions({ meeting }: { meeting: CalendarZoomMeeting }) {
@@ -109,8 +111,8 @@ export function ActivityRow({ activity, clients, onEdit, onDelete }: {
   const isMeeting = "joinUrl" in activity;
   const canManage = !isMeeting || !activity.readOnly;
   const Icon = isMeeting ? Video : Bell;
-  const deleteLabel = isMeeting ? "Eliminar reunión de Zoom" : "Eliminar recordatorio";
-  const editLabel = isMeeting ? "Editar reunión de Zoom" : "Editar recordatorio";
+  const deleteLabel = isMeeting ? "Eliminar reunión" : "Eliminar recordatorio";
+  const editLabel = isMeeting ? "Editar reunión" : "Editar recordatorio";
   const servicesDescriptionId = useId();
   const client = clients.find(({ id }) => id === activity.clientKey);
   const contact = client?.contacts.find(({ id }) => id === activity.contactId);
@@ -126,7 +128,7 @@ export function ActivityRow({ activity, clients, onEdit, onDelete }: {
         <p className="text-xs font-medium tabular-nums text-muted">{activity.time ?? "Sin hora"}</p>
         <p className="whitespace-pre-wrap break-words font-semibold">{isMeeting ? activity.title : activity.note}</p>
         <p className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-1 break-words text-xs text-muted">
-          <span>{isMeeting ? `Reunión por Zoom · ${activity.duration} min` : "Recordatorio"}</span>
+          <span>{isMeeting ? `Reunión por ${meetingLinkLabel(activity.joinUrl)} · ${activity.duration} min` : "Recordatorio"}</span>
           {client && (
             <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
               <span className="min-w-0">· {client.name}</span>
@@ -144,7 +146,7 @@ export function ActivityRow({ activity, clients, onEdit, onDelete }: {
           <>
             <CalendarInvitationActions meeting={activity} />
             <a href={activity.joinUrl} target="_blank" rel="noopener noreferrer"
-              className="inline-flex min-h-8 shrink-0 items-center rounded-md px-1 font-semibold text-primary hover:underline">Abrir Zoom</a>
+              className="inline-flex min-h-8 shrink-0 items-center rounded-md px-1 font-semibold text-primary hover:underline">Abrir {meetingLinkLabel(activity.joinUrl)}</a>
           </>
         )}
         {canManage && (
@@ -195,12 +197,12 @@ export function DeleteActivityDialog({ activity, participants, clientEmail, onCl
   }
 
   return (
-    <DashboardFormModal eyebrow="Calendario" title={isMeeting ? "Eliminar reunión de Zoom" : "Eliminar recordatorio"}
+    <DashboardFormModal eyebrow="Calendario" title={isMeeting ? "Eliminar reunión" : "Eliminar recordatorio"}
       onClose={pending ? () => {} : onClose}>
       <form onSubmit={confirmDeletion} className="flex min-h-0 flex-col">
       <div className="space-y-4 overflow-y-auto px-4 py-3 text-sm">
         <p className="whitespace-pre-wrap break-words font-semibold">{isMeeting ? activity.title : activity.note}</p>
-        <p className="text-muted">{isMeeting ? "La reunión se cancelará en Zoom y quedará en la papelera del Calendario." : "El recordatorio se eliminará del calendario."}</p>
+        <p className="text-muted">{isMeeting ? "La reunión se cancelará y quedará en la papelera del Calendario." : "El recordatorio se eliminará del calendario."}</p>
         <CalendarNotificationFields participants={participants} initialIds={activity.notificationTargets?.participantIds}
           clientEmail={clientEmail} recipientKey={activity.id} zoom={isMeeting} deleting pending={pending} />
       </div>
@@ -248,7 +250,7 @@ function CalendarTimeButton({ time, activities, clients, onClick }: {
           {activities.map((activity) => {
             const isMeeting = "joinUrl" in activity;
             return <div key={`${isMeeting ? "meeting" : "reminder"}:${activity.id}`} className="break-words">
-              <p className="font-semibold">{isMeeting ? "Reunión por Zoom" : "Recordatorio"}</p>
+              <p className="font-semibold">{isMeeting ? "Reunión en línea" : "Recordatorio"}</p>
               <p className="whitespace-pre-wrap">{isMeeting ? activity.title : activity.note}</p>
               <p className="text-white/75">{[isMeeting && `${activity.duration} min`, ...activityPeople(clients, activity)].filter(Boolean).join(" · ")}</p>
               {isMeeting && activity.reason && <p className="whitespace-pre-wrap wrap-anywhere text-white/75">Motivo: {activity.reason}</p>}
@@ -288,7 +290,7 @@ function monday(date: Date) {
 }
 
 export function DashboardCalendar({ initialClientKey, initialToday, initialDate, initialMeetingId, openNewMeeting,
-  initialReminders, initialMeetings, zoomConfigured, clients: initialClients, participants, meetingScope, collectionDues, agencies }: {
+  initialReminders, initialMeetings, zoomConfigured, meetConfigured, clients: initialClients, participants, meetingScope, collectionDues, agencies }: {
   initialClientKey: string;
   initialToday: string;
   initialDate?: string;
@@ -297,6 +299,7 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialDate,
   initialReminders: CalendarReminder[];
   initialMeetings: CalendarZoomMeeting[];
   zoomConfigured: boolean;
+  meetConfigured?: boolean;
   clients: CalendarClient[];
   participants: CalendarParticipant[];
   meetingScope?: MeetingScope;
@@ -547,7 +550,7 @@ export function DashboardCalendar({ initialClientKey, initialToday, initialDate,
       {editor && <CalendarSlotDialog key={activityToEdit?.id ?? timeToCreate ?? "new-calendar-event"} date={activityToEdit?.date ?? selectedDate}
         startTime={timeToCreate} today={initialToday} editing={activityToEdit ?? undefined}
         initialMode={editor.kind === "create" ? editor.mode : undefined}
-        zoomConfigured={zoomConfigured} clients={clients} participants={participants} initialClientKey={initialClientKey} agencies={agencies}
+        zoomConfigured={zoomConfigured} meetConfigured={meetConfigured} clients={clients} participants={participants} initialClientKey={initialClientKey} agencies={agencies}
         onClose={closeEditor}
         onContactAdded={(clientKey, contact) => setAddedContacts((current) => ({
           ...current, [clientKey]: [...(current[clientKey] ?? []), contact],

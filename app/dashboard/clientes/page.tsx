@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { calendarToday } from "@/lib/calendar-slots";
 import { zoomCalendarConfig } from "@/lib/zoom-calendar";
+import { googleMeetCalendarConfig } from "@/lib/google-meet-calendar";
 import { requireAdminSession } from "@/lib/auth";
 import { ClientsDashboard } from "@/components/admin/ClientsDashboard";
 import { DashboardDataError } from "@/components/admin/DashboardDataError";
@@ -92,7 +93,7 @@ async function ClientsPageContent({ searchParams }: { searchParams: Promise<{ em
     calendarDate={calendarToday(now)}
     initialNow={now.getTime()}
     zoomMeetings={zoomMeetings}
-    zoomConfigured={Boolean(zoomCalendarConfig())}
+    zoomConfigured={Boolean(zoomCalendarConfig())} meetConfigured={Boolean(googleMeetCalendarConfig())}
     agencies={agencies}
     initialClients={clients}
     initialBusinesses={businesses}

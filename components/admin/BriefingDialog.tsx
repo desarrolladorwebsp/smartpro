@@ -65,7 +65,7 @@ export function BriefingDialog({ item, data, project, area, endpoint, library, c
   const source = library.zoom.find(z => z.id === zoom);
   const b: Brief = source ? { ...manual, staffIds: attendees.staffIds,
     minutes: { ...manual.minutes, contacts: attendees.contacts }, title: source.title, time: source.time, date: source.date,
-    duration: source.duration, meetingId: source.id, modality: "Zoom", status: source.status, zoomVersion: source.version } : manual;
+    duration: source.duration, meetingId: source.id, modality: source.modality ?? "Zoom", status: source.status, zoomVersion: source.version } : manual;
   const [tasks, setTasks] = useState<MeetingTask[]>(() => convert === undefined ? [] : [newTask(b,library.staff,convert)]);
   const [confirmed, confirm] = useState(false);
   const m = b.minutes;
@@ -122,7 +122,7 @@ export function BriefingDialog({ item, data, project, area, endpoint, library, c
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (busy.current) return;
-    if (zoom && !source) return setError("Selecciona una reunión de Zoom disponible.");
+    if (zoom && !source) return setError("Selecciona una reunión disponible.");
     if (tasks.length && (!confirmed || tasks.some(t => !t.owners.length))) return setError("Elige responsables y confirma la creación de las tareas.");
     const form = new FormData(e.currentTarget);
     const files = form.getAll("files").filter((f): f is File => f instanceof File && !!f.name);
@@ -153,12 +153,12 @@ export function BriefingDialog({ item, data, project, area, endpoint, library, c
       <div className="min-h-0 space-y-4 overflow-y-auto p-5">
         {!item && <div className="flex rounded-xl bg-soft-background p-1">
           <button type="button" aria-pressed={!zoom} className={mode} onClick={() => selectZoom("")}>Registro manual</button>
-          <button type="button" aria-pressed={!!zoom} className={mode} onClick={() => selectZoom(zoom || library.zoom[0]?.id || "none")}>Vincular Zoom ({library.zoom.length})</button>
+          <button type="button" aria-pressed={!!zoom} className={mode} onClick={() => selectZoom(zoom || library.zoom[0]?.id || "none")}>Vincular Calendario ({library.zoom.length})</button>
         </div>}
         {zoom && (library.zoom.length ? <label className={label}>Reunión de Calendario
           <select className={input} required value={zoom} onChange={e => selectZoom(e.target.value)}>
             {library.zoom.map(z => <option key={z.id} value={z.id}>{z.date} · {z.time} · {z.title}</option>)}
-          </select></label> : <p>No hay reuniones de Zoom disponibles para vincular con este cliente.</p>)}
+          </select></label> : <p>No hay reuniones disponibles para vincular con este cliente.</p>)}
         <label className={label}>Título de la reunión<input className={input} required maxLength={180} value={b.title} disabled={locked} onChange={e => update({ title: e.target.value })} /></label>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <label className={label}>Fecha<input className={input} type="date" required value={b.date} disabled={locked} onChange={e => update({ date: e.target.value })} /></label>

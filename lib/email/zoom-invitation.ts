@@ -1,3 +1,4 @@
+import { meetingLinkLabel } from "../meeting-platform";
 import { getAppUrl } from "../app-url";
 import { renderCorporateEmail } from "./template";
 
@@ -46,7 +47,8 @@ function foldCalendarLine(line: string) {
 export function buildZoomInvitationEmail(
   meeting: ZoomInvitationMeeting, appUrl = getAppUrl(), updated = false, internalReason?: string | null,
 ) {
-  const subject = (updated ? "Reunión de Zoom actualizada · " : "Invitación a Zoom · ") + meeting.title.replace(/\s+/g, " ").trim();
+  const channel = meetingLinkLabel(meeting.joinUrl);
+  const subject = (updated ? "Reunión de " + channel + " actualizada · " : "Invitación a " + channel + " · ") + meeting.title.replace(/\s+/g, " ").trim();
   const date = dateFormatter.format(new Date(meeting.date + "T00:00:00Z"));
   const localTime = `${meeting.date}T${meeting.time}:00`;
   // SmartPro schedules daytime slots, after any overnight Chilean clock change.
@@ -54,7 +56,7 @@ export function buildZoomInvitationEmail(
     .find(({ type }) => type === "timeZoneName")!.value;
   const start = new Date(localTime + (zone.slice(3) || "Z"));
   const end = new Date(start.getTime() + meeting.duration * 60_000);
-  const description = `Unirse por Zoom: ${meeting.joinUrl}`;
+  const description = `Unirse por ${channel}: ${meeting.joinUrl}`;
   const googleParams = new URLSearchParams({
     action: "TEMPLATE",
     text: meeting.title,
@@ -96,9 +98,9 @@ export function buildZoomInvitationEmail(
       appUrl,
       title: subject,
       preheader: "Consulta el horario y el enlace de tu reunión con SmartPro.",
-      heading: updated ? "Actualizamos tu reunión de Zoom" : "Tu reunión con SmartPro",
+      heading: updated ? "Actualizamos tu reunión de " + channel : "Tu reunión con SmartPro",
       greeting: "Hola,",
-      intro: updated ? "La reunión cambió. Revisa los datos actualizados debajo." : "Te invitamos a participar en una reunión por Zoom.",
+      intro: updated ? "La reunión cambió. Revisa los datos actualizados debajo." : "Te invitamos a participar en una reunión por " + channel + ".",
       highlight: { label: "Reunión", value: meeting.title },
       details: [
         { label: "Fecha", value: date },

@@ -10,7 +10,8 @@ import {
   CALENDAR_MEETING_REASON_MAX_LENGTH, type CalendarActivity, type CalendarLink, type CalendarReminder, type CalendarZoomMeeting,
 } from "@/components/admin/calendar-types";
 import { Prisma, type CalendarReminder as ReminderRow, type CalendarZoomMeeting as MeetingRow } from "@prisma/client";
-import { createZoomMeeting, deleteZoomMeeting, updateZoomMeeting, zoomCalendarConfig } from "@/lib/zoom-calendar";
+import { createCalendarMeeting, deleteCalendarMeeting, updateCalendarMeeting, existingMeetingCalendarConfig, meetingCalendarConfig } from "@/lib/meeting-calendar";
+import { meetingPlatformLabel } from "@/lib/meeting-platform";
 import { prisma } from "@/lib/db";
 import { buildZoomInvitationEmail } from "@/lib/email/zoom-invitation";
 import { ZOOM_INVITATION_TAG, sendTrackedZoomInvitation } from "@/lib/email/zoom-delivery";
@@ -112,15 +113,15 @@ export async function deleteCalendarActivity(
     } else {
       const meeting = await prisma.calendarZoomMeeting.findFirst({ where });
       if (!meeting?.joinUrl || meeting.deletedAt) return {};
-      if (!meeting.zoomId) return { error: "La reunión no tiene un identificador registrado en Zoom." };
+      if (!meeting.zoomId) return { error: "La reunión no tiene un identificador registrado en el proveedor." };
       activity = meetingView(meeting, meeting.joinUrl);
       plan = await planCalendarNotifications(prisma, form, activity, true, activity.notificationTargets?.clientEmail);
       const removed = await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM CalendarZoomMeeting WHERE id = ${id} AND ownerEmail = ${where.ownerEmail} FOR UPDATE`;
         const current = await tx.calendarZoomMeeting.findFirst({ where });
         if (!current?.joinUrl || !current.zoomId || current.deletedAt) return null;
-        const config = zoomCalendarConfig(current.host);
-        if (!config) throw new CalendarInputError("Conecta la cuenta anfitriona de Zoom para eliminar esta reunión.");
+        const config = existingMeetingCalendarConfig(current.host);
+        if (!config) throw new CalendarInputError("Conecta la cuenta anfitriona para eliminar esta reunión.");
         const requestId = crypto.randomUUID();
         const authorName = await activityNoteAuthorName(tx, session.id);
         await tx.calendarZoomMeeting.update({ where, data: {
@@ -134,7 +135,7 @@ export async function deleteCalendarActivity(
           start: current.date.toISOString().slice(0, 10) + "T" + current.time,
           archived: true, actorEmail: session.email,
         });
-        const result = await deleteZoomMeeting(config, current.zoomId);
+        const result = await deleteCalendarMeeting(config, current.zoomId, current.joinUrl);
         if (result.error) throw new CalendarInputError(result.error);
         return meetingView(current, current.joinUrl);
       }, { timeout: 30_000 });
@@ -291,8 +292,10 @@ export async function createCalendarReminder(form: FormData) {
 export async function bookCalendarZoomMeeting(form: FormData): Promise<ZoomBookingResult> {
   const session = await getCurrentAdminSession();
   if (!session) return { error: "Inicia sesión para agendar." };
-  const config = zoomCalendarConfig();
-  if (!config) return { error: "Falta conectar la cuenta de Zoom." };
+  const platform = form.get("meetingPlatform") ?? "zoom";
+  if (platform !== "zoom" && platform !== "meet") return { error: "Elige un canal de reunión válido." };
+  const config = meetingCalendarConfig(platform);
+  if (!config) return { error: "Falta conectar la cuenta de " + meetingPlatformLabel(platform) + "." };
   if (!prisma) return { error: "La base de datos no está disponible." };
 
   const date = form.get("date");
@@ -327,14 +330,14 @@ export async function bookCalendarZoomMeeting(form: FormData): Promise<ZoomBooki
         ...link, notificationTargets: plan.targets, agencies: { create: agencyIds.map((agencyId) => ({ agencyId })) },
       },
     });
-    const zoom = await createZoomMeeting(config, { date, time, title, duration });
+    const zoom = await createCalendarMeeting(config, { id: requestId, date, time, title, duration });
     if (zoom.status === "rejected") {
       await prisma.calendarZoomMeeting.delete({ where: { id: meeting.id } });
       return { error: zoom.error };
     }
     if (zoom.status === "incomplete") return { error: zoom.error };
     if (zoom.status === "unknown") {
-      return { error: "Zoom no confirmó el resultado. Revisa las reuniones de la cuenta anfitriona antes de volver a agendar." };
+      return { error: "El proveedor no confirmó el resultado. Revisa las reuniones de la cuenta anfitriona antes de volver a agendar." };
     }
     const client = link.clientKey ? parseCommercialClientId(link.clientKey) : null;
     const clientMoved = await prisma.$transaction(async (tx) => {
@@ -346,14 +349,14 @@ export async function bookCalendarZoomMeeting(form: FormData): Promise<ZoomBooki
         },
       });
       if (!client || !link.clientKey) return false;
-      await recordActions(tx,session.id,[{clientKey:link.clientKey,source:"Calendario",sourceId:meeting.id,title,summary:"Programó una reunión de Zoom",
+      await recordActions(tx,session.id,[{clientKey:link.clientKey,source:"Calendario",sourceId:meeting.id,title,summary:"Programó una reunión de " + meetingPlatformLabel(platform),
         details:{eventId:meeting.id,date,body:date+" · "+time}}]);
       return moveCrmStage(tx, {
         businessId: client.kind === "business" ? client.id : null,
         clientId: client.kind === "person" ? client.id : null,
       }, ["NEW", "SENDPULSE"], "CONTACTED", {
         actorEmail: ownerEmail,
-        note: "Reunión de Zoom agendada desde el Calendario.",
+        note: "Reunión de " + meetingPlatformLabel(platform) + " agendada desde el Calendario.",
       });
     });
     if (clientMoved) revalidatePath("/dashboard/clientes");
@@ -369,9 +372,9 @@ export async function bookCalendarZoomMeeting(form: FormData): Promise<ZoomBooki
       if (existing?.joinUrl) {
         return { meeting: meetingView(existing, existing.joinUrl), existing: true };
       }
-      return { error: "Esta solicitud está pendiente de confirmación en Zoom. Revisa la reunión antes de volver a agendar." };
+      return { error: "Esta solicitud está pendiente de confirmación. Revisa la reunión antes de volver a agendar." };
     }
-    return calendarError(error, "No se pudo completar el registro. Revisa el calendario y Zoom antes de volver a reservar.");
+    return calendarError(error, "No se pudo completar el registro. Revisa el calendario y el proveedor antes de volver a reservar.");
   }
 }
 
@@ -493,9 +496,9 @@ export async function updateCalendarZoomMeeting(id: string, form: FormData) {
         include: { agencies: meetingAgencies },
       });
       if (changedInZoom) {
-        const config = zoomCalendarConfig(current.host);
-        if (!config || !current.zoomId) throw new CalendarInputError("Conecta la cuenta anfitriona de Zoom para editar esta reunión.");
-        const remote = await updateZoomMeeting(config, current.zoomId, { title, duration, ...(moved ? { date, time } : {}) });
+        const config = existingMeetingCalendarConfig(current.host);
+        if (!config || !current.zoomId) throw new CalendarInputError("Conecta la cuenta anfitriona para editar esta reunión.");
+        const remote = await updateCalendarMeeting(config, current.zoomId, { title, duration, date, time }, moved);
         if (remote.error) throw new CalendarInputError(remote.error);
       }
       return { meeting: meetingView(row, current.joinUrl), changed: scheduleDetailsChanged, changedForClient };

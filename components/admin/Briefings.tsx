@@ -98,7 +98,7 @@ export function Briefings({ clientKey, data, project, area, onArea, onProject }:
       {!active ? <div className="p-8 text-center text-sm text-muted">
         No hay reuniones para esta selección.
         {(query || mode || status || project || area) && <button type="button" className={link + " ml-2"} onClick={() => { clear(); onArea(""); onProject(""); }}>Limpiar filtros</button>}
-        {!!library.zoom.length && <p className="mt-3"><button type="button" className={link} onClick={() => edit({ zoom: library.zoom[0].id })}>Vincular reunión de Zoom</button></p>}
+        {!!library.zoom.length && <p className="mt-3"><button type="button" className={link} onClick={() => edit({ zoom: library.zoom[0].id })}>Vincular reunión del calendario</button></p>}
       </div> : <div className="grid @3xl:grid-cols-[minmax(245px,32%)_minmax(0,1fr)]">
         <div className="max-h-56 divide-y divide-border overflow-y-auto border-b border-border p-2 @3xl:max-h-[68vh] @3xl:border-r @3xl:border-b-0" aria-label="Historial de reuniones">
           {filtered.map(b => {

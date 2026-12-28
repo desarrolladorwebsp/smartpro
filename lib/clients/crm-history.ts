@@ -38,7 +38,7 @@ export async function recordCalendarArchive(tx: Prisma.TransactionClient, input:
     : await tx.client.findUnique({ where, select: { id: true } });
   if (!linked) return;
 
-  const label = input.kind === "meeting" ? "Reunión de Zoom" : "Actividad";
+  const label = input.kind === "meeting" ? "Reunión en línea" : "Actividad";
   const when = input.start.slice(0, 10).split("-").reverse().join("/") + " " + input.start.slice(11);
   const visible = "En el calendario";
   const trash = "En la papelera";

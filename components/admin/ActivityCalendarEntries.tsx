@@ -1,3 +1,4 @@
+import { meetingLinkLabel, meetingPlatform } from "@/lib/meeting-platform";
 import type { CollectionMarkers } from "./CalendarCollectionRow";
 import { useEffect, useId, useRef, useState } from "react";
 import { AlertTriangle, CalendarClock, CalendarOff, Check, Clapperboard, Clock3, Film, FolderUp, Info, ListTodo, Radio, StickyNote, Trash2, Video, Wallet, X, type LucideIcon } from "lucide-react";
@@ -62,7 +63,7 @@ function background({ background, foreground }: { background: string; foreground
 export function activityCardAppearance(event: ActivityEvent, type?: ActivityTypeChoice) {
   if (event.briefing && !event.meeting) return { Icon: CalendarClock, label: "Reunión · " + event.briefing.modality, style: background(meetingColors) };
   if (event.kind === "meeting") return event.meeting
-    ? { Icon: Video, label: "Reunión de Zoom", style: background(meetingColors) }
+    ? { Icon: Video, label: "Reunión de " + meetingLinkLabel(event.meeting.joinUrl), style: background(meetingColors) }
     : { Icon: CalendarClock, label: "Bloque reservado", style: background(activityCategoryStyles.closure) };
   const category = type?.category ?? "other";
   const isPodcast = event.typeId === podcastTypeId || type?.name.toLocaleLowerCase("es-CL") === "grabar podcast";
@@ -439,11 +440,11 @@ export function ActivityDetails({ event, type, client, clients, meetingDetails, 
         {invitation && <div className="mx-4 mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-sky-200 bg-sky-50/60 px-3 py-2 sm:mx-5">
           <a href={invitation.joinUrl} target="_blank" rel="noopener noreferrer"
             className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-sky-700 px-3 text-sm font-semibold text-white hover:bg-sky-800">
-            <Video size={16} aria-hidden="true" /> Abrir Zoom
+            <Video size={16} aria-hidden="true" /> Abrir {meetingLinkLabel(invitation.joinUrl)}
           </a>
           <CalendarInvitationActions meeting={invitation} />
           <p className="w-full text-xs leading-5 text-sky-950">
-            Entra con tu propia cuenta o como invitado. Si Zoom ofrece «Cambiar», cancela para no desconectar al otro ejecutivo.
+            {meetingPlatform(invitation.joinUrl) === "meet" ? "Entra con tu propia cuenta. Comparte el enlace únicamente con los participantes." : "Entra con tu propia cuenta o como invitado. Si Zoom ofrece «Cambiar», cancela para no desconectar al otro ejecutivo."}
           </p>
         </div>}
         {event.version && canUpdateDetails && <div className="border-t border-border px-4 py-3 sm:px-5">

@@ -5,6 +5,7 @@ import { Bell, Plus, Video } from "lucide-react";
 
 import { CALENDAR_MEETING_REASON_MAX_LENGTH, type CalendarActivity, type CalendarClient, type CalendarParticipant, type CalendarReminder, type CalendarZoomMeeting } from "./calendar-types";
 import { createCalendarReminder, bookCalendarZoomMeeting, updateCalendarReminder, updateCalendarZoomMeeting } from "@/app/dashboard/calendario/actions";
+import { meetingPlatform, meetingPlatformLabel, meetingLinkLabel, type MeetingPlatform } from "@/lib/meeting-platform";
 import { formatCalendarTime } from "@/lib/calendar-slots";
 import { parseCommercialClientId } from "@/lib/clients/commercial-clients";
 import { AccountContactForm } from "./ClientAccountForms";
@@ -16,13 +17,14 @@ function normalizeSearch(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CL");
 }
 
-export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, participants, agencies, initialClientKey, onClose, onSaved, onMeetingSaved, onContactAdded, editing, initialMode, today = date }: {
+export function CalendarSlotDialog({ date, startTime, zoomConfigured, meetConfigured = false, clients, participants, agencies, initialClientKey, onClose, onSaved, onMeetingSaved, onContactAdded, editing, initialMode, today = date }: {
   date: string;
   startTime?: string;
   editing?: CalendarActivity;
   initialMode?: "zoom" | "reminder";
   today?: string;
   zoomConfigured: boolean;
+  meetConfigured?: boolean;
   clients: CalendarClient[];
   participants: CalendarParticipant[];
   agencies: { id: string; name: string; active?: boolean }[];
@@ -35,6 +37,8 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
   const [mode, setMode] = useState<"choose" | "zoom" | "reminder">(() =>
     editing ? ("joinUrl" in editing ? "zoom" : "reminder") : initialMode ?? "choose");
   const editingMeeting = editing && "joinUrl" in editing ? editing : null;
+  const [platform, setPlatform] = useState<MeetingPlatform>(() => editingMeeting ? meetingPlatform(editingMeeting.joinUrl) : zoomConfigured ? "zoom" : "meet");
+  const platformReady = platform === "zoom" ? zoomConfigured : meetConfigured;
   const meetingAgencies = editingMeeting?.agencyIds ?? [];
   const availableAgencies = agencies.filter(({ id, active }) => active !== false || meetingAgencies.includes(id));
   const editingReminder = editing && "note" in editing ? editing : null;
@@ -240,8 +244,8 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
     }
   }
 
-  const title = editingMeeting ? "Editar reunión de Zoom" : editingReminder ? "Editar recordatorio"
-    : mode === "zoom" ? "Reunión por Zoom" : mode === "reminder" ? "Nuevo recordatorio" : "Agregar al calendario";
+  const title = editingMeeting ? "Editar reunión" : editingReminder ? "Editar recordatorio"
+    : mode === "zoom" ? "Reunión en línea" : mode === "reminder" ? "Nuevo recordatorio" : "Agregar al calendario";
 
   function closeContactForm() {
     setAddingContact(false);
@@ -264,7 +268,7 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
             : <p className="text-sm text-muted">{selectedClient?.name}</p>}
           <div className="grid gap-2 sm:grid-cols-2">
             <button type="button" autoFocus onClick={() => setMode("zoom")} className="flex items-center gap-3 rounded-xl border border-border p-3 text-left font-medium hover:bg-primary/10">
-              <Video size={18} className="text-primary" aria-hidden="true" /> Reunión por Zoom
+              <Video size={18} className="text-primary" aria-hidden="true" /> Reunión en línea
             </button>
             <button type="button" onClick={() => setMode("reminder")} className="flex items-center gap-3 rounded-xl border border-border p-3 text-left font-medium hover:bg-primary/10">
               <Bell size={18} className="text-primary" aria-hidden="true" /> Recordatorio
@@ -274,7 +278,7 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
       )}
       {mode === "zoom" && (meeting ? (
         <div className="space-y-3 p-4">
-          <p role="status" className="font-medium text-emerald-700">Reunión agendada en Zoom.</p>
+          <p role="status" className="font-medium text-emerald-700">Reunión agendada en {meetingLinkLabel(meeting.joinUrl)}.</p>
           {deliveries.accessNotice && <p role="status" className="rounded-xl bg-sky-50 p-3 text-sm text-sky-950">{deliveries.accessNotice}</p>}
           <p className="text-sm">{meeting.title} · {meeting.date.split("-").reverse().join("/")} · {formatCalendarTime(meeting.time)} · {meeting.duration} min</p>
           {meeting.reason && <p className="whitespace-pre-wrap wrap-anywhere text-sm text-muted">Motivo: {meeting.reason}</p>}
@@ -302,10 +306,10 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
                 await navigator.clipboard.writeText(meeting.joinUrl);
                 setCopyStatus("Enlace copiado.");
               } catch {
-                setCopyStatus("No se pudo copiar. Puedes abrir el enlace de Zoom.");
+                setCopyStatus("No se pudo copiar. Puedes abrir el enlace de la reunión.");
               }
             }}>Copiar enlace</button>
-            <a href={meeting.joinUrl} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-primary">Abrir Zoom</a>
+            <a href={meeting.joinUrl} target="_blank" rel="noopener noreferrer" className="text-sm font-semibold text-primary">Abrir {meetingLinkLabel(meeting.joinUrl)}</a>
           </div>
           {copyStatus && <p role="status" className="text-sm text-muted">{copyStatus}</p>}
         </div>
@@ -325,6 +329,13 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
               <p className="text-sm text-muted">{date.split("-").reverse().join("/")} · {timeLabel} · Hora de Chile</p>
             </> : <CalendarScheduleFields initialDate={date} minDate={date < today ? date : today}
               initialTime={editingMeeting?.time} activityId={editingMeeting?.id} kind="zoom" />}
+            <label className="block text-sm font-medium">
+              Canal de reunión
+              <select name="meetingPlatform" className="dashboard-field mt-1.5" value={platform} disabled={Boolean(editingMeeting) || pending} onChange={event => setPlatform(event.target.value as MeetingPlatform)}>
+                <option value="zoom" disabled={!zoomConfigured && !editingMeeting}>Zoom</option>
+                <option value="meet" disabled={!meetConfigured && !editingMeeting}>Google Meet{!meetConfigured && !editingMeeting ? " (sin conectar)" : ""}</option>
+              </select>
+            </label>
             <label className="block text-sm font-medium">
               Título
               <input name="title" required maxLength={191} defaultValue={editingMeeting?.title ?? "Reunión SmartPro"} className="dashboard-field mt-1.5" />
@@ -360,15 +371,15 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, clients, p
             </fieldset>
             {notificationFields}
             <CalendarZoomConflict {...zoomSchedule} participants={participants} meetingId={editingMeeting?.id} />
-            {!zoomConfigured && <p className="text-sm text-muted">Conecta la cuenta de Zoom para agendar.</p>}
+            {!platformReady && <p className="text-sm text-muted">Conecta la cuenta de {meetingPlatformLabel(platform)} para agendar.</p>}
           </div>
           <DashboardFormFooter error={error}>
             <div className="flex justify-end gap-2">
               <button type="button" disabled={pending} onClick={onClose}
                 className="h-9 rounded-full border border-border px-4 text-sm font-medium">Cancelar</button>
-              <button type="submit" disabled={pending || !zoomConfigured}
+              <button type="submit" disabled={pending || !platformReady}
                 className="h-9 rounded-full bg-primary px-4 text-sm font-semibold text-white disabled:opacity-60">
-                {pending ? (editing ? "Guardando…" : "Agendando…") : (editing ? "Guardar cambios" : "Agendar en Zoom")}
+                {pending ? (editing ? "Guardando…" : "Agendando…") : (editing ? "Guardar cambios" : "Agendar en " + meetingPlatformLabel(platform))}
               </button>
             </div>
           </DashboardFormFooter>

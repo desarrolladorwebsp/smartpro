@@ -1,3 +1,4 @@
+import { meetingPlatform } from "../meeting-platform";
 import { calendarToday } from "../calendar-slots";
 import { prisma } from "../db";
 import { upcomingZoomStatuses, type ClientZoomMeeting } from "./zoom-meetings";
@@ -17,9 +18,9 @@ export async function listClientZoomMeetings(viewer: { email: string; role: "ADM
       status: { in: [...upcomingZoomStatuses] },
       ...(viewer.role !== "ADMIN" && { ownerEmail: viewer.email.toLowerCase() }),
     },
-    select: { clientKey: true, date: true, time: true, duration: true, status: true },
+    select: { joinUrl: true, clientKey: true, date: true, time: true, duration: true, status: true },
   });
 
-  return meetings.flatMap(({ clientKey, date, ...meeting }) =>
-    clientKey ? [{ ...meeting, clientKey, date: date.toISOString().slice(0, 10) }] : []);
+  return meetings.flatMap(({ clientKey, date, joinUrl, ...meeting }) =>
+    clientKey ? [{ ...meeting, platform: meetingPlatform(joinUrl), clientKey, date: date.toISOString().slice(0, 10) }] : []);
 }

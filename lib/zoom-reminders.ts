@@ -1,3 +1,4 @@
+import { meetingLinkLabel } from "./meeting-platform";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import type { CalendarZoomMeeting, Prisma } from "@prisma/client";
 import { getContactWhatsAppUrl } from "./contact/whatsapp";
@@ -67,15 +68,16 @@ async function remind(m: CalendarZoomMeeting, send: typeof sendEmail) {
   const chat = getContactWhatsAppUrl(owner?.phone);
   const appUrl = getAppUrl();
   const subject = "Recordatorio de tu reunión con SmartPro · " + m.time;
+  const channel = meetingLinkLabel(m.joinUrl, m.host);
   const content = renderCorporateEmail({
-    ...brand, appUrl, title: subject, preheader: "Tu reunión de Zoom comienza pronto. Confirma tu asistencia.",
+    ...brand, appUrl, title: subject, preheader: "Tu reunión de " + channel + " comienza pronto. Confirma tu asistencia.",
     heading: "Tu reunión comienza pronto", greeting: client.name ? "Hola, " + client.name + "." : "Hola.",
-    intro: "Te esperamos en Zoom para tu reunión con SmartPro.",
+    intro: "Te esperamos en " + channel + " para tu reunión con SmartPro.",
     details: [...details(m), ...(owner ? [{ label: "Organiza", value: [owner.firstName, owner.lastName].filter(Boolean).join(" ") }] : [])],
     actionText: "Puedes confirmar tu asistencia hasta el inicio de la reunión.",
     cta: { tone: "green", label: "Confirmar asistencia", href: appUrl + "/confirmar-reunion#" + token },
     additionalButtons: [
-      { tone: "blue", label: "Ingresar a Zoom", href: m.joinUrl },
+      { tone: "blue", label: "Ingresar a " + channel, href: m.joinUrl },
       ...(chat ? [{ tone: "red" as const, label: "No podré asistir", href: chat }] : []),
     ],
     notices: [chat ? "Si no puedes asistir, el último botón abre WhatsApp para hablar con quien organizó la reunión. La reserva seguirá vigente hasta que la gestione el equipo." :

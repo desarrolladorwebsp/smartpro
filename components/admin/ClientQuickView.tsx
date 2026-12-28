@@ -1,5 +1,7 @@
 "use client";
 
+import { meetingLinkLabel } from "@/lib/meeting-platform";
+
 import { CalendarPlus, FileText, Plus, Video, X } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa6";
 import Link from "next/link";
@@ -128,7 +130,7 @@ export function ClientQuickView({ client, nextZoom, calendarMinute, onClose, onS
             </div>
             {nextZoom && <ClientZoomMeetingBadge meeting={nextZoom} />}
             {nextMeeting?.joinUrl && <a href={nextMeeting.joinUrl} target="_blank" rel="noopener noreferrer" className={`${primaryButton} sm:ml-auto`}>
-              <Video size={16} aria-hidden="true" /> Unirse a Zoom
+              <Video size={16} aria-hidden="true" /> Unirse a reunión
             </a>}
           </div>
           {chats.size === 1 && <a className={chatButton} href={chats.keys().next().value}
@@ -222,7 +224,7 @@ export function ClientQuickView({ client, nextZoom, calendarMinute, onClose, onS
                 className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-primary/10 p-3.5 text-sm">
                 <div><p className="font-semibold">{meeting.title}</p><p className="mt-1 text-muted">{meetingLabel(meeting)}</p></div>
                 {meeting.id !== nextMeeting?.id && meeting.joinUrl && (
-                  <a href={meeting.joinUrl} target="_blank" rel="noopener noreferrer" className={secondaryButton}>Unirse a Zoom</a>
+                  <a href={meeting.joinUrl} target="_blank" rel="noopener noreferrer" className={secondaryButton}>Unirse a {meetingLinkLabel(meeting.joinUrl)}</a>
                 )}
               </li>)}
             </ul>}

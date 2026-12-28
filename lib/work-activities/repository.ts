@@ -1,3 +1,4 @@
+import { meetingLinkLabel } from "../meeting-platform";
 import { auditActivity } from "../tracking/audit";
 import { briefingEvents } from "../tracking/briefing-events";
 import { briefHref } from "../tracking/briefings";
@@ -151,7 +152,7 @@ export async function listWorkActivityEvents(
       start: activityTime(start), end: activityTime(end), assigneeIds,
       ...(linked && {
         clientKey: linked.clientKey, status: meeting.status,
-        briefing: { href: briefHref(linked.clientKey, linked.id), modality: "Zoom", status: "" },
+        briefing: { href: briefHref(linked.clientKey, linked.id), modality: meetingLinkLabel(meeting.joinUrl), status: "" },
       }),
       ...(canView && { status: meeting.status, version: meeting.agendaVersion ?? "initial",
         agencyIds: meeting.agencies.map(({ agencyId }) => agencyId).sort(),

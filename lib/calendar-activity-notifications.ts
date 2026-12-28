@@ -1,3 +1,4 @@
+import { meetingLinkLabel } from "./meeting-platform";
 import type { CalendarLink, CalendarActivity } from "@/components/admin/calendar-types";
 import type { PrismaClient } from "@prisma/client";
 import { getAppUrl } from "./app-url";
@@ -95,7 +96,7 @@ function buildActivityEmail(
   activity: CalendarActivity, change: "created" | "updated" | "deleted", internal: boolean, reason?: string,
 ) {
   if ("joinUrl" in activity && change === "updated") return buildZoomInvitationEmail(activity, getAppUrl(), true, reason);
-  const label = "joinUrl" in activity ? "Reunión de Zoom" : "Recordatorio";
+  const label = "joinUrl" in activity ? "Reunión de " + meetingLinkLabel(activity.joinUrl) : "Recordatorio";
   const status = change === "deleted" ? ("joinUrl" in activity ? "cancelada" : "cancelado") :
     change === "updated" ? "actualizado" : "agendado";
   const title = `${label} ${status}`;

@@ -19,7 +19,7 @@ export type Minutes = Record<keyof typeof noteFields, string> & {
   contacts: string[]; guests: string; recording: string; commitments: Commitment[];
 };
 export type ZoomChoice = {
-  id: string; title: string; date: string; time: string; duration: number; status: ActivityStatus;
+  id: string; title: string; date: string; time: string; duration: number; status: ActivityStatus; modality?: "Zoom" | "Google Meet";
   contactId: string | null; participants: string[]; notes: string; version: string;
 };
 export type Brief = {

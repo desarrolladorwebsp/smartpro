@@ -2,7 +2,7 @@ import type { WorkActivityStatus } from "@prisma/client";
 
 export const upcomingZoomStatuses = ["pending", "confirmed"] as const;
 
-export type ZoomMeetingTime = { date: string; time: string; duration: number; status: WorkActivityStatus };
+export type ZoomMeetingTime = { platform?: "zoom" | "meet"; date: string; time: string; duration: number; status: WorkActivityStatus };
 export type ClientZoomMeeting = ZoomMeetingTime & { clientKey: string };
 
 export function isCurrentZoomMeeting(meeting: ZoomMeetingTime, now: number) {

@@ -406,12 +406,13 @@ function Timeline({ markers, columns, view, selected, ready, startHour, endHour,
 type CalendarEditor = { mode: "zoom" | "reminder"; date: string; event?: CalendarReminder | CalendarZoomMeeting };
 
 export function ActivityCalendar({ today, initialDate, initialClient, initialMeeting, openNewMeeting, executives, clients: initialClients,
-  agencies, initialTypes, initialEvents, zoomConfigured, meetings, reminders, collectionDues, showCollectionExecutive,
+  agencies, initialTypes, initialEvents, zoomConfigured, meetConfigured, meetings, reminders, collectionDues, showCollectionExecutive,
   executiveId, initiallyOnlyMyMeetings }: {
   today: string; initialDate: string; initialClient: string; initialMeeting?: CalendarZoomMeeting; openNewMeeting: boolean;
   executives: ActivityChoice[]; clients: CalendarClient[]; agencies: ActivityChoice[];
   initialTypes: ActivityTypeChoice[]; initialEvents: ActivityEvent[];
-  zoomConfigured: boolean; meetings: CalendarZoomMeeting[]; reminders: CalendarReminder[];
+  zoomConfigured: boolean;
+  meetConfigured?: boolean; meetings: CalendarZoomMeeting[]; reminders: CalendarReminder[];
   collectionDues: CalendarCollectionDue[]; showCollectionExecutive: boolean;
   executiveId: string; initiallyOnlyMyMeetings: boolean;
 }) {
@@ -643,7 +644,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
       setPendingSchedule(null);
       const message = meetingStatus === "cancelled" ? "Reunión cancelada. Se liberó el horario."
         : meetingStatus ? "Reunión reactivada. El cambio quedó registrado en el historial."
-          : meetingChange ? "Horario de Zoom actualizado. El cambio quedó registrado en el historial."
+          : meetingChange ? "Horario de la reunión actualizado. El cambio quedó registrado en el historial."
             : "Horario actualizado. El cambio quedó registrado en Notas.";
       setNotice([message, meetingChange?.accessNotice, meetingChange?.notificationFailed && "Algunos avisos no se pudieron enviar."].filter(Boolean).join(" "));
       announceCalendarChange();
@@ -831,7 +832,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
               {matching.map((event) => <li key={stackEventKey(event)} className="flex flex-wrap items-center justify-between gap-2 py-3">
                 <div className="min-w-0">
                   <p className="break-words font-semibold">{event.title}</p>
-                  <p className="text-sm text-muted">{event.kind === "meeting" ? "Reunión de Zoom" : "Actividad"} · {fullDate.format(parseCalendarDate(event.start.slice(0, 10))!)} · {eventTimeLabel(event)}</p>
+                  <p className="text-sm text-muted">{event.kind === "meeting" ? "Reunión en línea" : "Actividad"} · {fullDate.format(parseCalendarDate(event.start.slice(0, 10))!)} · {eventTimeLabel(event)}</p>
                   <p className="text-sm text-muted">{event.assigneeIds.map((id) => names.get(id)).filter(Boolean).join(", ")}</p>
                 </div>
                 <button type="button" className={button} disabled={restoring !== null} aria-label={`Recuperar ${event.title}`} onClick={() => void restoreActivity(event)}>
@@ -868,7 +869,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
         <button type="button" className={button} onClick={() => {
           setChoosingEvent(false);
           setCalendarEditor({ mode: "zoom", date: selected });
-        }}><Video size={16} aria-hidden="true" /> Reunión de Zoom</button>
+        }}><Video size={16} aria-hidden="true" /> Reunión en línea</button>
         <button type="button" className={button} onClick={() => {
           setChoosingEvent(false);
           setCalendarEditor({ mode: "reminder", date: selected });
@@ -903,7 +904,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
         router.refresh();
       }} />}
     {calendarEditor && <CalendarSlotDialog initialMode={calendarEditor.mode} date={calendarEditor.date} today={today}
-      editing={calendarEditor.event} zoomConfigured={zoomConfigured} clients={clients} participants={executives} agencies={agencies}
+      editing={calendarEditor.event} zoomConfigured={zoomConfigured} meetConfigured={meetConfigured} clients={clients} participants={executives} agencies={agencies}
       initialClientKey={clientFilter} onClose={() => setCalendarEditor(null)}
       onContactAdded={(id, contact) => setAddedContacts((current) => ({ ...current, [id]: [...(current[id] ?? []), contact] }))}
       onSaved={(reminder, message) => {

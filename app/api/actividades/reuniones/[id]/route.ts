@@ -11,7 +11,7 @@ import { prisma } from "@/lib/db";
 import { listAssignableExecutives } from "@/lib/executives/repository";
 import { getExecutiveDisplayName } from "@/lib/executives/types";
 import { activityStatusLabels, activityStatuses, activityTime, meetingArchiveCancelsZoom, meetingHasEnded, parseActivityTime } from "@/lib/work-activities/calendar";
-import { createZoomMeeting, deleteZoomMeeting, updateZoomMeeting, zoomCalendarConfig } from "@/lib/zoom-calendar";
+import { createCalendarMeeting, deleteCalendarMeeting, updateCalendarMeeting, existingMeetingCalendarConfig } from "@/lib/meeting-calendar";
 
 const headers = { "Cache-Control": "private, no-store" };
 const changeInput = z.object({
@@ -160,27 +160,27 @@ export async function PATCH(request: Request, { params }: MeetingRoute) {
       }
       let accessNotice: string | undefined;
       if ((cancelZoom && meeting.zoomId) || rebooking || schedule.changed) {
-        const config = zoomCalendarConfig(meeting.host);
-        if (!config) throw new CalendarInputError("Conecta la cuenta anfitriona de Zoom para guardar este cambio.");
+        const config = existingMeetingCalendarConfig(meeting.host);
+        if (!config) throw new CalendarInputError("Conecta la cuenta anfitriona para guardar este cambio.");
         if (rebooking) {
-          const remote = await createZoomMeeting(config, { ...schedule, title: meeting.title });
+          const remote = await createCalendarMeeting(config, { ...schedule, id: requestId, title: meeting.title });
           if (remote.status !== "created") {
             throw new CalendarInputError(remote.status !== "unknown" ? remote.error
-              : "Zoom no confirmó la reactivación. Revisa la cuenta anfitriona antes de volver a intentarlo.");
+              : "El proveedor no confirmó la reactivación. Revisa la cuenta anfitriona antes de volver a intentarlo.");
           }
           accessNotice = remote.accessNotice;
           changed = await tx.calendarZoomMeeting.update({ where, data: { zoomId: remote.zoomId, joinUrl: remote.joinUrl } });
         } else {
-          if (!meeting.zoomId) throw new CalendarInputError("La reunión no tiene un identificador en Zoom.");
-          const remote = cancelZoom ? await deleteZoomMeeting(config, meeting.zoomId)
-            : await updateZoomMeeting(config, meeting.zoomId, {
+          if (!meeting.zoomId) throw new CalendarInputError("La reunión no tiene un identificador en el proveedor.");
+          const remote = cancelZoom ? await deleteCalendarMeeting(config, meeting.zoomId, meeting.joinUrl ?? "")
+            : await updateCalendarMeeting(config, meeting.zoomId, {
               title: meeting.title, duration: schedule.duration,
-              ...(schedule.start !== schedule.oldStart && { date: schedule.date, time: schedule.time }),
-            });
+              date: schedule.date, time: schedule.time,
+            }, schedule.start !== schedule.oldStart);
           if (remote.error) throw new CalendarInputError(remote.error);
         }
       } else if (cancelZoom && meeting.joinUrl) {
-        throw new CalendarInputError("La reunión no tiene un identificador en Zoom.");
+        throw new CalendarInputError("La reunión no tiene un identificador en el proveedor.");
       }
       return { meeting: changed, accessNotice, noticeKind: cancelZoom ? "deleted" as const : schedule.changed || rebooking ? "updated" as const : undefined };
     }, { timeout: 30_000 });
