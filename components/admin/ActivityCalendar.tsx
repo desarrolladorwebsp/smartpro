@@ -867,14 +867,17 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
           setChoosingEvent(false);
           setEditing({ start: selected + "T09:00" });
         }}><CalendarClock size={16} aria-hidden="true" /> Actividad interna</button>
-        {(["zoom", "meet"] as const).map((platform) => (
+        {([
+          { platform: "zoom", label: "Reunión de Zoom", enabled: zoomConfigured },
+          { platform: "meet", label: "Reunión de Meet", enabled: meetConfigured },
+        ] as const).map(({ platform, label, enabled }) => (
           <button key={platform} type="button" className={`${button} disabled:opacity-50`}
-            disabled={platform === "meet" ? !meetConfigured : !zoomConfigured}
+            disabled={!enabled}
             onClick={() => {
               setChoosingEvent(false);
               setCalendarEditor({ mode: "zoom", platform, date: selected });
             }}>
-            <Video size={16} aria-hidden="true" /> Reunión de {platform === "meet" ? "Meet" : "Zoom"}
+            <Video size={16} aria-hidden="true" /> {label}
           </button>
         ))}
         <button type="button" className={button} onClick={() => {
