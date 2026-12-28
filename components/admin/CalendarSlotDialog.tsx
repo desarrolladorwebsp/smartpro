@@ -17,10 +17,11 @@ function normalizeSearch(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CL");
 }
 
-export function CalendarSlotDialog({ date, startTime, zoomConfigured, meetConfigured = false, clients, participants, agencies, initialClientKey, onClose, onSaved, onMeetingSaved, onContactAdded, editing, initialMode, today = date }: {
+export function CalendarSlotDialog({ date, startTime, zoomConfigured, meetConfigured = false, clients, participants, agencies, initialClientKey, onClose, onSaved, onMeetingSaved, onContactAdded, editing, initialMode, initialPlatform, today = date }: {
   date: string;
   startTime?: string;
   editing?: CalendarActivity;
+  initialPlatform?: MeetingPlatform;
   initialMode?: "zoom" | "reminder";
   today?: string;
   zoomConfigured: boolean;
@@ -37,7 +38,7 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, meetConfig
   const [mode, setMode] = useState<"choose" | "zoom" | "reminder">(() =>
     editing ? ("joinUrl" in editing ? "zoom" : "reminder") : initialMode ?? "choose");
   const editingMeeting = editing && "joinUrl" in editing ? editing : null;
-  const [platform, setPlatform] = useState<MeetingPlatform>(() => editingMeeting ? meetingPlatform(editingMeeting.joinUrl) : zoomConfigured ? "zoom" : "meet");
+  const [platform, setPlatform] = useState<MeetingPlatform>(() => editingMeeting ? meetingPlatform(editingMeeting.joinUrl) : initialPlatform ?? (zoomConfigured ? "zoom" : "meet"));
   const platformReady = platform === "zoom" ? zoomConfigured : meetConfigured;
   const meetingAgencies = editingMeeting?.agencyIds ?? [];
   const availableAgencies = agencies.filter(({ id, active }) => active !== false || meetingAgencies.includes(id));

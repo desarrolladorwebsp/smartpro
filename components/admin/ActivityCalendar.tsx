@@ -11,6 +11,7 @@ import { ActivityAgendaEntry, ActivityMobileAgenda } from "@/components/admin/Ac
 import { useSearchParams } from "next/navigation";
 import { saveAgendaMeeting } from "@/components/admin/AgendaMeetingActions";
 import { CalendarOperationsDialog } from "./CalendarOperationsDialog";
+import { meetingPlatformLabel, type MeetingPlatform } from "@/lib/meeting-platform";
 import { CalendarSlotDialog } from "./CalendarSlotDialog";
 import { DeleteActivityDialog } from "./DashboardCalendar";
 import type { CalendarClient, CalendarReminder, CalendarZoomMeeting } from "./calendar-types";
@@ -403,7 +404,7 @@ function Timeline({ markers, columns, view, selected, ready, startHour, endHour,
   </>;
 }
 
-type CalendarEditor = { mode: "zoom" | "reminder"; date: string; event?: CalendarReminder | CalendarZoomMeeting };
+type CalendarEditor = { platform?: MeetingPlatform; mode: "zoom" | "reminder"; date: string; event?: CalendarReminder | CalendarZoomMeeting };
 
 export function ActivityCalendar({ today, initialDate, initialClient, initialMeeting, openNewMeeting, executives, clients: initialClients,
   agencies, initialTypes, initialEvents, zoomConfigured, meetConfigured, meetings, reminders, collectionDues, showCollectionExecutive,
@@ -861,15 +862,21 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
       {!showTrash && <ActivityLegend showMeetings={eventFilter !== "activity"} showConflicts={visible.some((event) => event.conflicts?.length)} />}
     </section>
     {choosingEvent && <DashboardFormModal eyebrow="Calendario" title="Agregar al calendario" onClose={() => setChoosingEvent(false)}>
-      <div className="flex flex-wrap gap-2 p-4">
+      <div className="grid grid-cols-1 gap-2 p-4 sm:grid-cols-2">
         <button type="button" className={button} onClick={() => {
           setChoosingEvent(false);
           setEditing({ start: selected + "T09:00" });
         }}><CalendarClock size={16} aria-hidden="true" /> Actividad interna</button>
-        <button type="button" className={button} onClick={() => {
-          setChoosingEvent(false);
-          setCalendarEditor({ mode: "zoom", date: selected });
-        }}><Video size={16} aria-hidden="true" /> Reunión en línea</button>
+        {(["zoom", "meet"] as const).map((platform) => (
+          <button key={platform} type="button" className={`${button} disabled:opacity-50`}
+            disabled={platform === "meet" ? !meetConfigured : !zoomConfigured}
+            onClick={() => {
+              setChoosingEvent(false);
+              setCalendarEditor({ mode: "zoom", platform, date: selected });
+            }}>
+            <Video size={16} aria-hidden="true" /> Reunión de {meetingPlatformLabel(platform)}
+          </button>
+        ))}
         <button type="button" className={button} onClick={() => {
           setChoosingEvent(false);
           setCalendarEditor({ mode: "reminder", date: selected });
@@ -903,7 +910,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
         setNotice(["Recordatorio eliminado.", message].filter(Boolean).join(" "));
         router.refresh();
       }} />}
-    {calendarEditor && <CalendarSlotDialog initialMode={calendarEditor.mode} date={calendarEditor.date} today={today}
+    {calendarEditor && <CalendarSlotDialog initialMode={calendarEditor.mode} initialPlatform={calendarEditor.platform} date={calendarEditor.date} today={today}
       editing={calendarEditor.event} zoomConfigured={zoomConfigured} meetConfigured={meetConfigured} clients={clients} participants={executives} agencies={agencies}
       initialClientKey={clientFilter} onClose={() => setCalendarEditor(null)}
       onContactAdded={(id, contact) => setAddedContacts((current) => ({ ...current, [id]: [...(current[id] ?? []), contact] }))}
