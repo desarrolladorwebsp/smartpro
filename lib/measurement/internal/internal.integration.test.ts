@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
+import { PrismaMariaDb } from "@prisma/adapter-mariadb";
+import { PrismaClient } from "@prisma/client";
 import { CONTEXT_HEADER, serializeContext } from "./contract";
 
 test("MariaDB stores and deduplicates visits, validates order attribution and keeps sites isolated", async () => {
@@ -12,10 +14,16 @@ test("MariaDB stores and deduplicates visits, validates order attribution and ke
   delete process.env.DB_HOST;
   process.env.ADMIN_SESSION_SECRET = "test-fixture-secret";
   process.env.WEBPAY_ENV = "production"; // Only selected for report verification; no gateway is invoked.
-  const { getPrismaClient } = await import("../../db");
+  // Multiple serverless instances have independent connections even when each pool is limited to one.
+  const db = new PrismaClient({ adapter: new PrismaMariaDb({
+    host: url.hostname, port: Number(url.port || 3306), database: url.pathname.slice(1),
+    user: decodeURIComponent(url.username), password: decodeURIComponent(url.password), connectionLimit: 6,
+  }) });
+  const cache = globalThis as typeof globalThis & { prisma?: PrismaClient | null };
+  const previous = cache.prisma;
+  cache.prisma = db;
   const { recordBrowserEvent, recordContactConversion, attributeOrder } = await import("./repository");
   const { getAnalyticsReport } = await import("./report-repository");
-  const db = getPrismaClient(); assert.ok(db);
   const session = { id: randomUUID(), visitorId: randomUUID(), landingPath: "/", channel: "organic" as const, source: "Google",
     campaign: "semana-test", ad: "video", device: "mobile" as const };
   const event = { id: randomUUID(), name: "page_view" as const, path: "/" };
@@ -28,6 +36,18 @@ test("MariaDB stores and deduplicates visits, validates order attribution and ke
     assert.equal(await recordBrowserEvent(session, event), true);
     assert.equal(await db.analyticsEvent.count({ where: { siteId: "smartpro", id: event.id } }), 1);
     assert.equal(await recordBrowserEvent({ ...session, visitorId: randomUUID() }, { ...event, id: randomUUID() }), false);
+    // Scroll and section observers can report several events in the same frame.
+    const burst = Array.from({ length: 12 }, () => ({
+      id: randomUUID(), name: "section_view" as const, path: "/", detail: "contacto",
+    }));
+    const writes = await Promise.allSettled([...burst, burst[0]].map(item => recordBrowserEvent(session, item)));
+    for (const result of writes) {
+      if (result.status === "rejected") throw result.reason;
+      assert.equal(result.value, true);
+    }
+    assert.equal(await db.analyticsEvent.count({
+      where: { siteId: "smartpro", sessionId: session.id, name: "section_view" },
+    }), burst.length);
     await recordBrowserEvent(session, { id: randomUUID(), name: "form_start", path: "/" });
     await recordBrowserEvent(session, { id: randomUUID(), name: "visible_time", path: "/", value: 15 });
     await recordBrowserEvent(session, { id: randomUUID(), name: "contact_click", path: "/", detail: "whatsapp" });
@@ -51,6 +71,7 @@ test("MariaDB stores and deduplicates visits, validates order attribution and ke
     assert.equal(after.revenue, before.revenue + 1190);
     assert.equal((await getAnalyticsReport(other, 30)).report.sessions, 1);
   } finally {
+    cache.prisma = previous;
     await db.analyticsSession.deleteMany({ where: { siteId: "smartpro", id: session.id } });
     await db.analyticsSite.deleteMany({ where: { id: other } });
     await db.order.deleteMany({ where: { id: orderId } });

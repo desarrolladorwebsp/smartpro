@@ -39,7 +39,17 @@ export async function rateAllowed(request: Request, now = Date.now()) {
 
 async function ensureSession(tx: Transaction, session: SessionContext, now = new Date()) {
   const { id, visitorId, landingPath, channel, source, campaign, ad, device } = session;
-  await tx.analyticsSession.createMany({ data: { siteId: SMARTPRO_SITE, id, visitorId, landingPath, channel, source, campaign, ad, device, startedAt: now, lastSeenAt: now }, skipDuplicates: true });
+  // Lock this session for writing up front. INSERT IGNORE takes a shared lock
+  // on duplicates, so simultaneous events can deadlock when updating lastSeenAt.
+  // On conflict preserve the original visitor, attribution and activity time.
+  await tx.$executeRaw`
+    INSERT INTO AnalyticsSession
+      (siteId, id, visitorId, landingPath, channel, source, campaign, ad, device, startedAt, lastSeenAt)
+    VALUES
+      (${SMARTPRO_SITE}, ${id}, ${visitorId}, ${landingPath}, ${channel}, ${source},
+       ${campaign ?? null}, ${ad ?? null}, ${device ?? null}, ${now}, ${now})
+    ON DUPLICATE KEY UPDATE id = id
+  `;
   const existing = await tx.analyticsSession.findUnique({ where: { siteId_id: { siteId: SMARTPRO_SITE, id } }, select: { visitorId: true, lastSeenAt: true } });
   return Boolean(existing && existing.visitorId === visitorId && now.getTime() - existing.lastSeenAt.getTime() <= SESSION_IDLE_MS + 5 * 60_000);
 }
