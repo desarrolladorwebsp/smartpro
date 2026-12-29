@@ -1,7 +1,7 @@
-import { SESSION_IDLE_MS } from "./contract";
+import { fieldLabels, SESSION_IDLE_MS } from "./contract";
 
-export type SessionRow = { id: string; visitorId: string; landingPath: string; channel: string; source: string; startedAt: Date; lastSeenAt: Date };
-export type EventGroup = { sessionId: string; name: string; path: string; count: number };
+export type SessionRow = { id: string; visitorId: string; landingPath: string; channel: string; source: string; startedAt: Date; lastSeenAt: Date; device?: string | null; campaign?: string | null; ad?: string | null };
+export type EventGroup = { sessionId: string; name: string; path: string; count: number; detail?: string | null; value?: number | null; lastAt?: Date | null };
 export type PaidOrder = { sessionId: string; value: number };
 export type VitalRow = { metric: string | null; value: number | null; path: string };
 
@@ -16,34 +16,85 @@ function counts(map: Map<string, number>) {
   return Array.from(map, ([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
 }
 
+const actionLabels: Record<string, string> = {
+  section_view: "Sección visible", scroll_depth: "Desplazamiento", contact_click: "Clic de contacto",
+  view_content: "Consulta de servicio o plan", service_outbound: "Salida a sitio de servicio",
+  schedule_click: "Clic en agendar", schedule_complete: "Reserva informada por Calendly",
+  quote_prepared: "Cotización preparada", payment_started: "Inicio de pago",
+};
+const deviceLabels: Record<string, string> = { mobile: "Móvil", tablet: "Tableta", desktop: "Escritorio" };
+
 export function calculateReport(sessions: SessionRow[], events: EventGroup[], paidOrders: PaidOrder[], vitals: VitalRow[], now = new Date()) {
   const bySession = new Map<string, Map<string, number>>();
   const pages = new Map<string, number>();
   const errors = new Map<string, number>();
+  const lastFields = new Map<string, { at: number; label: string }>();
+  const exits = new Map<string, number>();
+  const devices = new Map<string, number>();
+  const interactions = new Map<string, number>();
+  const campaigns = new Map<string, { source: string; campaign: string; ad: string; sessions: number; forms: number; completed: number; purchases: number }>();
+  let visibleSeconds = 0;
   for (const event of events) {
     const summary = bySession.get(event.sessionId) ?? new Map<string, number>();
     summary.set(event.name, (summary.get(event.name) ?? 0) + event.count);
     bySession.set(event.sessionId, summary);
     const target = event.name === "page_view" ? pages : event.name === "not_found" ? errors : null;
     if (target) target.set(event.path, (target.get(event.path) ?? 0) + event.count);
+    if (event.name === "visible_time") visibleSeconds += event.value ?? 0;
+    if (event.name === "form_field" && event.detail && event.lastAt) {
+      const label = fieldLabels[event.detail as keyof typeof fieldLabels];
+      const at = event.lastAt.getTime();
+      if (label && at > (lastFields.get(event.sessionId)?.at ?? 0)) lastFields.set(event.sessionId, { at, label });
+    }
+    if (actionLabels[event.name]) {
+      const label = actionLabels[event.name] + (event.detail ? " · " + event.detail + (event.name === "scroll_depth" ? "%" : "") : "");
+      interactions.set(label, (interactions.get(label) ?? 0) + event.count);
+    }
   }
   const paid = new Map<string, number>();
   for (const order of paidOrders) paid.set(order.sessionId, (paid.get(order.sessionId) ?? 0) + 1);
   const origins = new Map<string, number>();
   const landingPages = new Map<string, { sessions: number; conversions: number; leads: number; orders: number }>();
   const trend = new Map<string, { sessions: number; views: number }>();
+  let formViews = 0, attempts = 0, invalid = 0, failed = 0, completed = 0, abandonedForms = 0, activeForms = 0, payments = 0;
   let totalViews = 0, mature = 0, abandoned = 0, forms = 0, leads = 0, formConversions = 0, carts = 0, matureCarts = 0, abandonedCarts = 0, checkouts = 0, converted = 0, measuredSessions = 0;
   const dayLabel = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" });
   for (const session of sessions) {
     const record = bySession.get(session.id);
     const count = (name: string) => record?.get(name) ?? 0;
     const views = count("page_view");
-    const form = count("form_start") > 0;
     const lead = count("lead");
+    const submitted = count("form_submitted") > 0 || lead > 0;
+    const attempted = count("form_attempt") > 0 || submitted;
+    const form = count("form_start") > 0 || attempted;
     const cart = count("cart_start") > 0 || count("checkout_start") > 0;
     const purchases = paid.get(session.id) ?? 0;
     const conversion = lead + purchases > 0;
     const expired = now.getTime() - session.lastSeenAt.getTime() >= SESSION_IDLE_MS;
+    formViews += Number(form || count("form_view") > 0);
+    attempts += Number(attempted);
+    invalid += Number(count("form_invalid") > 0);
+    failed += Number(count("form_error") > 0);
+    completed += Number(submitted);
+    payments += Number(count("payment_started") > 0);
+    if (form && !submitted) {
+      if (expired) {
+        abandonedForms++;
+        const field = lastFields.get(session.id)?.label ?? "Sin campo registrado";
+        exits.set(field, (exits.get(field) ?? 0) + 1);
+      } else activeForms++;
+    }
+    const device = deviceLabels[session.device ?? ""] ?? "Sin dato";
+    devices.set(device, (devices.get(device) ?? 0) + 1);
+    const campaign = session.campaign ?? "Sin campaña";
+    const ad = session.ad ?? "—";
+    const key = JSON.stringify([session.source, campaign, ad]);
+    const group = campaigns.get(key) ?? { source: session.source, campaign, ad, sessions: 0, forms: 0, completed: 0, purchases: 0 };
+    group.sessions++;
+    group.forms += Number(form);
+    group.completed += Number(submitted);
+    group.purchases += purchases;
+    campaigns.set(key, group);
     totalViews += views;
     leads += lead;
     forms += Number(form);
@@ -55,7 +106,8 @@ export function calculateReport(sessions: SessionRow[], events: EventGroup[], pa
       measuredSessions++;
       if (expired) {
         mature++;
-        if (views === 1 && !count("engaged") && !form && !cart && !conversion) abandoned++;
+        const interaction = Object.keys(actionLabels).some(key => key !== "section_view" && count(key));
+        if (views === 1 && !count("engaged") && !interaction && !form && !cart && !conversion) abandoned++;
       }
       if (conversion) converted++;
       const landing = landingPages.get(session.landingPath) ?? { sessions: 0, conversions: 0, leads: 0, orders: 0 };
@@ -94,7 +146,10 @@ export function calculateReport(sessions: SessionRow[], events: EventGroup[], pa
     vitalDetails, vitalsByPath,
     notFound: Array.from(errors.values()).reduce((total, count) => total + count, 0),
     errors: counts(errors).slice(0, 15),
-    forms, leads, formConversions, formRate: percentage(formConversions, forms),
+    forms, leads, formConversions, formRate: percentage(completed, forms),
+    formViews, attempts, invalid, failed, completed, abandonedForms, activeForms, payments,
+    exits: counts(exits), devices: counts(devices), interactions: counts(interactions), visibleSeconds,
+    campaigns: Array.from(campaigns.values()).sort((a, b) => b.sessions - a.sessions),
     carts, checkouts, matureCarts, abandonedCarts, cartRate: percentage(abandonedCarts, matureCarts),
     purchases: paidOrders.length, revenue: paidOrders.reduce((sum, order) => sum + order.value, 0),
     converted, conversionRate: percentage(converted, measuredSessions),

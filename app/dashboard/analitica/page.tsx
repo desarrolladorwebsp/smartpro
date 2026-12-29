@@ -6,6 +6,7 @@ import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import { requireAdminRole } from "@/lib/auth";
 import { getAnalyticsReport, listAnalyticsSites } from "@/lib/measurement/internal/report-repository";
 import type { SeoAuditResult } from "@/lib/measurement/internal/seo-audit";
+import { commerceSteps, formOutcomes, formSteps } from "@/lib/measurement/internal/summary";
 import { refreshSeoAudit } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -114,7 +115,10 @@ async function AnalyticsContent({ searchParams }: { searchParams: Promise<{ site
     <DashboardPageHeader icon="analitica" eyebrow="Marketing y SEO" title="Analítica web"/>
     <section className={`${cardStyle} flex flex-wrap items-center justify-between gap-4`}>
       <div><h2 className="text-lg font-bold text-foreground">{site.name} <span className="ml-2 rounded-full bg-violet-50 px-2.5 py-1 text-xs font-semibold text-primary">{site.domain}</span></h2><p className="mt-1 text-xs text-muted">Datos propios · {new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeZone: "America/Santiago" }).format(since)} – {new Intl.DateTimeFormat("es-CL", { dateStyle: "medium", timeZone: "America/Santiago" }).format(now)}</p></div>
-      <form method="GET" action="/dashboard/analitica" className="flex flex-wrap items-end gap-2"><label className="flex flex-col gap-1 text-xs font-semibold text-muted">Sitio web<select name="site" defaultValue={site.id} className="h-10 min-w-36 rounded-lg border border-border bg-white px-3 text-sm text-foreground">{sites.map(item => <option key={item.id} value={item.id}>{item.name} · {item.domain}</option>)}</select></label><label className="flex flex-col gap-1 text-xs font-semibold text-muted">Periodo<select name="days" defaultValue={days} className="h-10 rounded-lg border border-border bg-white px-3 text-sm text-foreground"><option value={7}>Últimos 7 días</option><option value={30}>Últimos 30 días</option><option value={90}>Últimos 90 días</option></select></label><button type="submit" className="h-10 rounded-full bg-primary px-4 text-sm font-semibold text-white">Aplicar</button></form>
+      <form method="GET" action="/dashboard/analitica" className="flex flex-wrap items-end gap-2"><label className="flex flex-col gap-1 text-xs font-semibold text-muted">Sitio web<select name="site" defaultValue={site.id} className="h-10 min-w-36 rounded-lg border border-border bg-white px-3 text-sm text-foreground">{sites.map(item => <option key={item.id} value={item.id}>{item.name} · {item.domain}</option>)}</select></label><label className="flex flex-col gap-1 text-xs font-semibold text-muted">Periodo<select name="days" defaultValue={days} className="h-10 rounded-lg border border-border bg-white px-3 text-sm text-foreground"><option value={7}>Últimos 7 días</option><option value={30}>Últimos 30 días</option><option value={90}>Últimos 90 días</option></select></label><button type="submit" className="h-10 rounded-full bg-primary px-4 text-sm font-semibold text-white">Aplicar</button>
+        <a className="inline-flex h-10 items-center rounded-full border border-border px-4 text-sm font-semibold hover:bg-violet-50" download
+          href={`/dashboard/analitica/descargar?${new URLSearchParams({ site: site.id, days: String(days) })}`}>Descargar CSV</a>
+      </form>
     </section>
     <MetricGroup title="Recorrido del visitante" cards={[
       { title: "Visitantes únicos", value: number(r.visitors), detail: `${number(r.sessions)} sesiones medidas por navegador`, icon: Users },
@@ -122,6 +126,28 @@ async function AnalyticsContent({ searchParams }: { searchParams: Promise<{ site
       { title: "Origen del tráfico", value: percent(r.organicShare), detail: `${number(r.organicSessions)} sesiones orgánicas de búsqueda`, icon: Globe },
       { title: "Tasa de abandono", value: percent(r.abandonment), detail: `${number(r.abandoned)} de ${number(r.mature)} sesiones finalizadas sin interacción`, icon: ArrowDownRight },
     ]}/>
+    <div className="grid gap-4 xl:grid-cols-2">
+      <Panel title="Formulario de contacto" subtitle="Sesiones únicas por etapa. Los reintentos de una sesión cuentan una sola vez.">
+        <Table headers={["Etapa", "Sesiones"]} rows={formSteps(r).map(([label, count]) => [label, number(count)])}/>
+      </Panel>
+      <Panel title="Abandonos y errores" subtitle="El abandono se calcula tras 30 minutos de inactividad. Un error se puede corregir antes del envío.">
+        <Table headers={["Resultado", "Sesiones"]} rows={formOutcomes(r).map(([label, count]) => [label, number(count)])}/>
+        {r.exits.length > 0 && <Table headers={["Último campo editado antes de abandonar", "Sesiones"]} rows={r.exits.map(x => [x.label, number(x.count)])}/>}
+      </Panel>
+    </div>
+    <Panel title="Resultados por campaña" subtitle="Fuente y códigos UTM de entrada. Los envíos y los inicios se cuentan por sesión.">
+      <Table headers={["Fuente", "Campaña", "Anuncio", "Sesiones", "Inicios", "Envíos", "Compras"]}
+        rows={r.campaigns.map(x => [x.source, x.campaign, x.ad, number(x.sessions), number(x.forms), number(x.completed), number(x.purchases)])}/>
+    </Panel>
+    <div className="grid gap-4 xl:grid-cols-2">
+      <Panel title="Interacciones" subtitle="Acciones registradas en las páginas públicas">
+        <Table headers={["Acción", "Eventos"]} rows={r.interactions.map(x => [x.label, number(x.count)])}/>
+      </Panel>
+      <Panel title="Pantallas y tiempo visible" subtitle="Tamaño de pantalla al iniciar la sesión">
+        <Table headers={["Pantalla", "Sesiones"]} rows={r.devices.map(x => [x.label, number(x.count)])}/>
+        <p className="mt-3 text-sm text-muted">Tiempo visible estimado en total · {number(Math.floor(r.visibleSeconds / 60))} min {r.visibleSeconds % 60} s</p>
+      </Panel>
+    </div>
     <MetricGroup title="Salud SEO y rendimiento" cards={[
       { title: "Core Web Vitals", value: sampledVitals.length ? `${goodVitals} buenas` : "—", detail: `${sampledVitals.length} de 3 métricas con muestras · percentil 75`, icon: Activity },
       { title: "Errores 404", value: number(r.notFound), detail: "Páginas no encontradas durante la navegación", icon: FileQuestion, tone: r.notFound ? "warning" : "default" },
@@ -129,7 +155,7 @@ async function AnalyticsContent({ searchParams }: { searchParams: Promise<{ site
       { title: "Indexabilidad técnica", value: validSeo ? `${number(validSeo.indexableCount)}/${number(validSeo.sitemapCount)}` : "—", detail: validSeo ? "Páginas del sitemap con señales aptas" : "Sitemap, robots.txt y URL canónica", icon: Globe },
     ]}/>
     <MetricGroup title="Conversión comercial" cards={[
-      { title: "Formularios", value: `${number(r.forms)} / ${number(r.leads)}`, detail: `Sesiones que empezaron / consultas confirmadas · ${percent(r.formRate)} finalización`, icon: ClipboardList },
+      { title: "Formularios", value: `${number(r.completed)} de ${number(r.forms)}`, detail: `Envíos sobre sesiones iniciadas · ${percent(r.formRate)} finalización`, icon: ClipboardList },
       { title: "Carritos abandonados", value: percent(r.cartRate), detail: `${number(r.abandonedCarts)} de ${number(r.matureCarts)} carritos finalizados`, icon: ShoppingCart },
       { title: "Contrataciones", value: number(r.purchases), detail: `${money(r.revenue)} en órdenes pagadas atribuidas`, icon: TrendingUp },
       { title: "Conversión por página", value: percent(r.conversionRate), detail: `${number(r.converted)} sesiones con lead o contratación de ${number(r.measuredSessions)}`, icon: MousePointerClick },
@@ -138,11 +164,11 @@ async function AnalyticsContent({ searchParams }: { searchParams: Promise<{ site
       <Panel title="Fuentes de tráfico" subtitle="Sesiones por fuente de adquisición"><BarList total={r.sessions} data={r.origins.map(origin => ({ label: `${channelNames[origin.channel] ?? origin.channel} · ${origin.source}`, count: origin.count }))}/></Panel>
       <Panel title="Páginas más visitadas" subtitle="Vistas del sitio público"><BarList total={views} data={r.pages}/></Panel>
       <Panel title="Evolución diaria" subtitle="Sesiones iniciadas por día en Chile"><BarList total={r.sessions} data={r.trend.slice(-14).map(point => ({ label: point.day, count: point.sessions }))}/></Panel>
-      <Panel title="Embudo comercial" subtitle="Sesiones que alcanzan cada acción"><BarList total={r.sessions} data={[{ label: "Visitas", count: r.measuredSessions }, { label: "Formulario iniciado", count: r.forms }, { label: "Lead confirmado", count: r.formConversions }, { label: "Carrito iniciado", count: r.carts }, { label: "Checkout", count: r.checkouts }, { label: "Sesión convertida", count: r.converted }]}/></Panel>
+      <Panel title="Proceso de compra" subtitle="Sesiones que alcanzaron cada acción"><Table headers={["Acción", "Sesiones"]} rows={commerceSteps(r).map(([label, count]) => [label, number(count)])}/></Panel>
       <Panel title="Conversiones por página de entrada" subtitle="Una sesión convierte al generar una consulta o contratar"><Table headers={["Página", "Sesiones", "Leads", "Compras", "Conversión"]} rows={r.landingPages.map(row => [row.path, number(row.sessions), number(row.leads), number(row.orders), percent(row.rate)])}/></Panel>
       <Panel title="Rendimiento real de navegación" subtitle="Percentil 75 de las muestras autorizadas"><Table headers={["Métrica", "Medición", "Objetivo", "Muestras"]} rows={r.vitalDetails.map(row => [row.metric, vitalValue(row.metric, row.p75), row.metric === "LCP" ? "≤ 2.500 ms" : row.metric === "INP" ? "≤ 200 ms" : "≤ 0,1", number(row.samples)])}/><h3 className="mt-4 text-sm font-semibold">Rendimiento por página</h3><Table headers={["Página", "LCP", "INP", "CLS"]} rows={r.vitalsByPath.map(row => [row.path, vitalValue("LCP", row.LCP), vitalValue("INP", row.INP), vitalValue("CLS", row.CLS)])}/></Panel>
       <Panel title="Rutas con errores 404" subtitle="Errores observados en visitas con consentimiento"><Table headers={["Ruta pública", "Errores"]} rows={r.errors.map(row => [row.label, number(row.count)])}/></Panel>
-      <Panel title="Cobertura de medición" subtitle="Interpretación de los datos propios"><div className="space-y-2 text-sm leading-6 text-muted"><p>Solo se incluyen sesiones con consentimiento de analítica interna. Los visitantes se identifican por navegador mediante identificadores aleatorios.</p><p>Una salida se considera abandono tras 30 minutos de inactividad, con una sola vista y sin interacción. Un carrito abandonado es una sesión inactiva con carrito o checkout y sin compra confirmada.</p><p>Los leads proceden de consultas verificadas del CRM y las compras de órdenes con pago confirmado. Los periodos agrupan los recorridos que comenzaron dentro del intervalo.</p></div></Panel>
+      <Panel title="Cobertura de medición" subtitle="Interpretación de los datos propios"><div className="space-y-2 text-sm leading-6 text-muted"><p>Solo se incluyen sesiones con consentimiento de analítica interna. Los visitantes se identifican por navegador mediante identificadores aleatorios.</p><p>Una salida se considera abandono tras 30 minutos de inactividad, con una sola vista y sin interacción. Un carrito abandonado es una sesión inactiva con carrito o checkout y sin compra confirmada.</p><p>Un envío es una respuesta satisfactoria del formulario, incluso si queda en revisión. Solo el servidor acredita consultas confirmadas y compras pagadas. El informe no consulta las fichas de clientes. Los periodos agrupan los recorridos que comenzaron dentro del intervalo.</p></div></Panel>
     </div>
     <AuditPanel audit={audit} history={auditHistory} siteId={site.id} days={days} notice={params.audit}/>
   </div>;

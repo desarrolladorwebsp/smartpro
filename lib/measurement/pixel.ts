@@ -1,4 +1,4 @@
-import { internalHeaders, startInternal, stopInternal, trackInternal } from "./internal/client";
+import { internalHeaders, startInternal, stopInternal, trackDetail, trackInternal } from "./internal/client";
 import { analyticsMeasuring, startAnalytics, stopAnalytics, trackAnalytics, type EcommerceParams } from "./ga4";
 import { measurementHost, safePage } from "./urls";
 export { safePage } from "./urls";
@@ -66,7 +66,15 @@ export function track(name: keyof typeof events, params: Params = {}, eventID?: 
   if (name === "LeadFormStart" && params.placement === "contacto") internal = trackInternal("form_start", "form:start");
   else if (name === "AddToCart") internal = trackInternal("cart_start", "cart:start");
   else if (name === "InitiateCheckout") internal = trackInternal("checkout_start", "checkout:start");
-  else if (["Contact", "ViewContent", "ScrollDepth", "QuotePrepared", "ScheduleClick", "ServiceOutbound"].includes(name)) internal = trackInternal("engaged", "engaged");
+  else if (name === "Contact" && params.channel) internal = trackDetail("contact_click", params.channel);
+  else if (name === "ViewContent") internal = trackInternal("view_content");
+  else if (name === "SectionView" && params.content_name) internal = trackDetail("section_view", params.content_name, once);
+  else if (name === "ScrollDepth") internal = trackDetail("scroll_depth", String(params.percent), once);
+  else if (name === "QuotePrepared") internal = trackInternal("quote_prepared");
+  else if (name === "ScheduleClick") internal = trackInternal("schedule_click");
+  else if (name === "Schedule") internal = trackInternal("schedule_complete");
+  else if (name === "ServiceOutbound") internal = trackInternal("service_outbound");
+  else if (name === "PaymentStarted" && params.channel) internal = trackDetail("payment_started", params.channel);
   return meta || analytics || internal;
 }
 
@@ -132,7 +140,7 @@ export function measurementHeaders(): Record<string, string> {
 }
 
 export function paymentStarted(channel: "webpay" | "mercadopago") {
-  if (!track("PaymentStarted", { channel })) return;
+  if (!track("PaymentStarted", { channel }) || !measuring()) return;
   try { localStorage.setItem(pendingKey, String(Date.now() + 86400000)); } catch { /* continue to payment */ }
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { internalHeaders } from "@/lib/measurement/internal/client";
+import { internalHeaders, trackDetail, trackInternal } from "@/lib/measurement/internal/client";
 
 import { ContactVerification, type ContactCheck } from "./ContactVerification";
 import { track } from "@/lib/measurement/pixel";
@@ -109,6 +109,7 @@ export default function ContactSection() {
   const check = useRef<ContactCheck>(null);
   const website = useRef<HTMLInputElement>(null);
   const started = useRef(false);
+  const lastField = useRef<keyof ContactForm | null>(null);
   const sending = useRef(false);
   const attemptId = useRef<string | null>(null);
   const [rateLimited, setRateLimited] = useState(false);
@@ -132,6 +133,11 @@ export default function ContactSection() {
 
   const handleChange = (field: keyof ContactForm, value: string) => {
     if (!started.current) started.current = track("LeadFormStart", { placement: "contacto" });
+    if (lastField.current !== field) {
+      trackInternal("form_view", "form:view");
+      trackInternal("form_start", "form:start");
+      if (trackDetail("form_field", field)) lastField.current = field;
+    }
     attemptId.current = null;
     setFormData((current) => ({
       ...current,
@@ -155,9 +161,15 @@ export default function ContactSection() {
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (sending.current) return;
+    trackInternal("form_view", "form:view");
+    trackInternal("form_start", "form:start");
+    trackInternal("form_attempt");
     const validation = validateContactForm(formData);
     setErrors(validation);
-    if (Object.keys(validation).length) return;
+    if (Object.keys(validation).length) {
+      trackInternal("form_invalid");
+      return;
+    }
 
     setActive(true);
     sending.current = true;
@@ -176,18 +188,22 @@ export default function ContactSection() {
       const result = await response.json();
       const review = response.status === 202 && result.review === true;
       if (!response.ok || (!review && result.delivered !== true)) {
+        trackInternal("form_error");
         setStatus("error");
         return;
       }
+      trackInternal("form_submitted");
       if (!review && result.delivered === true && result.duplicate === false) {
         track("Lead", { placement: "contacto" }, attemptId.current, "contact:" + attemptId.current);
       }
       if (website.current) website.current.value = "";
       started.current = false;
+      lastField.current = null;
       attemptId.current = null;
       setStatus(review ? "review" : "success");
       setFormData(INITIAL_FORM);
     } catch {
+      trackInternal("form_error");
       setStatus("error");
     } finally {
       sending.current = false;
@@ -594,6 +610,7 @@ export default function ContactSection() {
             {/* FORM */}
 
             <form
+              data-measure-contact=""
               onFocusCapture={() => setActive(true)}
               onSubmit={handleSubmit}
               aria-busy={status === "sending"}

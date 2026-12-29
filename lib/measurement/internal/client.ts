@@ -1,4 +1,4 @@
-import { CONTEXT_HEADER, INTERNAL_CONSENT_KEY, SESSION_IDLE_MS, UUID_PATTERN, missingPath, parseSession, serializeContext, trafficSource, type BrowserEvent, type BrowserEventName, type SessionContext } from "./contract";
+import { CONTEXT_HEADER, INTERNAL_CONSENT_KEY, SESSION_IDLE_MS, UUID_PATTERN, campaignCode, missingPath, parseSession, serializeContext, trafficSource, type BrowserEvent, type BrowserEventName, type SessionContext } from "./contract";
 import { measurementHost, safePage } from "../urls";
 
 const visitorKey = "smartpro:internal-visitor:v1";
@@ -36,7 +36,9 @@ function context(path: string): SessionContext | null {
       session = existing;
     } else {
       const url = new URL(location.href);
-      session = { id: crypto.randomUUID(), visitorId, landingPath: path, ...trafficSource(url, document.referrer) };
+      session = { id: crypto.randomUUID(), visitorId, landingPath: path, ...trafficSource(url, document.referrer),
+        campaign: campaignCode(url.searchParams.get("utm_campaign")), ad: campaignCode(url.searchParams.get("utm_content")),
+        device: window.innerWidth < 768 ? "mobile" : window.innerWidth < 1024 ? "tablet" : "desktop" };
     }
     localStorage.setItem(sessionKey, JSON.stringify({ session, lastSeenAt: now }));
     if (lastSession !== session.id) { lastSession = session.id; lastPage = ""; seen.clear(); }
@@ -46,7 +48,8 @@ function context(path: string): SessionContext | null {
 
 function send(session: SessionContext, event: BrowserEvent) {
   try {
-    void fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session, event }), keepalive: true }).catch(() => {});
+    void fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session, event }),
+      credentials: "omit", referrerPolicy: "no-referrer", keepalive: true }).catch(() => {});
     return true;
   } catch { return false; }
 }
@@ -78,15 +81,19 @@ export function stopInternal(reset = false) {
   }
 }
 
-export function trackInternal(name: BrowserEventName, once?: string, metric?: BrowserEvent["metric"], value?: number) {
+export function trackInternal(name: BrowserEventName, once?: string, metric?: BrowserEvent["metric"], value?: number, detail?: string) {
   if (!internalMeasuring() || !activePath || location.pathname !== activePath || !safePage(new URL(location.href))) return false;
   const session = context(activePath);
   if (!session) return false;
   trackPage(session, activePath);
   if (once && seen.has(once)) return false;
-  if (!send(session, { id: crypto.randomUUID(), name, path: activePath, metric, value })) return false;
+  if (!send(session, { id: crypto.randomUUID(), name, path: activePath, metric, value, detail })) return false;
   if (once) seen.add(once);
   return true;
+}
+
+export function trackDetail(name: BrowserEventName, detail: string, once?: string) {
+  return trackInternal(name, once, undefined, undefined, detail);
 }
 
 export function trackInternalNotFound() {

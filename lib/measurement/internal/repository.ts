@@ -38,8 +38,8 @@ export async function rateAllowed(request: Request, now = Date.now()) {
 }
 
 async function ensureSession(tx: Transaction, session: SessionContext, now = new Date()) {
-  const { id, visitorId, landingPath, channel, source } = session;
-  await tx.analyticsSession.createMany({ data: { siteId: SMARTPRO_SITE, id, visitorId, landingPath, channel, source, startedAt: now, lastSeenAt: now }, skipDuplicates: true });
+  const { id, visitorId, landingPath, channel, source, campaign, ad, device } = session;
+  await tx.analyticsSession.createMany({ data: { siteId: SMARTPRO_SITE, id, visitorId, landingPath, channel, source, campaign, ad, device, startedAt: now, lastSeenAt: now }, skipDuplicates: true });
   const existing = await tx.analyticsSession.findUnique({ where: { siteId_id: { siteId: SMARTPRO_SITE, id } }, select: { visitorId: true, lastSeenAt: true } });
   return Boolean(existing && existing.visitorId === visitorId && now.getTime() - existing.lastSeenAt.getTime() <= SESSION_IDLE_MS + 5 * 60_000);
 }
@@ -52,7 +52,7 @@ async function storeEvent(session: SessionContext, event: StoredEvent) {
     if (!await ensureSession(tx, session, now)) return false;
     const inserted = await tx.analyticsEvent.createMany({ data: {
       siteId: SMARTPRO_SITE, id: event.id, sessionId: session.id, name: event.name, path: event.path,
-      metric: event.metric, value: event.value, occurredAt: now,
+      metric: event.metric, value: event.value, detail: event.detail, occurredAt: now,
     }, skipDuplicates: true });
     if (inserted.count) await tx.analyticsSession.updateMany({
       where: { siteId: SMARTPRO_SITE, id: session.id, lastSeenAt: { lt: now } }, data: { lastSeenAt: now },

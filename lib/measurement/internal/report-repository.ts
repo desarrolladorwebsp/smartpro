@@ -21,8 +21,8 @@ export async function getAnalyticsReport(siteId: string, days: number) {
   // interactions and confirmed orders, including an approval received later.
   const sessionWhere = { siteId, startedAt: { gte: since, lte: now } };
   const [sessions, eventGroups, vitalRows, attributions, audit, auditHistory] = await Promise.all([
-    db.analyticsSession.findMany({ where: sessionWhere, select: { id: true, visitorId: true, landingPath: true, channel: true, source: true, startedAt: true, lastSeenAt: true } }),
-    db.analyticsEvent.groupBy({ by: ["sessionId", "name", "path"], where: { siteId, session: sessionWhere, occurredAt: { lte: now }, name: { not: "web_vital" } }, _count: { _all: true } }),
+    db.analyticsSession.findMany({ where: sessionWhere, select: { id: true, visitorId: true, landingPath: true, channel: true, source: true, campaign: true, ad: true, device: true, startedAt: true, lastSeenAt: true } }),
+    db.analyticsEvent.groupBy({ by: ["sessionId", "name", "path", "detail"], where: { siteId, session: sessionWhere, occurredAt: { lte: now }, name: { not: "web_vital" } }, _count: { _all: true }, _sum: { value: true }, _max: { occurredAt: true } }),
     db.analyticsEvent.findMany({ where: { siteId, name: "web_vital", session: sessionWhere, occurredAt: { lte: now } }, select: { metric: true, value: true, path: true } }),
     db.analyticsOrderAttribution.findMany({
       where: { siteId, session: sessionWhere, order: { paymentStatus: "paid", quoteId: null, apiClientId: null, paymentMethod: { in: ["transbank", "mercadopago"] } } },
@@ -41,6 +41,7 @@ export async function getAnalyticsReport(siteId: string, days: number) {
     }, live, secret);
     return confirmed ? [{ sessionId, value: confirmed.value }] : [];
   });
-  const groups = eventGroups.map(({ sessionId, name, path, _count }) => ({ sessionId, name, path, count: _count._all }));
+  const groups = eventGroups.map(({ sessionId, name, path, detail, _count, _sum, _max }) =>
+    ({ sessionId, name, path, detail, count: _count._all, value: _sum.value, lastAt: _max.occurredAt }));
   return { report: calculateReport(sessions, groups, paidOrders, vitalRows, now), audit, auditHistory, since, now };
 }

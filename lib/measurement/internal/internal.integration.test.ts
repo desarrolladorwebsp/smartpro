@@ -16,7 +16,8 @@ test("MariaDB stores and deduplicates visits, validates order attribution and ke
   const { recordBrowserEvent, recordContactConversion, attributeOrder } = await import("./repository");
   const { getAnalyticsReport } = await import("./report-repository");
   const db = getPrismaClient(); assert.ok(db);
-  const session = { id: randomUUID(), visitorId: randomUUID(), landingPath: "/", channel: "organic" as const, source: "Google" };
+  const session = { id: randomUUID(), visitorId: randomUUID(), landingPath: "/", channel: "organic" as const, source: "Google",
+    campaign: "semana-test", ad: "video", device: "mobile" as const };
   const event = { id: randomUUID(), name: "page_view" as const, path: "/" };
   const other = `test-${randomUUID()}`;
   const orderId = `test-${randomUUID()}`;
@@ -28,6 +29,8 @@ test("MariaDB stores and deduplicates visits, validates order attribution and ke
     assert.equal(await db.analyticsEvent.count({ where: { siteId: "smartpro", id: event.id } }), 1);
     assert.equal(await recordBrowserEvent({ ...session, visitorId: randomUUID() }, { ...event, id: randomUUID() }), false);
     await recordBrowserEvent(session, { id: randomUUID(), name: "form_start", path: "/" });
+    await recordBrowserEvent(session, { id: randomUUID(), name: "visible_time", path: "/", value: 15 });
+    await recordBrowserEvent(session, { id: randomUUID(), name: "contact_click", path: "/", detail: "whatsapp" });
     const requestId = randomUUID();
     await recordContactConversion(request, requestId); await recordContactConversion(request, requestId);
     await db.order.create({ data: { id: orderId, customerName: "Prueba", customerEmail: "test@example.invalid", customerPhone: "000", subtotal: 1000, tax: 190, total: 1190, paymentStatus: "paid", orderStatus: "confirmed", paymentMethod: "transbank", webpayToken: `test-${randomUUID()}` } });
@@ -40,6 +43,10 @@ test("MariaDB stores and deduplicates visits, validates order attribution and ke
     assert.equal(after.sessions, before.sessions + 1);
     assert.equal(after.totalViews, before.totalViews + 1);
     assert.equal(after.leads, before.leads + 1);
+    assert.equal(after.completed, before.completed + 1);
+    assert.equal(after.visibleSeconds, before.visibleSeconds + 15);
+    assert.ok(after.interactions.some(row => row.label.includes("whatsapp")));
+    assert.ok(after.campaigns.some(row => row.campaign === "semana-test" && row.completed === 1 && row.purchases === 1));
     assert.equal(after.purchases, before.purchases + 1);
     assert.equal(after.revenue, before.revenue + 1190);
     assert.equal((await getAnalyticsReport(other, 30)).report.sessions, 1);

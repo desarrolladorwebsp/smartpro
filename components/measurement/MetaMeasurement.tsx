@@ -103,11 +103,47 @@ function observePage() {
   const sections = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(entries => {
     for (const { target, isIntersecting } of entries) {
       if (!isIntersecting) continue;
-      track("SectionView", { content_name: target.id }, undefined, "section:" + target.id);
+      if (target.hasAttribute("data-measure-contact")) trackInternal("form_view", "form:view");
+      else track("SectionView", { content_name: target.id }, undefined, "section:" + target.id);
       sections?.unobserve(target);
     }
   }, { rootMargin: "-15% 0px -15% 0px" });
-  document.querySelectorAll("section[id]").forEach(section => sections?.observe(section));
+  const selector = "section[id], form[data-measure-contact]";
+  document.querySelectorAll(selector).forEach(section => sections?.observe(section));
+  // Secciones que se montan después de la hidratación o al desplazarse.
+  const additions = sections && new MutationObserver(records => {
+    for (const record of records) for (const node of record.addedNodes) {
+      if (!(node instanceof Element)) continue;
+      if (node.matches(selector)) sections.observe(node);
+      node.querySelectorAll(selector).forEach(section => sections.observe(section));
+    }
+  });
+  additions?.observe(document.body, { childList: true, subtree: true });
+  let visibleSince = document.hidden ? null : performance.now();
+  let lastActivity = performance.now();
+  function markActivity() {
+    const now = performance.now();
+    if (now - lastActivity > 60_000) {
+      flushTime();
+      visibleSince = document.hidden ? null : now;
+    }
+    lastActivity = now;
+  }
+  for (const type of ["pointerdown", "keydown", "scroll"]) window.addEventListener(type, markActivity, { signal, passive: true });
+  function flushTime() {
+    const now = performance.now();
+    if (visibleSince !== null) {
+      const seconds = Math.min(60, Math.floor((Math.min(now, lastActivity + 60_000) - visibleSince) / 1000));
+      if (seconds > 0) trackInternal("visible_time", undefined, undefined, seconds);
+    }
+    visibleSince = document.hidden ? null : now;
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) markActivity();
+    flushTime();
+  }, { signal });
+  window.addEventListener("pagehide", flushTime, { signal });
+  const timeTimer = window.setInterval(flushTime, 30_000);
   const engagementTimer = window.setTimeout(() => {
     if (document.visibilityState === "visible") trackInternal("engaged", "engaged");
   }, 10000);
@@ -122,8 +158,11 @@ function observePage() {
   return () => {
     window.clearTimeout(timer);
     window.clearTimeout(engagementTimer);
+    window.clearInterval(timeTimer);
+    flushTime();
     controller.abort();
     sections?.disconnect();
+    additions?.disconnect();
     stopMeasurement();
   };
 }

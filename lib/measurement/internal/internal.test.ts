@@ -3,9 +3,48 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { missingPath, parseBrowserEvent, parseSession, trafficSource } from "./contract";
 import { calculateReport, percentile75 } from "./report";
+import { formSteps, reportCsv } from "./summary";
 import { extractInternalLinks, robotsAllows, runSeoAudit } from "./seo-audit";
 
 const session = { id: randomUUID(), visitorId: randomUUID(), landingPath: "/", channel: "organic", source: "Google" };
+
+test("solo conserva códigos de campaña y nombres de campo permitidos, nunca sus valores", () => {
+  const id = randomUUID();
+  assert.deepEqual(parseSession({ ...session, campaign: "promo_verano", ad: "video-1", device: "mobile" }),
+    { ...session, campaign: "promo_verano", ad: "video-1", device: "mobile" });
+  assert.deepEqual(parseSession({ ...session, campaign: "hola@ejemplo.cl", ad: "fono987654321", device: "user-agent" }), session);
+  const field = { id, name: "form_field", path: "/", detail: "email" };
+  assert.deepEqual(parseBrowserEvent({ ...field, value: "privado", email: "privado" }), field);
+  assert.equal(parseBrowserEvent({ ...field, detail: "texto escrito" }), null);
+  assert.equal(parseBrowserEvent({ ...field, path: "/checkout" }), null);
+  assert.equal(parseBrowserEvent({ ...field, name: "visible_time", value: 61 }), null);
+  assert.equal(parseBrowserEvent({ ...field, name: "section_view", detail: "cliente" }), null);
+});
+
+test("cuenta sesiones, distingue errores de abandono y exporta solo agregados", () => {
+  const now = new Date("2026-12-29T14:00:00Z");
+  const old = new Date(now.getTime() - 1800000);
+  const sessions = ["a","b","c","d"].map(id => ({ ...session, id, startedAt: old, lastSeenAt: id === "c" ? now : old,
+    campaign: "lanzamiento", ad: "video", device: "mobile" }));
+  const event = (sessionId: string, name: string, count = 1) => ({ sessionId, name, count, path: "/" });
+  const r = calculateReport(sessions, [
+    ...sessions.flatMap(s => [event(s.id,"page_view"), event(s.id,"form_view")]),
+    event("a","form_start",3), event("a","form_attempt",2), event("a","form_invalid"), event("a","form_submitted",2),
+    event("b","form_start"), event("b","form_error"), event("c","form_start"),
+    { ...event("b","form_field"), detail: "email", lastAt: old },
+    { ...event("b","form_field"), detail: "phone", lastAt: new Date(old.getTime()-1) },
+    { ...event("b","visible_time"), value: 22 },
+  ], [], [], now);
+  assert.deepEqual(formSteps(r).map(row => row[1]), [4,4,3,1,1,0]);
+  assert.equal(r.activeForms, 1);
+  assert.equal(r.abandonedForms, 1);
+  assert.equal(r.visibleSeconds, 22);
+  assert.equal(r.campaigns[0].completed, 1);
+  assert.deepEqual(r.exits, [{ label: "Correo", count: 1 }]);
+  const csv = reportCsv("=malicioso", old, now, r);
+  assert.ok(csv.includes("'=malicioso") && csv.includes("lanzamiento"));
+  assert.ok(!csv.includes(session.visitorId) && !csv.includes(session.id));
+});
 
 test("attribution recognizes organic, paid and direct traffic without retaining arbitrary search values", () => {
   assert.deepEqual(trafficSource(new URL("https://smartpro.cl/"), "https://www.google.cl/search?q=private"), { channel: "organic", source: "Google" });

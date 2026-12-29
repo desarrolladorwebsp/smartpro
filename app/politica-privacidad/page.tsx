@@ -96,11 +96,12 @@ export default function PoliticaPrivacidadPage() {
             </p>
             <p className="mt-3">
               Con tu consentimiento independiente, SmartPro registra en su base de datos la navegación pública,
-              el canal de llegada, el rendimiento técnico y los pasos del recorrido comercial mediante identificadores
-              aleatorios del navegador y la sesión. Esta medición permite identificar problemas en la web y mejorar la experiencia.
-              Las consultas y compras confirmadas pueden asociarse a la sesión autorizada. No se recopilan los campos del
-              formulario, los datos de pago, la URL privada ni la dirección IP como parte de los eventos de navegación.
-              Los identificadores se eliminan del navegador al retirar el consentimiento; los registros históricos de medición
+              el canal de llegada, los códigos de campaña y anuncio, la categoría de pantalla, el tiempo visible aproximado,
+              las interacciones y el rendimiento técnico mediante identificadores aleatorios del navegador y la sesión.
+              Para detectar problemas de uso registramos qué campo se editó, los intentos de envío y si hubo errores.
+              Las consultas y compras confirmadas pueden asociarse a la sesión autorizada. Los eventos de navegación excluyen
+              el contenido de los campos, los datos de pago, la URL privada y la dirección IP.
+              Los identificadores se eliminan del navegador al retirar el consentimiento. Los registros históricos de medición
               pueden mantenerse para analizar resultados. Las verificaciones técnicas del sitio se realizan sin seguir a visitantes.
             </p>
             <p className="mt-3">

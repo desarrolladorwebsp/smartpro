@@ -5,13 +5,34 @@ export const CONTEXT_HEADER = "x-sp-analytics-context";
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const publicPaths = ["/", "/tarifario", "/checkout", "/checkout/result"];
 
-export const EVENT_NAMES = ["page_view", "engaged", "form_start", "cart_start", "checkout_start", "not_found", "web_vital"] as const;
+export const EVENT_NAMES = [
+  "page_view", "engaged", "form_start", "cart_start", "checkout_start", "not_found", "web_vital",
+  "form_view", "form_field", "form_attempt", "form_invalid", "form_error", "form_submitted",
+  "section_view", "scroll_depth", "view_content", "contact_click", "quote_prepared", "schedule_click",
+  "schedule_complete", "service_outbound", "payment_started", "visible_time",
+] as const;
 export type BrowserEventName = typeof EVENT_NAMES[number];
 export type Channel = "organic" | "paid" | "social" | "email" | "referral" | "direct" | "unknown";
 const channels: Channel[] = ["organic", "paid", "social", "email", "referral", "direct", "unknown"];
 const sources = ["Google", "Bing", "Yahoo", "DuckDuckGo", "Facebook", "Instagram", "LinkedIn", "TikTok", "YouTube", "Meta", "WhatsApp", "Email", "Otra campaña", "Otra referencia", "Directo", "Desconocido"];
-export type SessionContext = { id: string; visitorId: string; landingPath: string; channel: Channel; source: string };
-export type BrowserEvent = { id: string; name: BrowserEventName; path: string; metric?: "LCP" | "INP" | "CLS"; value?: number };
+export type SessionContext = { id: string; visitorId: string; landingPath: string; channel: Channel; source: string;
+  campaign?: string; ad?: string; device?: "mobile" | "tablet" | "desktop" };
+export type BrowserEvent = { id: string; name: BrowserEventName; path: string; metric?: "LCP" | "INP" | "CLS"; value?: number; detail?: string };
+
+export const fieldLabels = { name: "Nombre", phone: "Teléfono", email: "Correo", company: "Empresa", message: "Mensaje" };
+const details: Partial<Record<BrowserEventName, readonly string[]>> = {
+  form_field: Object.keys(fieldLabels),
+  section_view: ["inicio", "servicios", "proyectos", "voceros", "nosotros", "contacto", "ubicacion"],
+  scroll_depth: ["25", "50", "75", "90"],
+  contact_click: ["email", "whatsapp"],
+  payment_started: ["webpay", "mercadopago"],
+};
+
+// Only short, public campaign codes. Never persist arbitrary query strings or click IDs.
+export function campaignCode(raw: unknown) {
+  if (typeof raw !== "string" || !/^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/.test(raw) || /\d{7,}/.test(raw)) return undefined;
+  return raw;
+}
 
 export function publicPath(path: unknown): path is string {
   return typeof path === "string" && publicPaths.includes(path);
@@ -54,23 +75,36 @@ export function parseSession(value: unknown): SessionContext | null {
   const v = value as Partial<SessionContext>;
   if (typeof v.id !== "string" || !UUID_PATTERN.test(v.id) || typeof v.visitorId !== "string" || !UUID_PATTERN.test(v.visitorId) ||
       !(typeof v.landingPath === "string" && (publicPath(v.landingPath) || missingPath(v.landingPath) === v.landingPath)) || !channels.includes(v.channel as Channel) || !sources.includes(v.source as string)) return null;
-  return { id: v.id.toLowerCase(), visitorId: v.visitorId.toLowerCase(), landingPath: v.landingPath, channel: v.channel as Channel, source: v.source as string };
+  const campaign = campaignCode(v.campaign), ad = campaignCode(v.ad);
+  return { id: v.id.toLowerCase(), visitorId: v.visitorId.toLowerCase(), landingPath: v.landingPath, channel: v.channel as Channel, source: v.source as string,
+    ...(campaign && { campaign }), ...(ad && { ad }),
+    ...((v.device === "mobile" || v.device === "tablet" || v.device === "desktop") && { device: v.device }) };
 }
 
 export function parseBrowserEvent(value: unknown): BrowserEvent | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Partial<BrowserEvent>;
-  if (typeof v.id !== "string" || !UUID_PATTERN.test(v.id) || !EVENT_NAMES.includes(v.name as BrowserEventName) || typeof v.path !== "string") return null;
+  if (typeof v.id !== "string" || !UUID_PATTERN.test(v.id) || !v.name || !EVENT_NAMES.includes(v.name) || typeof v.path !== "string") return null;
   if (v.name === "not_found") {
     const safe = missingPath(v.path);
     return safe ? { id: v.id, name: v.name, path: safe } : null;
   }
   if (!publicPath(v.path)) return null;
+  if (v.name.startsWith("form_") && v.path !== "/") return null;
+  const allowed = details[v.name];
+  if (allowed) {
+    if (typeof v.detail !== "string" || !allowed.includes(v.detail)) return null;
+    return { id: v.id, name: v.name, path: v.path, detail: v.detail };
+  }
+  if (v.name === "visible_time") {
+    if (typeof v.value !== "number" || !Number.isInteger(v.value) || v.value < 1 || v.value > 60) return null;
+    return { id: v.id, name: v.name, path: v.path, value: v.value };
+  }
   if (v.name === "web_vital") {
     if (!["LCP", "INP", "CLS"].includes(v.metric ?? "") || typeof v.value !== "number" || !Number.isFinite(v.value) || v.value < 0 || v.value > (v.metric === "CLS" ? 100 : 120_000)) return null;
     return { id: v.id, name: v.name, path: v.path, metric: v.metric, value: v.value };
   }
-  return { id: v.id, name: v.name as BrowserEventName, path: v.path };
+  return { id: v.id, name: v.name, path: v.path };
 }
 
 export function serializeContext(context: SessionContext) {

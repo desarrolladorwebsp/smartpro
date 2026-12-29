@@ -1615,6 +1615,9 @@ model AnalyticsSession {
   landingPath String   @db.VarChar(180)
   channel     String   @db.VarChar(32)
   source      String   @db.VarChar(80)
+  campaign    String?  @db.VarChar(64)
+  ad          String?  @db.VarChar(64)
+  device      String?  @db.VarChar(12)
   startedAt   DateTime @default(now())
   lastSeenAt  DateTime @default(now())
   site        AnalyticsSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
@@ -1633,6 +1636,7 @@ model AnalyticsEvent {
   name        String   @db.VarChar(40)
   path        String   @db.VarChar(180)
   metric      String?  @db.VarChar(12)
+  detail      String?  @db.VarChar(40)
   value       Float?
   occurredAt  DateTime @default(now())
   session     AnalyticsSession @relation(fields: [siteId, sessionId], references: [siteId, id], onDelete: Cascade)
