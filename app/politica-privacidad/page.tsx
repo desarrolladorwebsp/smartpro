@@ -85,15 +85,21 @@ export default function PoliticaPrivacidadPage() {
               Si lo autorizas, usamos el píxel de Meta y cookies para medir la navegación, el interés en servicios,
               los contactos, las reservas y las compras, y evaluar campañas. Meta puede recibir información del
               dispositivo, identificadores del navegador, la página visitada, las acciones y el importe de la compra.
-              Excluimos de los eventos los campos del formulario y los datos de pago. Guardamos tu elección en este
-              navegador y una referencia de verificación de compra por un máximo de 24 horas.
-              Puedes retirar el permiso aquí y seguir usando la web.
+              Excluimos de los eventos los campos del formulario y los datos de pago. Guardamos una referencia
+              de verificación de compra por un máximo de 24 horas.
             </p>
             <p className="mt-3">
               Con tu autorización independiente, usamos Google Analytics 4 y sus cookies para analizar el origen
               de las visitas, la navegación, el interés en servicios y las conversiones. Enviamos eventos del
               sitio público y excluimos los campos de formularios, datos de contacto y datos de pago. Puedes
               consultar <a className="underline" href="https://policies.google.com/technologies/partner-sites">cómo utiliza Google la información de sitios web que utilizan sus servicios</a>.
+            </p>
+            <p className="mt-3">
+              Si aceptas la medición, recordaremos tu autorización en este navegador mientras se mantenga almacenada.
+              Si rechazas, la medición correspondiente permanecerá desactivada y volveremos a consultarte en una nueva visita.
+              Para solicitar la baja de tu consentimiento o ayuda para gestionar tus preferencias, puedes escribirnos a{" "}
+              <a className="font-semibold text-primary underline" href="mailto:contacto@smartpro.cl">contacto@smartpro.cl</a>.
+              También puedes retirar tu autorización en cualquier momento mediante los controles siguientes.
             </p>
             <Preferences />
           </section>

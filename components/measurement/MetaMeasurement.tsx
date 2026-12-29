@@ -137,11 +137,13 @@ export default function MetaMeasurement() {
     }
   }, [selected, analytics, path, isHydrated, items, total, subtotal]);
 
-  if ((selected !== null && analytics !== null) || dismissed || typeof window === "undefined" || !safePage(new URL(location.href))) return null;
-  const label = selected === null && analytics === null ? "Meta y Google Analytics" : selected === null ? "Meta" : "Google Analytics";
+  const askMeta = selected === null || selected === "no";
+  const askAnalytics = analytics === null || analytics === "no";
+  if ((!askMeta && !askAnalytics) || dismissed || typeof window === "undefined" || !safePage(new URL(location.href))) return null;
+  const label = askMeta && askAnalytics ? "Meta y Google Analytics" : askMeta ? "Meta" : "Google Analytics";
   function selectPending(value: "yes" | "no") {
-    if (selected === null) select("meta", value);
-    if (analytics === null) select("analytics", value);
+    if (askMeta) select("meta", value);
+    if (askAnalytics) select("analytics", value);
     setDismissed(true);
   }
   return (
