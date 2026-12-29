@@ -11,7 +11,9 @@ import { filterTracking } from "@/lib/clients/tracking";
 import { duration, type PlanData, type SavePlan } from "@/lib/tracking/plan";
 import { ActionHistory } from "./ActionHistory";
 import { TeamWorkload } from "./TeamWorkload";
+import { ClientPublications } from "./Publications";
 import { WorkPlan } from "./WorkPlan";
+import { PlanDialog } from "./WorkPlanDialog";
 import { DashboardPageHeader } from "./DashboardPageHeader";
 import { clientDetailHeader } from "./dashboard-header-routes";
 
@@ -19,6 +21,7 @@ const ActiveTab = createContext("");
 const tabs = [
   { key: "", name: "General" },
   { key: "seguimiento", name: "Tareas" },
+  { key: "publicaciones", name: "Publicaciones" },
   { key: "materiales", name: "Material" },
   { key: "briefings", name: "Briefings" },
   { key: "carga", name: "Equipo" },
@@ -83,6 +86,7 @@ export function TrackingPanel({ clientKey, data, renameArea, savePlan }: Props) 
   const [creatingProject, setCreatingProject] = useState(false);
   const [area, setArea] = useState("");
   const tab = useContext(ActiveTab);
+  const publications = tab === "publicaciones";
   const materials = tab === "materiales";
   const history = tab === "historial";
   const workload = tab === "carga";
@@ -115,11 +119,17 @@ export function TrackingPanel({ clientKey, data, renameArea, savePlan }: Props) 
       {workload && <TeamWorkload data={{ ...data, areas }} clientKey={clientKey} project={project} area={area}
         onArea={setArea} savePlan={savePlan} />}
       {history && <ActionHistory data={{ ...data, areas }} clientKey={clientKey} project={project} onProject={setProject} savePlan={savePlan} />}
-      <div hidden={materials || briefings || workload || history} className="space-y-4">
+      {publications && <ClientPublications client={clientKey} project={project} today={data.today} compact={false}/>}
+      {publications && creatingProject && <PlanDialog editor={{ kind: "project" }} data={data} area={area}
+        project={project} savePlan={savePlan} onClose={() => setCreatingProject(false)}
+        onSaved={(_, id) => { setCreatingProject(false); if (id) setProject(id); }} />}
+      <div hidden={materials || briefings || workload || history || publications} className="space-y-4">
         <AreaCards cards={cards} area={area} onSelect={setArea} />
-        <WorkPlan data={{ ...data, areas }} area={area} project={project} savePlan={savePlan}
+        {tab === "seguimiento" && <ClientPublications client={clientKey} project={project} today={data.today} compact>
+          {(create, rows) => <WorkPlan publications={rows} onPublication={create} data={{ ...data, areas }} area={area} project={project} savePlan={savePlan}
           creatingProject={creatingProject} closeProject={() => setCreatingProject(false)}
-          onProject={id => { setProject(id); setArea(""); }} />
+          onProject={id => { setProject(id); setArea(""); }} />}
+        </ClientPublications>}
         {data.admin && editing && (
           <form className="space-y-3 rounded-2xl border border-border bg-white p-5 text-sm" onSubmit={async event => {
             event.preventDefault();

@@ -3,7 +3,9 @@
 import { FilterBar, FilterSelect, PersonIdentity, panel, tableHead, StatusBadge } from "./TrackingUI";
 
 import { useEffect, useState } from "react";
-import { ArrowUp, ChevronLeft, ChevronRight, ClockPlus, ExternalLink, ListChecks, Pencil } from "lucide-react";
+import Link from "next/link";
+import type { Publication } from "@/lib/tracking/publications";
+import { ArrowUp, ChevronLeft, ChevronRight, ClockPlus, Megaphone, ExternalLink, ListChecks, Pencil } from "lucide-react";
 import { duration, isOpen, states, type PlanData, type SavePlan, type Task } from "@/lib/tracking/plan";
 import { areaDots } from "./AreaCards";
 import styles from "./WorkPlan.module.css";
@@ -17,11 +19,13 @@ const formatDate = (date: string, today: string) => new Date(date).toLocaleDateS
 });
 
 type Props = {
+  publications: Publication[];
+  onPublication: (task: Task) => void;
   data: PlanData; project: string; area: string; savePlan: SavePlan;
   creatingProject: boolean; closeProject: () => void; onProject: (id: string) => void;
 };
 
-export function WorkPlan({ data, project, area, savePlan, creatingProject, closeProject, onProject }: Props) {
+export function WorkPlan({ publications, onPublication, data, project, area, savePlan, creatingProject, closeProject, onProject }: Props) {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("");
@@ -96,10 +100,20 @@ export function WorkPlan({ data, project, area, savePlan, creatingProject, close
             {filtered.slice(start, start + pageSize).map(t => {
               const remaining = t.estimatedMinutes - t.loggedMinutes;
               const overdue = isOpen(t.status) && t.due < data.today;
+              const linked = publications.filter(post => post.taskId === t.id);
+              const next = linked.find(post => post.status !== "PUBLISHED") ?? linked.at(-1);
               return <tr key={t.id} className="hover:bg-violet-50/40 [&>td]:px-2 [&>td]:py-3">
                 <td className="col-span-6 min-w-40 max-w-72 @[62rem]:pl-4! [overflow-wrap:anywhere]">
                   <button type="button" onClick={() => open({ kind: "state", task: t })} className="cursor-pointer text-left text-sm font-bold hover:text-primary">{t.title}</button>
                   <p className="text-xs text-muted">{projects.get(t.projectId)}</p>
+                  {next && <Link className="mt-1 block text-xs font-semibold text-primary hover:underline"
+                    href={"/dashboard/calendario?" + new URLSearchParams({ fecha: next.date, cliente: data.clientKey, publicaciones: "1" })}
+                    title="Ver publicaciones del día en el calendario">
+                    Ver en calendario · {formatDate(next.date, data.today)} · {next.time} {next.network}
+                  </Link>}
+                  {t.status !== "CANCELLED" && <button type="button" aria-label={"Agendar publicación de " + t.title}
+                    className="mt-1 inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                    onClick={() => onPublication(t)}><Megaphone size={14}/> Agendar publicación</button>}
                 </td>
                 <td className="col-span-3 max-w-36 [overflow-wrap:anywhere]"><span className={"mr-1.5 inline-block size-2 rounded-full " + areaDots[t.areaId]} />{areas.get(t.areaId)}</td>
                 <td className="col-span-3 max-w-44 [overflow-wrap:anywhere]">

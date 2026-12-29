@@ -320,6 +320,7 @@ async function ensureClientTrackingSchema() {
     "20261223150000_work_materials",
     "20261223170000_briefings",
     "20261223190000_client_actions",
+    "20261228230000_social_publications",
   ];
   for (const folder of folders) {
     const [applied] = await connection.query("SELECT 1 FROM CrmDataMigration WHERE name = ?", [folder]);

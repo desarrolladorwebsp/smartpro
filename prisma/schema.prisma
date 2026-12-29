@@ -26,6 +26,7 @@ enum InvitationStatus {
 }
 
 model User {
+  socialPublications SocialPublication[]
   authoredBriefings Briefing[]
   materials WorkMaterial[]
   id              String      @id @default(cuid())
@@ -1354,6 +1355,7 @@ model TrackingArea {
 }
 
 model TrackingProject {
+  socialPublications SocialPublication[]
   briefings Briefing[]
   materials WorkMaterial[]
   folderUrl String? @db.VarChar(2048)
@@ -1377,6 +1379,7 @@ enum TrackingState {
 }
 
 model TrackingTask {
+  socialPublications SocialPublication[]
   briefings Briefing[]
   materials WorkMaterial[]
   title String @default("Actividad") @db.VarChar(180)
@@ -1558,4 +1561,39 @@ model ContactReview {
 
   @@index([state, createdAt])
   @@index([reviewedAt])
+}
+
+enum PublicationStatus {
+  PENDING
+  CREATED
+  PUBLISHED
+}
+
+// One row per date and network. scheduledAt is Chilean wall time, like WorkActivity.startAt.
+model SocialPublication {
+  id String @id @default(uuid())
+  requestId String @db.Char(36)
+  projectId String
+  project TrackingProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  taskId String?
+  task TrackingTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  ownerId String
+  owner User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  title String @db.VarChar(180)
+  network String @db.VarChar(32)
+  format String @db.VarChar(32)
+  scheduledAt DateTime
+  status PublicationStatus @default(PENDING)
+  materialUrl String? @db.VarChar(2048)
+  publicUrl String? @db.VarChar(2048)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  deletedAt DateTime?
+  version Int @default(0)
+
+  @@unique([requestId, network, scheduledAt])
+  @@index([projectId, scheduledAt])
+  @@index([taskId])
+  @@index([ownerId, scheduledAt])
+  @@index([deletedAt, scheduledAt])
 }

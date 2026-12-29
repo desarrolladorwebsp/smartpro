@@ -16,7 +16,7 @@ import { googleMeetCalendarConfig } from "@/lib/google-meet-calendar";
 type CalendarSearch = Record<string, string | string[] | undefined>;
 
 export default async function CalendarPage({ searchParams }: { searchParams: Promise<CalendarSearch> }) {
-  const [session, { cliente, fecha, reunion, nuevaReunion, reuniones }] = await Promise.all([requireAdminSession(), searchParams]);
+  const [session, { cliente, fecha, reunion, nuevaReunion, reuniones, publicaciones }] = await Promise.all([requireAdminSession(), searchParams]);
   const db = prisma;
   if (!db) throw new Error("Base de datos no disponible.");
   const today = calendarToday();
@@ -54,7 +54,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const { from, to } = activityCalendarRange(initialDate, "Semana");
   const events = await listWorkActivityEvents(parseCalendarDate(from)!, parseCalendarDate(to)!, session);
 
-  return <ActivityCalendar key={JSON.stringify([initialDate, initialClient, initialMeeting?.id, nuevaReunion, reuniones])}
+  return <ActivityCalendar key={JSON.stringify([initialDate, initialClient, initialMeeting?.id, nuevaReunion, reuniones, publicaciones])}
     today={today} initialDate={initialDate} initialClient={initialClient} initialMeeting={initialMeeting}
     openNewMeeting={nuevaReunion === "1"} executives={executives} agencies={agencies} clients={clients}
     initialTypes={types} initialEvents={calendarEventsWithConflicts(events, true)}

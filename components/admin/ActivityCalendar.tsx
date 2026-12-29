@@ -2,7 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
-import { Bell, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal, Trash2, Video, Wallet, X } from "lucide-react";
+import { usePublications, type CalendarPublications } from "./Publications";
+import { networks } from "@/lib/tracking/publications";
+import { placePublicationMarkers, publicationSlots } from "@/lib/work-activities/publication-timeline";
+import { Bell, Megaphone, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal, Trash2, Video, Wallet, X } from "lucide-react";
 
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import { ActivityConflictIcon, ActivityDetails, ActivityHoliday, ActivityLegend, ActivityLegendHelp, ActivityMonth, ActivityStatusIcon, CalendarCardClient, activityCardAppearance, activityConflictLabel, zoomCardClientName, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
@@ -34,6 +37,7 @@ const eventFilters = [
   { value: "all", label: "Todo" },
   { value: "activity", label: "Actividades" },
   { value: "meeting", label: "Reuniones" },
+  { value: "social", label: "Publicaciones" },
 ] as const;
 const fullDate = new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const dayLabel = new Intl.DateTimeFormat("es-CL", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
@@ -105,9 +109,11 @@ function visibleStackLabel(
 
 const stackEventKey = (event: ActivityEvent) => `${event.kind}:${event.id}`;
 
-function Timeline({ markers, columns, view, selected, ready, startHour, endHour, names, clientById, types, getConflictLabel,
+function Timeline({ posts, markers, columns, view, selected, ready, startHour, endHour, availableMinutes, names, clientById, types, getConflictLabel,
   pendingSchedule, onProposeSchedule, onEditSchedule, onCreate, onSelect, onDay }: {
   markers: CollectionMarkers;
+  posts?: CalendarPublications;
+  availableMinutes: number;
   columns: Column[]; view: "Día" | "Semana"; selected: string; names: Map<string, string>;
   clientById: ReadonlyMap<string, CalendarClient>;
   types: ReadonlyMap<string, ActivityTypeChoice>;
@@ -130,8 +136,8 @@ function Timeline({ markers, columns, view, selected, ready, startHour, endHour,
   const gesture = useActivityScheduleGesture({ scroller, view, startHour, endHour, hourHeight, onPropose: onProposeSchedule });
   const preview = gesture.preview ?? (pendingSchedule?.columnKey ? pendingSchedule : null);
   const hours = Array.from({ length: endHour - startHour }, (_, index) => hourLabel(startHour + index));
-  const availableMinutes = hours.length * 60;
-  const firstStart = Math.min(...columns.map(({ intervals }) => intervals[0]?.start ?? Infinity));
+  const firstStart = Math.min(...columns.map(({ intervals }) => intervals[0]?.start ?? Infinity),
+    ...publicationSlots(posts?.byDay.get(selected) ?? []).map(slot => slot.start));
   const hasColumns = columns.length > 0;
 
   useEffect(() => {
@@ -156,12 +162,15 @@ function Timeline({ markers, columns, view, selected, ready, startHour, endHour,
   const columnMinimum = view === "Día" ? 195 : weekColumnMinimum;
   const columnWidth = Math.max(columnMinimum, (timelineWidth - hourColumnWidth) / columns.length);
   const layouts = columns.map((column) => {
-    const groups = placeActivityTimeline(column.intervals, Math.floor(columnWidth / readableCardWidth));
-    const laneCount = Math.max(1, ...groups.map(({ columns }) => columns));
+    const activities = placeActivityTimeline(column.intervals, Math.floor(columnWidth / readableCardWidth));
+    const slots = publicationSlots(posts?.byDay.get(column.day) ?? [], column.executive);
+    const { groups, markers: timedPosts } = placePublicationMarkers(activities, slots, hourHeight);
+    const laneCount = Math.max(1, ...groups.map(({ columns }) => columns), ...timedPosts.map(({ columns }) => columns));
     return {
       column,
       holiday: chileanPublicHoliday(column.day),
       groups,
+      timedPosts,
       width: Math.max(columnMinimum, laneCount * timelineLaneMinimum),
     };
   });
@@ -203,9 +212,9 @@ function Timeline({ markers, columns, view, selected, ready, startHour, endHour,
           </div>)}
         <div className="sticky left-0 z-10 border-r border-border bg-white">
           {hours.map((hour) => <div key={hour} style={{ height: hourHeight }} className="border-b border-border/75 px-2 pt-1 text-xs tabular-nums text-muted">{hour}</div>)}
-          {endHour < 24 && <div className="px-2 py-1 text-xs tabular-nums text-muted">{hourLabel(endHour)}</div>}
+          <div className="h-9 px-2 py-1 text-xs tabular-nums text-muted">{hourLabel(endHour)}</div>
         </div>
-        {layouts.map(({ column, groups, holiday }) => {
+        {layouts.map(({ column, groups, timedPosts, holiday }) => {
           const display = activityDisplayRange(column.day, startHour * 60, endHour * 60);
           const previewBlock = preview && (view === "Semana" || preview.columnKey === column.key) ? activityIntervals(
             [{ ...preview.event, start: preview.start, end: preview.end }], column.day, startHour * 60, endHour * 60,
@@ -216,6 +225,13 @@ function Timeline({ markers, columns, view, selected, ready, startHour, endHour,
               aria-label={`Agendar actividad el ${column.day} a las ${hour}`}
               onClick={() => onCreate(column.day + "T" + hour, column.executive)}
               className="block w-full border-b border-border/75 hover:bg-primary/5" />)}
+            {timedPosts.map(({ slot, column: lane, columns: count }) =>
+              <div key={"post-" + slot.start} className="@container/post absolute min-w-0 px-0.5" style={{
+                top: (slot.start - startHour * 60) * hourHeight / 60 + timelineCardInset,
+                left: `${100 * lane / count}%`, width: `${100 / count}%`,
+              }}>
+                {posts?.marker(column.day, slot.rows)}
+              </div>)}
             {groups.map((group) => {
               const laneStyle = {
                 left: `calc(${100 * group.column / group.columns}% + 2px)`,
@@ -421,6 +437,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
   const [view, setView] = useState<ActivityCalendarView>("Semana");
   const [selected, setSelected] = useState(initialDate);
   const [eventFilter, setEventFilter] = useState<(typeof eventFilters)[number]["value"]>("all");
+  const [network, setNetwork] = useState("");
   const [choosingEvent, setChoosingEvent] = useState(false);
   const [calendarEditor, setCalendarEditor] = useState<CalendarEditor | null>(() => initialMeeting || openNewMeeting
     ? { mode: "zoom", date: initialDate, event: initialMeeting } : null);
@@ -470,23 +487,43 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
   const duesByDate = calendarDuesByDate(collectionDues, clientFilter, filter, agencyFilter);
   const filteredDues = [...duesByDate.values()].flat();
   const overdueCount = filteredDues.filter(due => due.status === "OVERDUE").length;
+  const posts = usePublications({ clients, client: clientFilter, owners: filter, date: selected, from, to, network,
+    onDate(date, client, owner) {
+      setSelected(date);
+      if (eventFilter !== "social") setEventFilter("all");
+      setNetwork("");
+      if (clientFilter && clientFilter !== client) setClientFilter("");
+      if (filter.length && !filter.includes(owner)) setFilter([]);
+    },
+    initialDay: useSearchParams().get("publicaciones") === "1" ? initialDate : undefined });
+  const postDays = new Set<string>();
   const markers = new Map<string, React.ReactElement>();
-  if (eventFilter === "all" && !showTrash) {
+  const calendarPosts = !showTrash && (eventFilter === "all" || eventFilter === "social") ? posts : undefined;
+  if (!showTrash) {
     for (const day of days) {
-      const dues = duesByDate.get(day);
+      const dues = eventFilter === "all" && duesByDate.get(day);
       if (dues) markers.set(day, <CollectionMarker dues={dues} onOpen={() => {
         setCollectionDay(day);
         setOperations("collections");
       }} />);
+      const marker = view === "Mes" && calendarPosts?.marker(day);
+      if (marker) {
+        postDays.add(day);
+        markers.set(day, <div className="min-w-0 space-y-1">{markers.get(day)}{marker}</div>);
+      }
     }
   }
   const activeFilters = filter.length + agencyFilter.length + Number(Boolean(clientFilter)) + Number(showFullDay) + Number(onlyMyMeetings) +
-    Number(eventFilter !== "all");
+    Number(eventFilter !== "all") + Number(Boolean(network));
   const mobileTimeline = view === "Día" && showMobileTimeline;
-  const startHour = showFullDay ? 0 : agendaStartHour;
-  const endHour = showFullDay ? 24 : agendaEndHour;
+  const workStart = showFullDay ? 0 : agendaStartHour;
+  const workEnd = showFullDay ? 24 : agendaEndHour;
+  // Extend the grid for early/late posts without extending anyone's working hours.
+  const postHours = view === "Mes" ? [] : (calendarPosts?.rows ?? []).map(row => Number(row.time.slice(0,2)));
+  const startHour = Math.min(workStart, ...postHours);
+  const endHour = Math.max(workEnd, ...postHours.map(hour => hour + 1));
   const hasOutsideHours = !showFullDay && visible.some(({ start, end }) => start.slice(0, 10) !== end.slice(0, 10) ||
-    start.slice(11) < hourLabel(agendaStartHour) || end.slice(11) > hourLabel(agendaEndHour));
+    start.slice(11) < hourLabel(startHour) || end.slice(11) > hourLabel(endHour));
   const date = parseCalendarDate(selected)!;
   const dayHoliday = view === "Día" ? chileanPublicHoliday(selected) : undefined;
   const period = view === "Mes" ? monthDate.format(date) : view === "Día" ? fullDate.format(date)
@@ -576,6 +613,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
 
   function clearFilters() {
     setEventFilter("all");
+    setNetwork("");
     setFilter([]);
     setAgencyFilter([]);
     setClientFilter("");
@@ -710,9 +748,10 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
   }
 
   const columns = showTrash || view === "Mes" ? [] : view === "Día" ? filteredExecutives.map(({ id, name }) => {
-    const intervals = activityIntervals(matching.filter((event) => event.assigneeIds.includes(id)), selected, startHour * 60, endHour * 60);
-    return { key: id, day: selected, label: name, executive: id, occupied: ready ? occupiedActivityMinutes(intervals.filter(({ event }) => activityBlocksSchedule(event))) : undefined,
-      intervals: intervals.filter(({ event }) => isVisible(event)) };
+    const assigned = matching.filter(event => event.assigneeIds.includes(id));
+    const work = activityIntervals(assigned.filter(activityBlocksSchedule), selected, workStart * 60, workEnd * 60);
+    return { key: id, day: selected, label: name, executive: id, occupied: ready ? occupiedActivityMinutes(work) : undefined,
+      intervals: activityIntervals(assigned.filter(isVisible), selected, startHour * 60, endHour * 60) };
   }) : days.map((day) => ({ key: day, day, label: dayLabel.format(parseCalendarDate(day)!), intervals: activityIntervals(visible, day, startHour * 60, endHour * 60) }));
   const detailConflicts = detail && (loadedPeriod ? loaded.events.find(
     (event) => event.kind === detail.kind && event.id === detail.id,
@@ -721,7 +760,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     <DashboardPageHeader icon="actividades" title="Calendario" eyebrow="Agenda del equipo"
       action={{ label: "Nuevo", onClick: () => setChoosingEvent(true) }} />
-    <section aria-label="Calendario de actividades y reuniones" className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
+    <section aria-label="Calendario de actividades, reuniones y publicaciones" className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="shrink-0 space-y-2 border-b border-border px-3 py-2">
           <div className="relative flex flex-wrap items-center gap-2 sm:gap-x-2.5">
@@ -745,6 +784,10 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
               <button type="button" className={button} onClick={() => setOperations("reminders")}>
                 <Bell size={16} aria-hidden="true" /> Recordatorios
               </button>
+              <button type="button" className={button} onClick={() => posts.open()}>
+                <Megaphone size={16} aria-hidden="true" /> Publicaciones
+                <span className="rounded-full bg-primary/10 px-2 text-xs text-primary">{posts.rows.length}</span>
+              </button>
               <button ref={trashButton} type="button" className={button} onClick={() => setShowTrash(true)}>
                 <Trash2 size={16} aria-hidden="true" /> Papelera
               </button>
@@ -755,13 +798,20 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
                 <div className="absolute right-0 z-40 mt-2 max-h-[min(28rem,55dvh)] w-64 max-w-full overflow-y-auto rounded-xl border border-border bg-white p-3 shadow-lg sm:max-w-[calc(100vw_-_3.5rem)]">
                   <fieldset className="mb-3 space-y-2 border-b border-border pb-3">
                     <legend className="text-sm font-semibold">Tipo de evento</legend>
-                    <div className="grid grid-cols-3 rounded-xl border border-border bg-slate-50 p-1">
+                    <div className="grid grid-cols-2 rounded-xl border border-border bg-slate-50 p-1">
                       {eventFilters.map(({ value, label }) => <button key={value} type="button" aria-pressed={eventFilter === value}
-                        onClick={() => setEventFilter(value)}
+                        onClick={() => { setEventFilter(value); if (value !== "social") setNetwork(""); }}
                         className="min-h-9 rounded-lg px-1 text-xs font-semibold text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary aria-pressed:bg-white aria-pressed:text-primary aria-pressed:shadow-sm">
                         {label}
                       </button>)}
                     </div>
+                    {eventFilter === "social" && <label className="block text-sm font-semibold">Red social
+                      <select className="mt-1 block min-h-9 w-full rounded-lg border border-border bg-white px-2 text-sm font-normal"
+                        value={network} onChange={event => setNetwork(event.target.value)}>
+                        <option value="">Todas las redes</option>
+                        {networks.map(name => <option key={name}>{name}</option>)}
+                      </select>
+                    </label>}
                   </fieldset>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold">Ejecutivos</p>
@@ -842,25 +892,28 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
               </li>)}
             </ul>}
             </div> : view === "Mes" ? <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain max-lg:[@media(max-height:640px)]:overflow-visible">
-              <ActivityMonth markers={markers} key={selected.slice(0, 7)} days={days} today={today} selected={selected} events={visible}
+              <ActivityMonth postDays={postDays} duesByDate={eventFilter === "all" ? duesByDate : new Map()} markers={markers} key={selected.slice(0, 7)} days={days} today={today} selected={selected} events={visible}
                 types={typeById} clientById={clientById} ready={ready} getConflictLabel={getConflictLabel} onSelect={setDetail} onSelectDay={setSelected} onOpenDay={openDay} />
             </div>
             : <>
               <div id={mobileTimelineId} className={`min-h-0 flex-1 flex-col ${mobileTimeline ? "flex" : "hidden lg:flex"}`}>
                 {dayHoliday && <div className="shrink-0 border-b border-border px-3 py-2 sm:px-4"><ActivityHoliday name={dayHoliday} /></div>}
                 {view === "Día" && markers.has(selected) && <div className="shrink-0 border-b border-border px-3 py-1.5">{markers.get(selected)}</div>}
-                <Timeline markers={markers} columns={columns} view={view} selected={selected} ready={ready} startHour={startHour} endHour={endHour} names={names} clientById={clientById}
+                <Timeline posts={calendarPosts} availableMinutes={(workEnd - workStart) * 60} markers={markers} columns={columns} view={view} selected={selected} ready={ready} startHour={startHour} endHour={endHour} names={names} clientById={clientById}
                   types={typeById} getConflictLabel={getConflictLabel} pendingSchedule={pendingSchedule}
                   onProposeSchedule={(proposal) => proposeSchedule({ ...proposal, mode: proposal.action })} onEditSchedule={editSchedule}
                   onCreate={(start, executive) => setEditing({ start, executive })} onSelect={setDetail} onDay={openDay} />
               </div>
-              {!mobileTimeline && <ActivityMobileAgenda markers={markers} days={days} events={visible} types={typeById} names={names} clientById={clientById} ready={ready}
+              {!mobileTimeline && <ActivityMobileAgenda posts={calendarPosts} markers={markers} days={days} events={visible} types={typeById} names={names} clientById={clientById} ready={ready}
                 startMinute={startHour * 60} endMinute={endHour * 60} getConflictLabel={getConflictLabel} onSelect={setDetail} />}
             </>}
         </div>
       </div>
-      {!showTrash && <ActivityLegend showMeetings={eventFilter !== "activity"} showConflicts={visible.some((event) => event.conflicts?.length)} />}
+      {!showTrash && eventFilter === "social" && posts.legend}
+      {!showTrash && eventFilter !== "social" && <ActivityLegend showMeetings={eventFilter !== "activity"} showConflicts={visible.some((event) => event.conflicts?.length)} />}
     </section>
+    {posts.drawer}
+    {posts.modal}
     {choosingEvent && <DashboardFormModal eyebrow="Calendario" title="Agregar al calendario" onClose={() => setChoosingEvent(false)}>
       <div className="grid grid-cols-1 gap-2 p-4 sm:grid-cols-2">
         <button type="button" className={button} onClick={() => {
@@ -884,6 +937,10 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
           setChoosingEvent(false);
           setCalendarEditor({ mode: "reminder", date: selected });
         }}><Bell size={16} aria-hidden="true" /> Recordatorio</button>
+        <button type="button" className={button+" sm:col-span-2"} onClick={() => {
+          setChoosingEvent(false);
+          posts.create();
+        }}><Megaphone size={16} aria-hidden="true" /> Publicación en redes</button>
       </div>
     </DashboardFormModal>}
     {detail && <ActivityDetails event={detail} type={typeById.get(detail.typeId ?? "")} client={clientById.get(detail.clientKey ?? "")} clients={clients}

@@ -1,4 +1,6 @@
 import type { CollectionMarkers } from "./CalendarCollectionRow";
+import type { CalendarPublications } from "./Publications";
+import { publicationSlots } from "@/lib/work-activities/publication-timeline";
 import { AlertTriangle } from "lucide-react";
 import { useId } from "react";
 
@@ -58,7 +60,8 @@ function minuteLabel(minute: number) {
   return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 }
 
-export function ActivityMobileAgenda({ markers, days, events, types, names, clientById, startMinute, endMinute, ready, getConflictLabel, onSelect }: {
+export function ActivityMobileAgenda({ posts, markers, days, events, types, names, clientById, startMinute, endMinute, ready, getConflictLabel, onSelect }: {
+  posts?: CalendarPublications;
   markers: CollectionMarkers;
   days: readonly string[];
   events: ActivityEvent[];
@@ -78,20 +81,25 @@ export function ActivityMobileAgenda({ markers, days, events, types, names, clie
       if (group) group.push(event);
       else groups.set(start, [event]);
     }
+    const slots = new Map(publicationSlots(posts?.byDay.get(day) ?? []).map(slot => [slot.start, slot.rows]));
+    const times = [...new Set([...groups.keys(), ...slots.keys()])].sort((a,b) => a-b);
     const holiday = chileanPublicHoliday(day);
-    return groups.size || holiday || markers.has(day) ? [{ day, holiday, groups, display: activityDisplayRange(day, startMinute, endMinute) }] : [];
+    return times.length || holiday || markers.has(day) ? [{ day, holiday, groups, times, slots, display: activityDisplayRange(day, startMinute, endMinute) }] : [];
   });
 
   return <section aria-label="Agenda cronológica" aria-busy={!ready || undefined} className="min-h-0 flex-1 divide-y divide-border overflow-y-auto overscroll-contain [@media(max-height:640px)]:overflow-visible lg:hidden">
     {ready && !agenda.length && <p className="p-4 text-sm text-muted">Sin actividades en el horario seleccionado.</p>}
-    {agenda.map(({ day, holiday, groups, display }) => <section key={day} className={`space-y-4 p-3 sm:px-4 ${holiday ? "bg-slate-100" : ""}`}>
+    {agenda.map(({ day, holiday, groups, times, slots, display }) => <section key={day} className={`space-y-4 p-3 sm:px-4 ${holiday ? "bg-slate-100" : ""}`}>
       <div className="space-y-1">
         <h3 className="text-sm font-bold capitalize"><time dateTime={day}>{dateLabel.format(parseCalendarDate(day)!)}</time></h3>
         {holiday && <ActivityHoliday name={holiday} />}
         {markers.get(day)}
       </div>
-      {ready && !groups.size && days.length === 1 && <p className="text-sm text-muted">Sin actividades en el horario seleccionado.</p>}
-      {[...groups].map(([hour, group]) => <div key={hour} className="space-y-2">
+      {ready && !times.length && days.length === 1 && <p className="text-sm text-muted">Sin actividades en el horario seleccionado.</p>}
+      {times.map(hour => {
+        const group = groups.get(hour) ?? [];
+        const slot = slots.get(hour);
+        return <div key={hour} className="space-y-2">
         <h4 className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold tabular-nums">
           <time dateTime={`${day}T${minuteLabel(hour)}`}>{minuteLabel(hour)}</time>
           {group.length > 1 && <span className="text-xs font-medium text-muted">{group.length} en agenda</span>}
@@ -107,8 +115,9 @@ export function ActivityMobileAgenda({ markers, days, events, types, names, clie
               onSelect={onSelect}
             />
           </li>)}
+          {slot && <li>{posts?.marker(day, slot)}</li>}
         </ul>
-      </div>)}
+      </div>})}
     </section>)}
   </section>;
 }
