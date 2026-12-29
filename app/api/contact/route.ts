@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { recordContactConversion } from "@/lib/measurement/internal/repository";
 import { allowContact, contactSignal, verifyContact } from "@/lib/contact/protection";
 import { parseContactForm } from "@/lib/contact/form";
 import { registerWebContact } from "@/lib/contact/register";
@@ -36,6 +38,7 @@ export async function POST(request: Request) {
     if (status === "review") {
       return Response.json({ ok: true, delivered: false, review: true }, { status: 202 });
     }
+    after(() => recordContactConversion(request, requestId));
     // La respuesta pública no revela si el correo ya tenía una ficha.
     return Response.json({ ok: true, delivered: true, duplicate: status === "duplicate" });
   } catch {

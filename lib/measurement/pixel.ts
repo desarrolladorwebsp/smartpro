@@ -1,3 +1,4 @@
+import { internalHeaders, startInternal, stopInternal, trackInternal } from "./internal/client";
 import { analyticsMeasuring, startAnalytics, stopAnalytics, trackAnalytics, type EcommerceParams } from "./ga4";
 import { measurementHost, safePage } from "./urls";
 export { safePage } from "./urls";
@@ -59,18 +60,27 @@ export function measuring() {
 export function track(name: keyof typeof events, params: Params = {}, eventID?: string, once?: string, commerce?: EcommerceParams) {
   const meta = trackMeta(name, params, eventID, once);
   const analytics = trackAnalytics(name, params, eventID, once, commerce);
-  return meta || analytics;
+  // Los resultados comerciales se validan también en el servidor. La analítica interna
+  // reutiliza las mismas interacciones sin cambiar el envío a Meta o Google.
+  let internal = false;
+  if (name === "LeadFormStart" && params.placement === "contacto") internal = trackInternal("form_start", "form:start");
+  else if (name === "AddToCart") internal = trackInternal("cart_start", "cart:start");
+  else if (name === "InitiateCheckout") internal = trackInternal("checkout_start", "checkout:start");
+  else if (["Contact", "ViewContent", "ScrollDepth", "QuotePrepared", "ScheduleClick", "ServiceOutbound"].includes(name)) internal = trackInternal("engaged", "engaged");
+  return meta || analytics || internal;
 }
 
 export function startMeasurement() {
   const meta = startPixel();
   const analytics = startAnalytics();
-  return meta || analytics;
+  const internal = startInternal();
+  return meta || analytics || internal;
 }
 
 export function stopMeasurement(reset = false) {
   stopPixel(reset);
   stopAnalytics(reset);
+  stopInternal(reset);
 }
 
 function install() {
@@ -118,7 +128,7 @@ export function startPixel() {
 
 const endpoint = "/api/measurement/purchase";
 export function measurementHeaders(): Record<string, string> {
-  return measuring() ? { "x-sp-measurement": "yes" } : {};
+  return { ...internalHeaders(), ...(measuring() ? { "x-sp-measurement": "yes" } : {}) };
 }
 
 export function paymentStarted(channel: "webpay" | "mercadopago") {

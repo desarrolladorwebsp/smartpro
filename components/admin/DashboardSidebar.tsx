@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
   Building2,
+  ChartNoAxesCombined,
   CalendarDays,
   FileCheck2,
   FileText,
@@ -39,6 +40,7 @@ const NAV_ITEMS = [
   { label: "Hosting", href: "/dashboard/hosting", icon: Server, adminOnly: false },
   { label: "Portafolios", href: "/dashboard/portafolios", icon: Images, adminOnly: false },
   { label: "Ventas", href: "/dashboard/ventas", icon: ShoppingBag, adminOnly: false },
+  { label: "Analítica web", href: "/dashboard/analitica", icon: ChartNoAxesCombined, adminOnly: true },
   { label: "Ejecutivos", href: "/dashboard/ejecutivos", icon: UserCog, adminOnly: true },
   { label: "APIs", href: "/dashboard/apis", icon: KeyRound, adminOnly: true },
   { label: "Agencias", href: "/dashboard/agencias", icon: Building2, adminOnly: true },

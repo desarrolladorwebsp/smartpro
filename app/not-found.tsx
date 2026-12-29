@@ -1,3 +1,4 @@
+import { InternalNotFound } from "@/components/measurement/InternalNotFound";
 import type { Metadata } from "next";
 import Link from "next/link";
 
@@ -13,6 +14,7 @@ export const metadata: Metadata = {
 export default function NotFound() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-5 py-12">
+      <InternalNotFound />
       <div className="w-full max-w-xl rounded-[2rem] border border-border bg-white p-8 text-center shadow-[0_22px_60px_rgba(16,16,36,0.04)]">
         <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-primary">SmartPro</p>
         <h1 className="mt-4 text-4xl font-bold tracking-[-0.05em] text-foreground">404</h1>

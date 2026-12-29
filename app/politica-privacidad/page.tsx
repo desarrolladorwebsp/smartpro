@@ -95,6 +95,15 @@ export default function PoliticaPrivacidadPage() {
               consultar <a className="underline" href="https://policies.google.com/technologies/partner-sites">cómo utiliza Google la información de sitios web que utilizan sus servicios</a>.
             </p>
             <p className="mt-3">
+              Con tu consentimiento independiente, SmartPro registra en su base de datos la navegación pública,
+              el canal de llegada, el rendimiento técnico y los pasos del recorrido comercial mediante identificadores
+              aleatorios del navegador y la sesión. Esta medición permite identificar problemas en la web y mejorar la experiencia.
+              Las consultas y compras confirmadas pueden asociarse a la sesión autorizada. No se recopilan los campos del
+              formulario, los datos de pago, la URL privada ni la dirección IP como parte de los eventos de navegación.
+              Los identificadores se eliminan del navegador al retirar el consentimiento; los registros históricos de medición
+              pueden mantenerse para analizar resultados. Las verificaciones técnicas del sitio se realizan sin seguir a visitantes.
+            </p>
+            <p className="mt-3">
               Si aceptas la medición, recordaremos tu autorización en este navegador mientras se mantenga almacenada.
               Si rechazas, la medición correspondiente permanecerá desactivada y volveremos a consultarte en una nueva visita.
               Para solicitar la baja de tu consentimiento o ayuda para gestionar tus preferencias, puedes escribirnos a{" "}

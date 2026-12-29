@@ -7,6 +7,8 @@ import {
   checkPurchase, choice, choiceKey, clearReceipt, configured, safePage, startMeasurement, stopMeasurement, stopPixel, track,
 } from "@/lib/measurement/pixel";
 import { analyticsChoice, analyticsChoiceKey, analyticsConfigured, clearAnalyticsCookies, ecommerce, stopAnalytics } from "@/lib/measurement/ga4";
+import { internalChoice, internalConfigured, stopInternal, trackInternal } from "@/lib/measurement/internal/client";
+import { INTERNAL_CONSENT_KEY } from "@/lib/measurement/internal/contract";
 
 function subscribe(refresh: () => void) {
   window.addEventListener("storage", refresh);
@@ -25,9 +27,14 @@ function analyticsSnapshot() {
   return analyticsConfigured() ? analyticsChoice() : "disabled";
 }
 
-function select(provider: "meta" | "analytics", value: "yes" | "no") {
+function internalSnapshot() {
+  return internalConfigured() ? internalChoice() : "disabled";
+}
+
+function select(provider: "meta" | "analytics" | "internal", value: "yes" | "no") {
   try {
-    localStorage.setItem(provider === "meta" ? choiceKey : analyticsChoiceKey, value);
+    const key = provider === "meta" ? choiceKey : provider === "analytics" ? analyticsChoiceKey : INTERNAL_CONSENT_KEY;
+    localStorage.setItem(key, value);
     if (value === "no") {
       if (provider === "meta") {
         stopPixel(true);
@@ -35,9 +42,11 @@ function select(provider: "meta" | "analytics", value: "yes" | "no") {
           document.cookie = name + "=; Path=/; Max-Age=0";
           document.cookie = name + "=; Path=/; Domain=smartpro.cl; Max-Age=0";
         }
-      } else {
+      } else if (provider === "analytics") {
         stopAnalytics(true);
         clearAnalyticsCookies();
+      } else {
+        stopInternal(true);
       }
       if (snapshot() !== "yes" && analyticsSnapshot() !== "yes") {
         clearReceipt();
@@ -51,9 +60,10 @@ function select(provider: "meta" | "analytics", value: "yes" | "no") {
 export function Preferences() {
   const meta = useSyncExternalStore(subscribe, snapshot, () => "disabled");
   const analytics = useSyncExternalStore(subscribe, analyticsSnapshot, () => "disabled");
+  const internal = useSyncExternalStore(subscribe, internalSnapshot, () => "disabled");
   return (
     <div className="mt-4 space-y-3">
-      {([ ["meta", "Meta", meta], ["analytics", "Google Analytics", analytics] ] as const)
+      {([ ["meta", "Meta", meta], ["analytics", "Google Analytics", analytics], ["internal", "Analítica de SmartPro", internal] ] as const)
         .filter(([, , value]) => value !== "disabled").map(([provider, label, value]) => (
           <div key={provider} className="flex flex-wrap items-center gap-3">
             <span role="status">Medición con {label} {value === "yes" ? "activada" : "desactivada"}</span>
@@ -98,6 +108,9 @@ function observePage() {
     }
   }, { rootMargin: "-15% 0px -15% 0px" });
   document.querySelectorAll("section[id]").forEach(section => sections?.observe(section));
+  const engagementTimer = window.setTimeout(() => {
+    if (document.visibilityState === "visible") trackInternal("engaged", "engaged");
+  }, 10000);
 
   let retries = 0;
   let timer: number;
@@ -108,6 +121,7 @@ function observePage() {
   void poll();
   return () => {
     window.clearTimeout(timer);
+    window.clearTimeout(engagementTimer);
     controller.abort();
     sections?.disconnect();
     stopMeasurement();
@@ -118,6 +132,7 @@ export default function MetaMeasurement() {
   const path = usePathname();
   const selected = useSyncExternalStore(subscribe, snapshot, () => "disabled");
   const analytics = useSyncExternalStore(subscribe, analyticsSnapshot, () => "disabled");
+  const internal = useSyncExternalStore(subscribe, internalSnapshot, () => "disabled");
   const { items, isHydrated, total, subtotal } = useCart();
   const [dismissed, setDismissed] = useState(false);
 
@@ -127,23 +142,26 @@ export default function MetaMeasurement() {
       return;
     }
     return observePage();
-  }, [path, selected, analytics]);
+  }, [path, selected, analytics, internal]);
 
   useEffect(() => {
-    if ((selected === "yes" || analytics === "yes") && path === "/checkout" && isHydrated && items.length) {
+    if ((selected === "yes" || analytics === "yes" || internal === "yes") && path === "/checkout" && isHydrated && items.length) {
       track("InitiateCheckout", {
         value: Math.round(total), currency: "CLP", num_items: items.reduce((n, i) => n + i.quantity, 0),
       }, undefined, "checkout", { currency: "CLP", value: subtotal, items: ecommerce(items) });
     }
-  }, [selected, analytics, path, isHydrated, items, total, subtotal]);
+  }, [selected, analytics, internal, path, isHydrated, items, total, subtotal]);
 
   const askMeta = selected === null || selected === "no";
   const askAnalytics = analytics === null || analytics === "no";
-  if ((!askMeta && !askAnalytics) || dismissed || typeof window === "undefined" || !safePage(new URL(location.href))) return null;
-  const label = askMeta && askAnalytics ? "Meta y Google Analytics" : askMeta ? "Meta" : "Google Analytics";
+  const askInternal = internal === null || internal === "no";
+  if ((!askMeta && !askAnalytics && !askInternal) || dismissed || typeof window === "undefined" || !safePage(new URL(location.href))) return null;
+  const providers = [askMeta && "Meta", askAnalytics && "Google Analytics", askInternal && "analítica de SmartPro"].filter(Boolean) as string[];
+  const label = new Intl.ListFormat("es", { style: "long", type: "conjunction" }).format(providers);
   function selectPending(value: "yes" | "no") {
     if (askMeta) select("meta", value);
     if (askAnalytics) select("analytics", value);
+    if (askInternal) select("internal", value);
     setDismissed(true);
   }
   return (

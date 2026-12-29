@@ -1,6 +1,7 @@
 {
   "crons": [
     { "path": "/api/cron/crm-reactivacion", "schedule": "0 * * * *" },
-    { "path": "/api/cron/zoom", "schedule": "* * * * *" }
+    { "path": "/api/cron/zoom", "schedule": "* * * * *" },
+    { "path": "/api/cron/analitica-seo", "schedule": "10 8 * * *" }
   ]
 }

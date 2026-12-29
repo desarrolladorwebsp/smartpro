@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useTransition, type ReactNode, type Ref } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ArrowLeft, Bell, Building2, CalendarClock, CalendarDays, Check, FileCheck2, FileText, Images, KeyRound, LayoutDashboard, Package, Plus, RefreshCw, Server, ShoppingBag, UserCog, Users } from "lucide-react";
+import { ArrowLeft, Bell, Building2, ChartNoAxesCombined, CalendarClock, CalendarDays, Check, FileCheck2, FileText, Images, KeyRound, LayoutDashboard, Package, Plus, RefreshCw, Server, ShoppingBag, UserCog, Users } from "lucide-react";
 
 import { NotificationCenter } from "@/components/admin/NotificationCenter";
 import { getDashboardHeaderDefaults } from "@/components/admin/dashboard-header-routes";
@@ -19,6 +19,7 @@ const HEADER_ICONS = {
   hosting: Server,
   compras: ShoppingBag,
   ventas: ShoppingBag,
+  analitica: ChartNoAxesCombined,
   ejecutivos: UserCog,
   portafolios: Images,
   apis: KeyRound,

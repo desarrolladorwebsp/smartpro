@@ -598,6 +598,7 @@ model Order {
   items                   OrderItem[]
   sale                    Sale?
   salePayments            SalePayment[]
+  analyticsAttribution    AnalyticsOrderAttribution?
 
   @@index([customerEmail])
   @@index([orderStatus])
@@ -1596,4 +1597,76 @@ model SocialPublication {
   @@index([taskId])
   @@index([ownerId, scheduledAt])
   @@index([deletedAt, scheduledAt])
+}
+
+model AnalyticsSite {
+  id          String   @id @db.VarChar(64)
+  name        String   @db.VarChar(160)
+  domain      String   @unique @db.VarChar(253)
+  createdAt   DateTime @default(now())
+  sessions    AnalyticsSession[]
+  audits      AnalyticsSeoAudit[]
+}
+
+model AnalyticsSession {
+  siteId      String   @db.VarChar(64)
+  id          String   @db.Char(36)
+  visitorId   String   @db.Char(36)
+  landingPath String   @db.VarChar(180)
+  channel     String   @db.VarChar(32)
+  source      String   @db.VarChar(80)
+  startedAt   DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+  site        AnalyticsSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  events      AnalyticsEvent[]
+  orders      AnalyticsOrderAttribution[]
+
+  @@id([siteId, id])
+  @@index([siteId, startedAt])
+  @@index([siteId, visitorId, startedAt])
+}
+
+model AnalyticsEvent {
+  siteId      String   @db.VarChar(64)
+  id          String   @db.VarChar(100)
+  sessionId   String   @db.Char(36)
+  name        String   @db.VarChar(40)
+  path        String   @db.VarChar(180)
+  metric      String?  @db.VarChar(12)
+  value       Float?
+  occurredAt  DateTime @default(now())
+  session     AnalyticsSession @relation(fields: [siteId, sessionId], references: [siteId, id], onDelete: Cascade)
+
+  @@id([siteId, id])
+  @@index([siteId, occurredAt, name])
+  @@index([siteId, sessionId, name])
+}
+
+model AnalyticsOrderAttribution {
+  orderId     String   @id
+  siteId      String   @db.VarChar(64)
+  sessionId   String   @db.Char(36)
+  createdAt   DateTime @default(now())
+  session     AnalyticsSession @relation(fields: [siteId, sessionId], references: [siteId, id], onDelete: Cascade)
+  order       Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, sessionId])
+}
+
+model AnalyticsSeoAudit {
+  id          String   @id @default(cuid())
+  siteId      String   @db.VarChar(64)
+  checkedAt   DateTime @default(now())
+  result      Json
+  site        AnalyticsSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, checkedAt])
+}
+
+model AnalyticsRateWindow {
+  id          String   @id @db.Char(64)
+  hits        Int      @default(1)
+  expiresAt   DateTime
+
+  @@index([expiresAt])
 }

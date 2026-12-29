@@ -1,3 +1,4 @@
+import { InternalVitals } from "@/components/measurement/InternalVitals";
 import MetaMeasurement from "@/components/measurement/MetaMeasurement";
 import type { Metadata } from "next";
 
@@ -88,7 +89,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         >
           Saltar al contenido
         </a>
-        <CartProvider>{children}<MetaMeasurement /></CartProvider>
+        <CartProvider>{children}<MetaMeasurement /><InternalVitals /></CartProvider>
       </body>
     </html>
   );

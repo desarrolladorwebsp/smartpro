@@ -1,5 +1,7 @@
 "use client";
 
+import { internalHeaders } from "@/lib/measurement/internal/client";
+
 import { ContactVerification, type ContactCheck } from "./ContactVerification";
 import { track } from "@/lib/measurement/pixel";
 
@@ -166,7 +168,7 @@ export default function ContactSection() {
       const turnstile = await check.current?.token();
       const response = await fetch("/api/contact", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": attemptId.current },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": attemptId.current, ...internalHeaders() },
         body: JSON.stringify({ ...formData, website: website.current?.value, turnstile }),
         signal: AbortSignal.timeout(20000),
       });

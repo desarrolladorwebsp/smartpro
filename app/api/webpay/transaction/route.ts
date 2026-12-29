@@ -1,5 +1,6 @@
+import { attributeOrder } from "@/lib/measurement/internal/repository";
 import { withReceipt } from "@/lib/measurement/receipt";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 
 import { CheckoutValidationError, buildServerCheckoutOrder } from "@/lib/orders/checkout";
 import { PaymentGatewayError, startWebpayCheckout } from "@/lib/orders/start-payment";
@@ -14,6 +15,7 @@ export async function POST(request: Request) {
     const checkout = await buildServerCheckoutOrder(payload as Parameters<typeof buildServerCheckoutOrder>[0]);
     const result = await startWebpayCheckout(checkout);
 
+    after(() => attributeOrder(request, result.order));
     return withReceipt(request, NextResponse.json({
       success: true,
       order: result.order,

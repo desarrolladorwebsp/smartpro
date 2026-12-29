@@ -66,6 +66,11 @@ const pages: Record<string, DashboardPageHeaderProps> = {
     title: "Ventas",
     action: { label: "Nueva venta" },
   },
+  "/dashboard/analitica": {
+    icon: "analitica",
+    eyebrow: "Marketing y SEO",
+    title: "Analítica web",
+  },
   "/dashboard/ejecutivos": {
     icon: "ejecutivos",
     eyebrow: "Equipo interno",
