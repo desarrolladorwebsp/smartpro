@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { createPortal } from "react-dom";
 import { Folder, Settings2 } from "lucide-react";
 import { AreaCards } from "./AreaCards";
@@ -75,8 +75,16 @@ export function ClientTabs({ title, trailing, tracking, children, extraTabs = []
 type Props = { clientKey: string; data: PlanData; savePlan: SavePlan; renameArea: (id: string, name: string) => Promise<string | null> };
 
 export function TrackingPanel({ clientKey, data, renameArea, savePlan }: Props) {
+  const router = useRouter();
   const requested = useSearchParams().get("proyecto");
   const project = data.projects.find(p => p.id === requested)?.id ?? "";
+  // A history-only replacement during a save can restore the pre-mutation task list.
+  function showSavedProject(id: string) {
+    if (id === requested) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("proyecto", id);
+    router.replace(url.pathname + url.search + url.hash, { scroll: false });
+  }
   function setProject(id: string) {
     const url = new URL(window.location.href);
     if (id) url.searchParams.set("proyecto", id);
@@ -122,13 +130,13 @@ export function TrackingPanel({ clientKey, data, renameArea, savePlan }: Props) 
       {publications && <ClientPublications client={clientKey} project={project} today={data.today} compact={false}/>}
       {publications && creatingProject && <PlanDialog editor={{ kind: "project" }} data={data} area={area}
         project={project} savePlan={savePlan} onClose={() => setCreatingProject(false)}
-        onSaved={(_, id) => { setCreatingProject(false); if (id) setProject(id); }} />}
+        onSaved={(_, id) => { setCreatingProject(false); if (id) showSavedProject(id); }} />}
       <div hidden={materials || briefings || workload || history || publications} className="space-y-4">
         <AreaCards cards={cards} area={area} onSelect={setArea} />
         {tab === "seguimiento" && <ClientPublications client={clientKey} project={project} today={data.today} compact>
           {(create, rows) => <WorkPlan publications={rows} onPublication={create} data={{ ...data, areas }} area={area} project={project} savePlan={savePlan}
           creatingProject={creatingProject} closeProject={() => setCreatingProject(false)}
-          onProject={id => { setProject(id); setArea(""); }} />}
+          onProject={id => { showSavedProject(id); setArea(""); }} />}
         </ClientPublications>}
         {data.admin && editing && (
           <form className="space-y-3 rounded-2xl border border-border bg-white p-5 text-sm" onSubmit={async event => {
