@@ -63,6 +63,7 @@ function formatMinutes(minutes: number) {
 
 type Column = { key: string; day: string; label: string; executive?: string; occupied?: number; intervals: ReturnType<typeof activityIntervals> };
 type OpenEditor = { start: string; event?: ActivityEvent; executive?: string };
+type CalendarSlot = { date: string; time?: string; executive?: string };
 type PendingScheduleChange = ActivityScheduleChange & { columnKey?: string; editEndOnly?: boolean };
 
 type TimelineGroup = ReturnType<typeof placeActivityTimeline>[number];
@@ -122,7 +123,7 @@ function Timeline({ posts, markers, columns, view, selected, ready, startHour, e
   pendingSchedule: PendingScheduleChange | null;
   onProposeSchedule: (proposal: ActivityScheduleProposal) => void;
   onEditSchedule: (event: ActivityEvent, endOnly?: boolean) => void;
-  onCreate: (start: string, executive?: string) => void; onSelect: (event: ActivityEvent) => void; onDay: (date: string) => void;
+  onCreate: (slot: CalendarSlot) => void; onSelect: (event: ActivityEvent) => void; onDay: (date: string) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
   const scrolledPeriod = useRef("");
@@ -222,9 +223,9 @@ function Timeline({ posts, markers, columns, view, selected, ready, startHour, e
           return <div key={column.key} data-activity-schedule-day={column.day} data-activity-schedule-column={column.key}
             className={`relative border-r border-border ${holiday ? "bg-slate-100" : ""}`}>
             {hours.map((hour) => <button key={hour} type="button" tabIndex={-1} style={{ height: hourHeight }}
-              aria-label={`Agendar actividad el ${column.day} a las ${hour}`}
-              onClick={() => onCreate(column.day + "T" + hour, column.executive)}
-              className="block w-full border-b border-border/75 hover:bg-primary/5" />)}
+              aria-label={`Agregar al calendario el ${column.day} a las ${hour}`} aria-haspopup="dialog"
+              onClick={() => onCreate({ date: column.day, time: hour, executive: column.executive })}
+              className="block w-full cursor-pointer border-b border-border/75 hover:bg-primary/5" />)}
             {timedPosts.map(({ slot, column: lane, columns: count }) =>
               <div key={"post-" + slot.start} className="@container/post absolute min-w-0 px-0.5" style={{
                 top: (slot.start - startHour * 60) * hourHeight / 60 + timelineCardInset,
@@ -420,7 +421,7 @@ function Timeline({ posts, markers, columns, view, selected, ready, startHour, e
   </>;
 }
 
-type CalendarEditor = { platform?: MeetingPlatform; mode: "zoom" | "reminder"; date: string; event?: CalendarReminder | CalendarZoomMeeting };
+type CalendarEditor = { platform?: MeetingPlatform; mode: "zoom" | "reminder"; date: string; time?: string; event?: CalendarReminder | CalendarZoomMeeting };
 
 export function ActivityCalendar({ today, initialDate, initialClient, initialMeeting, openNewMeeting, executives, clients: initialClients,
   agencies, initialTypes, initialEvents, zoomConfigured, meetConfigured, meetings, reminders, collectionDues, showCollectionExecutive,
@@ -438,7 +439,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
   const [selected, setSelected] = useState(initialDate);
   const [eventFilter, setEventFilter] = useState<(typeof eventFilters)[number]["value"]>("all");
   const [network, setNetwork] = useState("");
-  const [choosingEvent, setChoosingEvent] = useState(false);
+  const [creationSlot, setCreationSlot] = useState<CalendarSlot | null>(null);
   const [calendarEditor, setCalendarEditor] = useState<CalendarEditor | null>(() => initialMeeting || openNewMeeting
     ? { mode: "zoom", date: initialDate, event: initialMeeting } : null);
   const [collectionDay, setCollectionDay] = useState<string | null>(null);
@@ -759,7 +760,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
 
   return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
     <DashboardPageHeader icon="actividades" title="Calendario" eyebrow="Agenda del equipo"
-      action={{ label: "Nuevo", onClick: () => setChoosingEvent(true) }} />
+      action={{ label: "Nuevo", onClick: () => setCreationSlot({ date: selected }) }} />
     <section aria-label="Calendario de actividades, reuniones y publicaciones" className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div className="shrink-0 space-y-2 border-b border-border px-3 py-2">
@@ -902,7 +903,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
                 <Timeline posts={calendarPosts} availableMinutes={(workEnd - workStart) * 60} markers={markers} columns={columns} view={view} selected={selected} ready={ready} startHour={startHour} endHour={endHour} names={names} clientById={clientById}
                   types={typeById} getConflictLabel={getConflictLabel} pendingSchedule={pendingSchedule}
                   onProposeSchedule={(proposal) => proposeSchedule({ ...proposal, mode: proposal.action })} onEditSchedule={editSchedule}
-                  onCreate={(start, executive) => setEditing({ start, executive })} onSelect={setDetail} onDay={openDay} />
+                  onCreate={setCreationSlot} onSelect={setDetail} onDay={openDay} />
               </div>
               {!mobileTimeline && <ActivityMobileAgenda posts={calendarPosts} markers={markers} days={days} events={visible} types={typeById} names={names} clientById={clientById} ready={ready}
                 startMinute={startHour * 60} endMinute={endHour * 60} getConflictLabel={getConflictLabel} onSelect={setDetail} />}
@@ -914,11 +915,11 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
     </section>
     {posts.drawer}
     {posts.modal}
-    {choosingEvent && <DashboardFormModal eyebrow="Calendario" title="Agregar al calendario" onClose={() => setChoosingEvent(false)}>
+    {creationSlot && <DashboardFormModal eyebrow="Calendario" title="Agregar al calendario" onClose={() => setCreationSlot(null)}>
       <div className="grid grid-cols-1 gap-2 p-4 sm:grid-cols-2">
         <button type="button" className={button} onClick={() => {
-          setChoosingEvent(false);
-          setEditing({ start: selected + "T09:00" });
+          setCreationSlot(null);
+          setEditing({ start: creationSlot.date + "T" + (creationSlot.time ?? "09:00"), executive: creationSlot.executive });
         }}><CalendarClock size={16} aria-hidden="true" /> Actividad interna</button>
         {([
           { platform: "zoom", label: "Reunión de Zoom", enabled: zoomConfigured },
@@ -927,19 +928,19 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
           <button key={platform} type="button" className={`${button} disabled:opacity-50`}
             disabled={!enabled}
             onClick={() => {
-              setChoosingEvent(false);
-              setCalendarEditor({ mode: "zoom", platform, date: selected });
+              setCreationSlot(null);
+              setCalendarEditor({ mode: "zoom", platform, date: creationSlot.date, time: creationSlot.time });
             }}>
             <Video size={16} aria-hidden="true" /> {label}
           </button>
         ))}
         <button type="button" className={button} onClick={() => {
-          setChoosingEvent(false);
-          setCalendarEditor({ mode: "reminder", date: selected });
+          setCreationSlot(null);
+          setCalendarEditor({ mode: "reminder", date: creationSlot.date, time: creationSlot.time });
         }}><Bell size={16} aria-hidden="true" /> Recordatorio</button>
         <button type="button" className={button+" sm:col-span-2"} onClick={() => {
-          setChoosingEvent(false);
-          posts.create();
+          setCreationSlot(null);
+          posts.create(creationSlot);
         }}><Megaphone size={16} aria-hidden="true" /> Publicación en redes</button>
       </div>
     </DashboardFormModal>}
@@ -970,7 +971,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
         setNotice(["Recordatorio eliminado.", message].filter(Boolean).join(" "));
         router.refresh();
       }} />}
-    {calendarEditor && <CalendarSlotDialog initialMode={calendarEditor.mode} initialPlatform={calendarEditor.platform} date={calendarEditor.date} today={today}
+    {calendarEditor && <CalendarSlotDialog initialMode={calendarEditor.mode} initialPlatform={calendarEditor.platform} date={calendarEditor.date} initialTime={calendarEditor.time} today={today}
       editing={calendarEditor.event} zoomConfigured={zoomConfigured} meetConfigured={meetConfigured} clients={clients} participants={executives} agencies={agencies}
       initialClientKey={clientFilter} onClose={() => setCalendarEditor(null)}
       onContactAdded={(id, contact) => setAddedContacts((current) => ({ ...current, [id]: [...(current[id] ?? []), contact] }))}

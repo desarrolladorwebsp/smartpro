@@ -17,9 +17,10 @@ function normalizeSearch(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es-CL");
 }
 
-export function CalendarSlotDialog({ date, startTime, zoomConfigured, meetConfigured = false, clients, participants, agencies, initialClientKey, onClose, onSaved, onMeetingSaved, onContactAdded, editing, initialMode, initialPlatform, today = date }: {
+export function CalendarSlotDialog({ date, startTime, initialTime, zoomConfigured, meetConfigured = false, clients, participants, agencies, initialClientKey, onClose, onSaved, onMeetingSaved, onContactAdded, editing, initialMode, initialPlatform, today = date }: {
   date: string;
   startTime?: string;
+  initialTime?: string;
   editing?: CalendarActivity;
   initialPlatform?: MeetingPlatform;
   initialMode?: "zoom" | "reminder";
@@ -48,7 +49,7 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, meetConfig
   const saving = useRef(false);
   const bookingRequest = useRef<{ key: string; id: string } | null>(null);
   const [zoomSchedule, setZoomSchedule] = useState(() => ({
-    date, time: startTime ?? editingMeeting?.time ?? "", duration: editingMeeting?.duration ?? 15,
+    date, time: startTime ?? editingMeeting?.time ?? initialTime ?? "", duration: editingMeeting?.duration ?? 15,
     participantIds: editingMeeting?.notificationTargets?.participantIds ?? [],
   }));
   const [clientKey, setClientKey] = useState(editing ? (editing.clientKey ?? "") : initialClientKey);
@@ -329,7 +330,7 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, meetConfig
               <input type="hidden" name="time" value={startTime} />
               <p className="text-sm text-muted">{date.split("-").reverse().join("/")} · {timeLabel} · Hora de Chile</p>
             </> : <CalendarScheduleFields initialDate={date} minDate={date < today ? date : today}
-              initialTime={editingMeeting?.time} activityId={editingMeeting?.id} kind="zoom" />}
+              initialTime={editingMeeting?.time ?? initialTime} activityId={editingMeeting?.id} kind="zoom" />}
             <label className="block text-sm font-medium">
               Canal de reunión
               <select name="meetingPlatform" className="dashboard-field mt-1.5" value={platform} disabled={Boolean(editingMeeting) || pending} onChange={event => setPlatform(event.target.value as MeetingPlatform)}>
@@ -396,7 +397,7 @@ export function CalendarSlotDialog({ date, startTime, zoomConfigured, meetConfig
                 <input name="date" type="date" required defaultValue={date} className="dashboard-field mt-1.5" />
               </label>
               <p className="text-sm text-muted">{timeLabel} · Hora de Chile</p>
-            </> : <CalendarScheduleFields initialDate={date} initialTime={editingReminder?.time ?? undefined}
+            </> : <CalendarScheduleFields initialDate={date} initialTime={editingReminder?.time ?? initialTime}
               allowUntimed={editingReminder?.time === null} activityId={editingReminder?.id} kind="reminder" />}
             <label className="block text-sm font-medium">
               Nota

@@ -79,9 +79,9 @@ export function usePublications(scope: Scope) {
   const [error,setError] = useState("");
   const lock = useRef(false);
   const open = (day = "", time = "") => { setOpened(day); setOpenedTime(time); setNotice(""); setError(""); };
-  function create(task?: Task) {
+  function create({ task, date: slotDate, time, executive }: Partial<Pick<Draft, "task" | "date" | "time" | "executive">> = {}) {
     setError(""); setNotice("");
-    setDraft({client, task, project:task?.projectId || project, date:task?.due || opened || date});
+    setDraft({ client, task, project: task?.projectId || project, date: task?.due || slotDate || opened || date, time, executive });
   }
   async function save(body: object) {
     if (lock.current) return;
@@ -210,7 +210,7 @@ export function ClientPublications({client,project,today,compact, children}:{
   const posts = usePublications({client,project,date,from:first,to,onDate:setDate});
   const [expanded,setExpanded] = useState(false);
   return <>
-    {children?.(posts.create, posts.rows)}
+    {children?.(task => posts.create({ task }), posts.rows)}
     <section className="space-y-4 rounded-2xl border border-border bg-white p-4 shadow-sm">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="flex items-center gap-2 font-bold"><Megaphone className="text-primary" size={18}/>Publicaciones <span className="text-sm text-muted">{posts.rows.length}</span></h2>

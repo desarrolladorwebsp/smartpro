@@ -30,7 +30,7 @@ export function PublicationDialog({ title, close, children, side = false }: {
   </dialog>;
 }
 
-export type Draft = { row?: Publication; task?: Task; date: string; client: string; project: string };
+export type Draft = { row?: Publication; task?: Task; date: string; time?: string; executive?: string; client: string; project: string };
 export type Choice = { id: string; name: string };
 export function PublicationEditor({ draft, clients, save, close, busy, error }: {
   draft: Draft; clients?: Choice[]; save: (body: object) => void; close: () => void; busy: boolean; error: string;
@@ -66,7 +66,8 @@ export function PublicationEditor({ draft, clients, save, close, busy, error }: 
     return () => controller.abort();
   }, [client]);
   const campaign = options?.projects.find(p => p.id === project);
-  const owner = row?.ownerId ?? options?.people.find(p => p.id === task?.owners[0]?.id)?.id ?? options?.actor;
+  const preferredOwner = task?.owners[0]?.id ?? draft.executive;
+  const owner = row?.ownerId ?? options?.people.find(p => p.id === preferredOwner)?.id ?? options?.actor;
   return <PublicationDialog title={row ? "Editar publicación" : "Nueva publicación"} close={close}>
     <form onSubmit={event => {
       event.preventDefault();
@@ -107,7 +108,7 @@ export function PublicationEditor({ draft, clients, save, close, busy, error }: 
         <label>Responsable<select className={field} key={owner} name="ownerId" required defaultValue={owner}>
           {options?.people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
         <label>Fecha<input className={field} type="date" required value={date} onChange={e => setDate(e.target.value)}/></label>
-        <label>Hora de Chile<input className={field} type="time" name="time" required defaultValue={row?.time ?? "10:00"}/></label>
+        <label>Hora de Chile<input className={field} type="time" name="time" required defaultValue={row?.time ?? draft.time ?? "10:00"}/></label>
         {!row && <label className="col-span-2 flex items-center gap-2"><input type="checkbox" checked={repeat} onChange={e => setRepeat(e.target.checked)}/>Repetir semanalmente</label>}
         {repeat && <div className="col-span-2 space-y-2 rounded-xl bg-slate-50 p-3">
           <div className="flex flex-wrap gap-1">{["Lun","Mar","Mié","Jue","Vie","Sáb","Dom"].map((label,i) => {
