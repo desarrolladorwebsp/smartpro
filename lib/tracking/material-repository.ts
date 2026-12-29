@@ -43,7 +43,7 @@ export async function clientProjectAccess(db: Db, clientKey: string, actor: Acto
     : await db.client.findFirst({ where: { ...where, businessId: null }, select: { id: true } });
   if (account?.id !== client.id) throw new MaterialError(denied);
   const projects = await db.trackingProject.findMany({
-    where: { clientKey, ...(!admin && { tasks: { some: { assignments: { some: { userId: actor.id } } } } }) },
+    where: { clientKey, ...(!admin && { tasks: { some: { deletedAt: null, assignments: { some: { userId: actor.id } } } } }) },
     select: { id: true, folderUrl: true },
   });
   if (!admin && !projects.length) throw new MaterialError(denied);
@@ -144,7 +144,7 @@ export async function writeMaterial(db: PrismaClient, clientKey: string, actor: 
     if (!category || (!category.active && category.id !== current?.categoryId)) throw new MaterialError("Elige una categoría activa.");
     if (cmd.taskId) {
       const task = cmd.projectId && await tx.trackingTask.findFirst({
-        where: { id: cmd.taskId, projectId: cmd.projectId, ...(!admin && cmd.taskId !== current?.taskId && {
+        where: { id: cmd.taskId, projectId: cmd.projectId, ...(cmd.taskId !== current?.taskId && { deletedAt: null }), ...(!admin && cmd.taskId !== current?.taskId && {
           assignments: { some: { userId: actor.id } },
         }) }, select: { id: true },
       });

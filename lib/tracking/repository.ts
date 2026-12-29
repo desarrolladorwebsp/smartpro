@@ -21,7 +21,7 @@ export async function readTaskEntries(db: PrismaClient, clientKey: string, actor
     : await db.client.findFirst({ where: { ...where, businessId: null }, select: { id: true } });
   if (!account) return null;
   const task = await db.trackingTask.findFirst({
-    where: { id: taskId, project: { clientKey },
+    where: { id: taskId, ...(actor.role !== "ADMIN" && { deletedAt: null }), project: { clientKey },
       ...(actor.role !== "ADMIN" && { assignments: { some: { userId: actor.id } } }) },
     select: { entries: {
       orderBy: [{ workedOn: "desc" }, { createdAt: "desc" }],
@@ -36,7 +36,7 @@ export async function readTaskEntries(db: PrismaClient, clientKey: string, actor
 
 export async function readPlan(db: PrismaClient, clientKey: string, actor: Actor): Promise<PlanData> {
   const admin = actor.role === "ADMIN";
-  const access = admin ? {} : { assignments: { some: { userId: actor.id } } };
+  const access = admin ? {} : { deletedAt: null, assignments: { some: { userId: actor.id } } };
   const [areas, projects, users] = await Promise.all([
     db.trackingArea.findMany({ orderBy: { position: "asc" }, select: { id: true, name: true } }),
     db.trackingProject.findMany({
@@ -51,17 +51,19 @@ export async function readPlan(db: PrismaClient, clientKey: string, actor: Actor
     }),
     admin ? db.user.findMany({ where: staff, select: person, orderBy: { firstName: "asc" } }) : [],
   ]);
-  const tasks = projects.flatMap(project => project.tasks.map(t => ({
+  const rows = projects.flatMap(project => project.tasks.map(t => ({
     id: t.id, title: t.title, areaId: t.areaId, projectId: t.projectId, status: t.status,
     due: t.dueDate.toISOString().slice(0, 10), version: t.version,
     estimatedMinutes: t.estimatedMinutes, loggedMinutes: t.loggedMinutes,
     delivered: t.completedAt ? chileDate(t.completedAt) : "", deliveryUrl: t.deliveryUrl ?? "",
     owners: t.assignments.map(a => display(a.user)),
-    entryCount: t._count.entries,
+    entryCount: t._count.entries, deletedAt: t.deletedAt?.toISOString() ?? "",
   })));
   return {
-    clientKey, admin, areas, tasks, today: chileDate(new Date()), people: users.map(display),
-    projects: summarizeProjects(projects.map(p => ({ ...p, tasks: p.tasks.filter(t => isOpen(t.status)) }))),
+    clientKey, admin, areas, tasks: rows.filter(t => !t.deletedAt),
+    trash: rows.filter(t => t.deletedAt).sort((a, b) => b.deletedAt.localeCompare(a.deletedAt)),
+    today: chileDate(new Date()), people: users.map(display),
+    projects: summarizeProjects(projects.map(p => ({ ...p, tasks: p.tasks.filter(t => !t.deletedAt && isOpen(t.status)) }))),
   };
 }
 
@@ -76,8 +78,11 @@ const target = { id, version: z.number().int().nonnegative() };
 const request = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("project"), name: z.string().trim().min(1).max(160) }),
   z.object({ kind: z.literal("create"), originId: z.uuid().optional(), projectId: id, rows: z.array(taskRow).min(1).max(50), months: z.number().int().min(1).max(36) }),
+  z.object({ kind: z.literal("trash"), ...target }),
+  z.object({ kind: z.literal("restore"), ...target }),
   z.object({ kind: z.literal("edit"), ...target, projectId: id, row: taskRow }),
   z.object({ kind: z.literal("log"), ...target, date, hours: hours.pipe(z.number().max(1440)), description: z.string().trim().min(1).max(2000) }),
+  z.object({ kind: z.literal("note"), ...target, description: z.string().trim().min(1).max(2000) }),
   z.object({ kind: z.literal("state"), ...target, status: z.enum(["PENDING","ACTIVE","REVIEW","WAITING","DONE","CANCELLED"]),
     deliveryUrl: z.string().trim().max(2048).refine(url => !url || (URL.canParse(url) && /^https?:\/\//i.test(url))) }),
 ]);
@@ -90,7 +95,7 @@ export async function writePlan(db: PrismaClient, clientKey: string, actor: Acto
   if (!parsed.success) throw new PlanError("Revisa los datos, las horas y el enlace de entrega.");
   const cmd = parsed.data;
   const admin = actor.role === "ADMIN";
-  if (!admin && cmd.kind !== "state" && cmd.kind !== "log") throw new PlanError("Esta acción requiere permisos de administración.");
+  if (!admin && cmd.kind !== "state" && cmd.kind !== "log" && cmd.kind !== "note") throw new PlanError("Esta acción requiere permisos de administración.");
   const account = parseCommercialClientId(clientKey);
   if (!account) throw new PlanError("Cliente inválido.");
   return db.$transaction(async tx => {
@@ -127,7 +132,7 @@ export async function writePlan(db: PrismaClient, clientKey: string, actor: Acto
       } else {
         const before=await taskSnapshots(tx,[cmd.id]);
         const updated = await tx.trackingTask.updateMany({
-          where: { id: cmd.id, version: cmd.version, project: { clientKey } },
+          where: { id: cmd.id, deletedAt: null, version: cmd.version, project: { clientKey } },
           data: { ...fields(cmd.row, 0), version: { increment: 1 } },
         });
         if (!updated.count) throw new PlanError(stale);
@@ -139,10 +144,37 @@ export async function writePlan(db: PrismaClient, clientKey: string, actor: Acto
     }
     const scope = {
       id: cmd.id, version: cmd.version, project: { clientKey },
+      deletedAt: cmd.kind === "restore" ? { not: null } : null,
       ...(!admin && { assignments: { some: { userId: actor.id } } }),
     };
     const task = await tx.trackingTask.findFirst({ where: scope });
     if (!task) throw new PlanError(stale);
+    if (cmd.kind === "trash" || cmd.kind === "restore") {
+      const restore = cmd.kind === "restore";
+      const result = await tx.trackingTask.updateMany({
+        where: scope, data: { deletedAt: restore ? null : new Date(), version: { increment: 1 } },
+      });
+      if (!result.count) throw new PlanError(stale);
+      await recordActions(tx, actor.id, [{
+        clientKey, taskId: task.id, projectId: task.projectId, areaId: task.areaId,
+        source: "Tareas", sourceId: task.id, title: task.title,
+        summary: (restore ? "Restauró la tarea " : "Movió a la papelera la tarea ") + task.title,
+        details: { changes: [{ field: "Ubicación", before: restore ? "Papelera" : "Plan de trabajo",
+          after: restore ? "Plan de trabajo" : "Papelera" }] },
+      }]);
+      return {};
+    }
+    if (cmd.kind === "note") {
+      if (!isOpen(task.status)) throw new PlanError(stale);
+      const changed = await tx.trackingTask.updateMany({ where: scope, data: { version: { increment: 1 } } });
+      if (!changed.count) throw new PlanError(stale);
+      await recordActions(tx, actor.id, [{
+        clientKey, projectId: task.projectId, taskId: task.id, areaId: task.areaId,
+        source: "Manual", title: task.title, summary: "Registró · Nota interna",
+        details: { channel: "Nota interna", body: cmd.description, changes: [], url: "" },
+      }]);
+      return {};
+    }
     const before=await taskSnapshots(tx,[cmd.id]);
     if (cmd.kind === "log") {
       if (!isOpen(task.status)) throw new PlanError("Reabre la tarea para registrar más horas.");

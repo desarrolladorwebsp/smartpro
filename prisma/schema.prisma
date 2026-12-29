@@ -1400,7 +1400,9 @@ model TrackingTask {
   estimatedMinutes Int
   loggedMinutes Int @default(0)
   completedAt DateTime?
+  deletedAt DateTime?
 
+  @@index([deletedAt, status])
   @@index([projectId, completedAt, assigneeId])
   @@index([areaId])
   @@index([assigneeId])

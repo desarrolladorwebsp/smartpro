@@ -144,7 +144,7 @@ export async function saveManual(db:PrismaClient,clientKey:string,actor:Actor,in
     if(b.previousId && (!prior||prior.projectId!==(b.projectId||null)||prior.taskId!==(b.taskId||null))) throw new MaterialError();
     if(b.projectId&&!projectId.in.includes(b.projectId)) throw new MaterialError();
     if(b.taskId) {
-      const task=await tx.trackingTask.findFirst({where:{id:b.taskId,projectId:b.projectId,project:{clientKey}}});
+      const task=await tx.trackingTask.findFirst({where:{id:b.taskId,deletedAt:null,projectId:b.projectId,project:{clientKey}}});
       if(!task) throw new MaterialError();
       b.areaId=task.areaId;
     }

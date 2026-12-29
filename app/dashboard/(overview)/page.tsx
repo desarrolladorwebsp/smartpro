@@ -3,6 +3,9 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
+import { DashboardTasks } from "@/components/admin/DashboardTasks";
+import { prisma } from "@/lib/db";
+import { readDashboardTasks } from "@/lib/tracking/dashboard";
 import { OverviewPageSkeleton } from "@/components/admin/dashboard-skeletons";
 import { SendpulseReport } from "@/components/admin/SendpulseReport";
 import { getLeadReport } from "@/lib/sendpulse/report";
@@ -69,6 +72,13 @@ function getSingleParam(value: string | string[] | undefined): string | undefine
 function getMonthLabel(month: number, year: number) {
   const monthName = MONTH_LABEL_FORMATTER.format(new Date(Date.UTC(year, month - 1, 15)));
   return `${monthName} ${year}`;
+}
+
+async function TaskPanel() {
+  const actor = await requireAdminSession();
+  const data = await (prisma && readDashboardTasks(prisma, actor).catch(() => null));
+  if (!data) return <p className={panelStyle + " p-4"} role="alert">No se pudieron cargar las tareas. Actualiza el resumen para volver a intentarlo.</p>;
+  return <DashboardTasks data={data} />;
 }
 
 async function DashboardOverview({ searchParams }: { searchParams: DashboardSearchParams }) {
@@ -140,6 +150,10 @@ async function DashboardOverview({ searchParams }: { searchParams: DashboardSear
           </form>
         }
       />
+
+      <Suspense fallback={<p role="status" className={panelStyle + " p-4"}>Cargando tareas…</p>}>
+        <TaskPanel />
+      </Suspense>
 
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:gap-4">
         <section aria-label="Indicadores del resumen" className="min-w-0 space-y-3">

@@ -17,12 +17,14 @@ export type Task = {
   entryCount: number;
 };
 export type TaskEntry = { id: string; date: string; minutes: number; description: string; author: string };
-export type PlanData = TrackingData & { clientKey: string; tasks: Task[]; people: Person[]; today: string };
+export type PlanData = TrackingData & { clientKey: string; tasks: Task[]; trash: (Task & { deletedAt: string })[]; people: Person[]; today: string };
 export type Mutation =
   | { kind: "project"; name: string }
   | { kind: "create"; originId?: string; projectId: string; rows: DraftTask[]; months: number }
+  | { kind: "trash" | "restore"; id: string; version: number }
   | { kind: "edit"; id: string; version: number; projectId: string; row: DraftTask }
   | { kind: "log"; id: string; version: number; date: string; hours: string; description: string }
+  | { kind: "note"; id: string; version: number; description: string }
   | { kind: "state"; id: string; version: number; status: State; deliveryUrl: string };
 export type SavePlan = (input: Mutation) => Promise<{ error?: string; projectId?: string }>;
 

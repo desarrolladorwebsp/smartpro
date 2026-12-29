@@ -1,4 +1,4 @@
-import { refresh } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 import { requireAdminSession, requireAdminRole, type AdminSessionRole } from "@/lib/auth";
 import { PlanError, readPlan, writePlan } from "@/lib/tracking/repository";
 import type { Mutation } from "@/lib/tracking/plan";
@@ -29,6 +29,7 @@ export async function ClientTracking({ clientKey, session }: {
     if (!prisma) return { error: "Sin conexión." };
     try {
       const result = await writePlan(prisma, clientKey, actor, input);
+      revalidatePath("/dashboard");
       refresh();
       return result;
     } catch (error) {

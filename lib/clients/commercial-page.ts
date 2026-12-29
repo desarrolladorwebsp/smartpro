@@ -70,7 +70,7 @@ export async function commercialPage(db: PrismaClient, businessId: string, actor
       ORDER BY date DESC, id DESC LIMIT ${pageSize} OFFSET ${(page-1)*pageSize}` : [];
     const projects = sales && result.length ? await tx.trackingProject.findMany({
       where: { clientKey: commercialClientId("", businessId), saleId: { in: result.map(r => r.id) },
-        ...(actor.role !== "ADMIN" && { tasks: { some: { assignments: { some: { userId: actor.id } } } } }) },
+        ...(actor.role !== "ADMIN" && { tasks: { some: { deletedAt: null, assignments: { some: { userId: actor.id } } } } }) },
       select: { id: true, saleId: true },
     }) : [];
     return { page, pageSize, total, cards, records: result.map(r => ({

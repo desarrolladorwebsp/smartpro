@@ -9,12 +9,13 @@ import {
 
 import { PersonIdentity } from "./TrackingUI";
 
-export type Editor = { kind: "project" | "create" } | { kind: "edit" | "state" | "log"; task: Task };
+export type Editor = { kind: "project" | "create" } | { kind: "edit" | "state" | "log" | "note" | "trash" | "restore"; task: Task; complete?: boolean };
 type Props = {
-  originId?:string; editor: Editor; data: PlanData; project: string; area: string; savePlan: SavePlan;
+  context?: string;
+  originId?:string; editor: Editor; data: Pick<PlanData, "projects" | "areas" | "people" | "today" | "clientKey">; project: string; area: string; savePlan: SavePlan;
   onClose: () => void; onSaved: (message: string, projectId?: string) => void;
 };
-const titles = { project: "Crear proyecto", create: "Nueva tarea", edit: "Editar tarea", state: "Estado y entrega", log: "Registrar horas" };
+const titles = { trash: "Mover a la papelera", restore: "Restaurar tarea", project: "Crear proyecto", create: "Nueva tarea", edit: "Editar tarea", state: "Estado y entrega", log: "Registrar horas", note: "Agregar anotación" };
 const input = "mt-1 block h-10 w-full min-w-0 rounded-xl border border-border bg-white px-3 text-sm font-normal";
 const label = "block min-w-0 text-xs font-semibold text-slate-700";
 const link = "inline-flex cursor-pointer items-center gap-1 rounded-lg p-1.5 text-sm font-semibold text-primary hover:bg-violet-50";
@@ -90,13 +91,13 @@ function TaskHistory({ task, clientKey, compact }: { task: Task; clientKey: stri
   </section>;
 }
 
-export function PlanDialog({ originId, editor, data, area, project, savePlan, onClose, onSaved }: Props) {
+export function PlanDialog({ context, originId, editor, data, area, project, savePlan, onClose, onSaved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const task = "task" in editor ? editor.task : null;
   const [projectId, setProjectId] = useState(task?.projectId || project || data.projects[0]?.id || "");
   const [months, setMonths] = useState("1");
   const [recurring, setRecurring] = useState(false);
-  const [status, setStatus] = useState<State>(task?.status ?? "PENDING");
+  const [status, setStatus] = useState<State>(editor.kind === "state" && editor.complete ? "DONE" : task?.status ?? "PENDING");
   const [hours, setHours] = useState("");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -134,7 +135,9 @@ export function PlanDialog({ originId, editor, data, area, project, savePlan, on
     else if (task) {
       const target = { id: task.id, version: task.version };
       if (editor.kind === "edit") cmd = { kind: "edit", ...target, projectId, row: rows[0] };
+      else if (editor.kind === "trash" || editor.kind === "restore") cmd = { kind: editor.kind, ...target };
       else if (editor.kind === "log") cmd = { kind: "log", ...target, hours, date: text("date"), description: text("description") };
+      else if (editor.kind === "note") cmd = { kind: "note", ...target, description: text("description") };
       else cmd = { kind: "state", ...target, status, deliveryUrl: text("url") };
     } else return;
     busy.current = true;
@@ -144,6 +147,9 @@ export function PlanDialog({ originId, editor, data, area, project, savePlan, on
       const result = await savePlan(cmd);
       if (result.error) { setError(result.error); return; }
       const messages = {
+        trash: "Tarea movida a la papelera. Puedes restaurarla desde Papelera.",
+        restore: "Tarea restaurada con el estado «" + states[status] + "».",
+        note: "Anotación guardada en el historial del cliente.",
         create: total === 1 ? "Tarea creada." : total + " tareas creadas.", log: "Horas registradas.",
         state: status === "DONE" ? "Entrega registrada en Completadas." : "Estado actualizado.",
         edit: "Tarea actualizada.", project: "Proyecto creado. Ya puedes agregar tareas.",
@@ -159,7 +165,10 @@ export function PlanDialog({ originId, editor, data, area, project, savePlan, on
       className={"m-auto w-[calc(100%-1.5rem)] rounded-3xl bg-white text-foreground shadow-2xl backdrop:bg-slate-950/40 " + (planning ? "max-w-3xl" : "max-w-lg")}>
       <form onSubmit={submit} className="flex max-h-[90dvh] flex-col">
         <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-4">
-          <h3 className="text-xl font-bold tracking-tight" id="plan-title">{titles[editor.kind]}</h3>
+          <div className="min-w-0">
+            <h3 className="text-xl font-bold tracking-tight" id="plan-title">{titles[editor.kind]}</h3>
+            {context && <p className="text-sm text-muted wrap-anywhere">{context}</p>}
+          </div>
           <button type="button" className={link} aria-label="Cerrar" disabled={saving} onClick={onClose}><X size={19} /></button>
         </div>
         <div className="min-h-0 space-y-4 overflow-y-auto p-5">
@@ -210,7 +219,21 @@ export function PlanDialog({ originId, editor, data, area, project, savePlan, on
             </>}
           </>}
           {task && !planning && <>
-            {editor.kind === "log" ? <>
+            {editor.kind === "trash" || editor.kind === "restore" ? <>
+              <div className="rounded-xl bg-soft-background p-3">
+                <p className="font-bold wrap-anywhere">{task.title}</p>
+                <p className="text-sm">{states[task.status]} · {duration(task.loggedMinutes)} registradas</p>
+              </div>
+              <p className="text-sm">{editor.kind === "trash"
+                ? "La tarea se quitará del plan y del resumen de todos sus responsables. Se conservarán las horas, el historial y la entrega. Las publicaciones vinculadas seguirán programadas."
+                : "La tarea volverá al plan con el mismo estado, responsables, vencimiento, historial y horas registradas."}</p>
+              {!!task.entryCount && <TaskHistory key={task.id} task={task} clientKey={data.clientKey} compact/>}
+            </> : editor.kind === "note" ? <>
+              <strong className="block wrap-anywhere">{task.title}</strong>
+              <label className={label}>Nota interna<textarea required maxLength={2000} name="description"
+                className={input + " h-28! py-2"} placeholder="Escribe la anotación…"/></label>
+              <p className="text-sm text-muted">Se guardará en el historial del cliente, vinculada a esta tarea. No suma horas ni cambia el estado.</p>
+            </> : editor.kind === "log" ? <>
               <LoggedTime task={task}/>
               <div className="grid gap-3 min-[420px]:grid-cols-2">
                 <label className={label}>Fecha<input type="date" className={input} name="date" required max={data.today} defaultValue={data.today} /></label>
@@ -240,8 +263,9 @@ export function PlanDialog({ originId, editor, data, area, project, savePlan, on
           {error && <p role="alert" className="mb-2 text-sm text-red-700">{error}</p>}
           <div className="flex justify-end gap-3">
             <button type="button" className={link} disabled={saving} onClick={onClose}>Cancelar</button>
-            <button type="submit" disabled={saving} className="cursor-pointer rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
-              {saving ? "Guardando…" : editor.kind === "create" ? (total > 1 ? "Crear " + total + " tareas" : "Crear tarea") : editor.kind === "project" ? "Crear proyecto" : editor.kind === "log" ? "Guardar horas" : "Guardar"}
+            <button type="submit" disabled={saving} className={"cursor-pointer rounded-xl px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 " + (editor.kind === "trash" ? "bg-rose-700" : "bg-primary")}>
+              {saving ? "Guardando…" : editor.kind === "trash" || editor.kind === "restore" ? titles[editor.kind]
+                : editor.kind === "create" ? (total > 1 ? "Crear " + total + " tareas" : "Crear tarea") : editor.kind === "project" ? "Crear proyecto" : editor.kind === "log" ? "Guardar horas" : "Guardar"}
             </button>
           </div>
         </div>

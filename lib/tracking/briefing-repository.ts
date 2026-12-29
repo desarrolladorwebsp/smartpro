@@ -55,7 +55,7 @@ async function context(db: Db, key: string, actor: Actor) {
     clientKey: key, deletedAt: null, joinUrl: { not: null }, ...(!admin && { ownerEmail: actor.email.toLowerCase() }),
   };
   const tasks: Prisma.TrackingTaskWhereInput = {
-    projectId: { in: projectIds }, ...(!admin && { assignments: { some: { userId: actor.id } } }),
+    deletedAt: null, projectId: { in: projectIds }, ...(!admin && { assignments: { some: { userId: actor.id } } }),
   };
   return { admin, visible, projectIds, zoomWhere, tasks, materials: scope };
 }
@@ -165,11 +165,11 @@ export async function saveBrief(db: PrismaClient, key: string, actor: Actor, raw
       if (c.taskId && !old?.tasks.some(t => t.id === c.taskId)) c.taskId = "";
     }
     const linked = new Set(b.taskIds);
-    if (!admin && old) {
+    if (old) {
       const own = await tx.trackingTask.findMany({ where: { ...tasks, briefings: { some: { id: b.id } } }, select: { id: true } });
       const hidden = old.tasks.filter(t => !own.some(o => o.id === t.id));
       if (hidden.length && (b.projectId || null) !== old.projectId)
-        throw new BriefError("Hay tareas de otros responsables. Pide a un administrador que cambie el proyecto.");
+        throw new BriefError("Hay tareas en la papelera o de otros responsables. Revisa los vínculos antes de cambiar de proyecto.");
       hidden.forEach(t => linked.add(t.id));
     }
     if (commitments.some(c => c.taskId && !linked.has(c.taskId)))

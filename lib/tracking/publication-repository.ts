@@ -36,7 +36,7 @@ async function checkClient(db: Db, key: string) {
 export async function publicationOptions(db: Db, actor: Actor, clientKey: string) {
   await checkClient(db, clientKey);
   const admin = actor.role === "ADMIN";
-  const access = admin ? {} : { assignments: { some: { userId: actor.id } } };
+  const access = { deletedAt: null, ...(!admin && { assignments: { some: { userId: actor.id } } }) };
   const [projects, users] = await Promise.all([
     db.trackingProject.findMany({
       where: { clientKey, ...(!admin && { tasks: { some: access } }) }, orderBy: { name: "asc" },
@@ -81,7 +81,7 @@ export async function savePublication(db: PrismaClient, actor: Actor, raw: unkno
     }
     if (cmd.kind === "create") {
       await checkClient(tx, cmd.clientKey);
-      const access = admin ? {} : { assignments: { some: { userId: actor.id } } };
+      const access = { deletedAt: null, ...(!admin && { assignments: { some: { userId: actor.id } } }) };
       const project = await tx.trackingProject.findFirst({ where: { id: cmd.projectId, clientKey: cmd.clientKey,
         ...(!admin && { tasks: { some: access } }) } });
       if (!project || (cmd.taskId && !await tx.trackingTask.count({ where: { id: cmd.taskId, projectId: project.id, status: { not: "CANCELLED" }, ...access } })))

@@ -31,7 +31,7 @@ export async function readWorkload(db:PrismaClient, clientKey:string,
   const team=await db.user.findMany({
     where:{...staff,...(!admin && {id:actor.id}),OR:[
       {id:{in:attendees}},
-      {trackingAssignments:{some:{task:{...selected,status:{notIn:["DONE","CANCELLED"]}}}}},
+      {trackingAssignments:{some:{task:{...selected,deletedAt:null,status:{notIn:["DONE","CANCELLED"]}}}}},
       {trackingEntries:{some:{workedOn,task:selected}}},
     ]},
     select:{id:true,firstName:true,lastName:true},
@@ -40,17 +40,17 @@ export async function readWorkload(db:PrismaClient, clientKey:string,
   const userId={in:people.map(p=>p.id)};
   const rows=await db.trackingTask.findMany({
     where:{OR:[
-      {status:{notIn:["DONE","CANCELLED"]},assignments:{some:{userId}}},
+      {deletedAt:null,status:{notIn:["DONE","CANCELLED"]},assignments:{some:{userId}}},
       {entries:{some:{workedOn,userId}}},
     ]},
-    select:{id:true,areaId:true,projectId:true,project:{select:{clientKey:true}},status:true,
+    select:{id:true,deletedAt:true,areaId:true,projectId:true,project:{select:{clientKey:true}},status:true,
       dueDate:true,estimatedMinutes:true,loggedMinutes:true,assignments:{select:{userId:true}},
       entries:{where:{workedOn,userId},select:{workedOn:true,userId:true,minutes:true}}},
   });
   const tasks=rows.map(t=>({
     id:t.id,projectId:t.projectId,areaId:t.areaId,clientKey:t.project.clientKey,status:t.status,
-    due:dayKey(t.dueDate),remaining:Math.max(0,t.estimatedMinutes-t.loggedMinutes),
-    owners:t.assignments.map(a=>a.userId),
+    due:dayKey(t.dueDate),remaining:t.deletedAt ? 0 : Math.max(0,t.estimatedMinutes-t.loggedMinutes),
+    owners:t.deletedAt ? [] : t.assignments.map(a=>a.userId),
     entries:t.entries.map(e=>({date:dayKey(e.workedOn),minutes:e.minutes,userId:e.userId})),
   }));
   const result=calculateLoad(dates,chileDate(new Date()),people,tasks,bookings,{clientKey,projectId,areaId});
