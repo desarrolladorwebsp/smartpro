@@ -17,6 +17,10 @@ function counts(map: Map<string, number>) {
 }
 
 const actionLabels: Record<string, string> = {
+  form_step_1: "Primer paso completado", form_step_2: "Segundo paso completado",
+  quote_click: "Clic en cotizar", search: "Búsqueda", filter_applied: "Filtro aplicado",
+  document_view: "Consulta de documento", request_open: "Solicitud abierta",
+  click: "Clic", booking: "Reserva confirmada",
   section_view: "Sección visible", scroll_depth: "Desplazamiento", contact_click: "Clic de contacto",
   view_content: "Consulta de servicio o plan", service_outbound: "Salida a sitio de servicio",
   schedule_click: "Clic en agendar", schedule_complete: "Reserva informada por Calendly",
@@ -33,13 +37,18 @@ export function calculateReport(sessions: SessionRow[], events: EventGroup[], pa
   const devices = new Map<string, number>();
   const interactions = new Map<string, number>();
   const campaigns = new Map<string, { source: string; campaign: string; ad: string; sessions: number; forms: number; completed: number; purchases: number }>();
-  let visibleSeconds = 0;
+  let visibleSeconds = 0, externalRevenue = 0, externalOrders = 0, bookings = 0;
   for (const event of events) {
     const summary = bySession.get(event.sessionId) ?? new Map<string, number>();
     summary.set(event.name, (summary.get(event.name) ?? 0) + event.count);
     bySession.set(event.sessionId, summary);
     const target = event.name === "page_view" ? pages : event.name === "not_found" ? errors : null;
     if (target) target.set(event.path, (target.get(event.path) ?? 0) + event.count);
+    if (event.name === "purchase") {
+      externalRevenue += event.value ?? 0;
+      externalOrders += event.count;
+    }
+    if (event.name === "booking") bookings += event.count;
     if (event.name === "visible_time") visibleSeconds += event.value ?? 0;
     if (event.name === "form_field" && event.detail && event.lastAt) {
       const label = fieldLabels[event.detail as keyof typeof fieldLabels];
@@ -68,8 +77,8 @@ export function calculateReport(sessions: SessionRow[], events: EventGroup[], pa
     const attempted = count("form_attempt") > 0 || submitted;
     const form = count("form_start") > 0 || attempted;
     const cart = count("cart_start") > 0 || count("checkout_start") > 0;
-    const purchases = paid.get(session.id) ?? 0;
-    const conversion = lead + purchases > 0;
+    const purchases = (paid.get(session.id) ?? 0) + count("purchase");
+    const conversion = lead + purchases + count("booking") > 0;
     const expired = now.getTime() - session.lastSeenAt.getTime() >= SESSION_IDLE_MS;
     formViews += Number(form || count("form_view") > 0);
     attempts += Number(attempted);
@@ -151,7 +160,7 @@ export function calculateReport(sessions: SessionRow[], events: EventGroup[], pa
     exits: counts(exits), devices: counts(devices), interactions: counts(interactions), visibleSeconds,
     campaigns: Array.from(campaigns.values()).sort((a, b) => b.sessions - a.sessions),
     carts, checkouts, matureCarts, abandonedCarts, cartRate: percentage(abandonedCarts, matureCarts),
-    purchases: paidOrders.length, revenue: paidOrders.reduce((sum, order) => sum + order.value, 0),
+    bookings, purchases: paidOrders.length + externalOrders, revenue: externalRevenue + paidOrders.reduce((sum, order) => sum + order.value, 0),
     converted, conversionRate: percentage(converted, measuredSessions),
     origins: counts(origins).map(({ label, count }) => { const [channel, source] = label.split("|"); return { channel, source, count }; }),
     pages: counts(pages).slice(0, 20),

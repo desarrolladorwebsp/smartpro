@@ -37,10 +37,14 @@ export function ApiConnectionsList({ items }: { items: ApiConnectionItem[] }) {
     <div>
       <ApiConnectionsHeader eyebrow="Conexiones" title="APIs" />
 
+      <Link href="/dashboard/apis/analitica" className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-200 bg-violet-50 px-5 py-4 hover:border-primary">
+        <div><h2 className="text-lg font-bold">Analítica de sitios web</h2><p className="text-sm text-muted">Administra conexiones, permisos y kits de instalación.</p></div>
+        <span className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-white">Conectar sitio web</span>
+      </Link>
       <div className="mt-6 grid gap-4">
         {items.length === 0 ? (
           <p className="rounded-3xl border border-border bg-white px-6 py-10 text-sm text-muted">
-            No hay aplicaciones de API. Crea la credencial de una subpágina con <code>npm run api:client</code>.
+            No hay aplicaciones comerciales. Crea la credencial de una subpágina con <code>npm run api:client</code>.
           </p>
         ) : (
           items.map(({ client, report }) => (

@@ -77,6 +77,7 @@ const pages: Record<string, DashboardPageHeaderProps> = {
     title: "Ejecutivos",
     action: { label: "Invitar ejecutivo" },
   },
+  "/dashboard/apis/analitica": { icon: "analitica", eyebrow: "Conexiones", title: "Analítica de sitios web" },
   "/dashboard/apis": {
     icon: "apis",
     eyebrow: "Conexiones",

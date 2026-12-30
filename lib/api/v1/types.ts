@@ -8,6 +8,7 @@ export const API_SCOPES = [
   "sales:read",
   "sales:write",
   "leads:write",
+  "analytics:write",
 ] as const;
 
 export type ApiScope = (typeof API_SCOPES)[number];
@@ -33,6 +34,7 @@ export const API_SCOPE_DESCRIPTIONS: Record<ApiScope, string> = {
   "orders:read": "Consultar el estado de una sesión de pago.",
   "sales:read": "Consultar ventas registradas por esta aplicación.",
   "sales:write": "Registrar ventas cerradas fuera del pago en línea.",
+  "analytics:write": "Enviar mediciones únicamente al sitio vinculado.",
   "leads:write": "Crear clientes potenciales en el CRM.",
 };
 

@@ -206,6 +206,7 @@ model ApiClient {
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
+  analyticsConnection AnalyticsConnection?
   requestLogs       ApiRequestLog[]
   idempotencyKeys   ApiIdempotencyRecord[]
   webhookDeliveries ApiWebhookDelivery[]
@@ -1620,6 +1621,8 @@ model AnalyticsSite {
   createdAt   DateTime @default(now())
   sessions    AnalyticsSession[]
   audits      AnalyticsSeoAudit[]
+  connection  AnalyticsConnection?
+  totals      AnalyticsDailyTotal[]
 }
 
 model AnalyticsSession {
@@ -1687,4 +1690,31 @@ model AnalyticsRateWindow {
   expiresAt   DateTime
 
   @@index([expiresAt])
+}
+
+/// Only the credential determines the target. Owner is a commercialClientId, never visitor data.
+model AnalyticsConnection {
+  siteId          String    @id @db.VarChar(64)
+  apiClientId     String    @unique
+  ownerKey        String
+  goal            String    @db.VarChar(16)
+  retentionMonths Int       @default(12)
+  lastEventAt     DateTime?
+  verifiedAt      DateTime?
+  site            AnalyticsSite @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  apiClient       ApiClient @relation(fields: [apiClientId], references: [id], onDelete: Restrict)
+
+  @@index([ownerKey])
+}
+
+/// Local calendar day in Chile. No session, visitor, URL or event identifier.
+model AnalyticsDailyTotal {
+  siteId String @db.VarChar(64)
+  day    String @db.Char(10)
+  name   String @db.VarChar(40)
+  count  Int
+  total  Float
+  site   AnalyticsSite @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@id([siteId, day, name])
 }

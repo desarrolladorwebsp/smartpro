@@ -15,7 +15,8 @@ import { readClientIp, writeApiRequestLog } from "./logging";
 import { consumeRateLimit, rateLimitHeaders } from "./rate-limit";
 import { apiFailure, apiSuccess, buildSuccessEnvelope, toApiError } from "./response";
 import { listActiveApiClientOrigins, touchApiClient } from "./repository";
-import { canonicalRequestPath, IDEMPOTENCY_HEADER } from "./signature";
+import { canonicalRequestPath, IDEMPOTENCY_HEADER, sha256Hex } from "./signature";
+import { consumeSiteLimit } from "./site-limit";
 import type { ApiAuthContext, ApiScope } from "./types";
 
 export type ApiRouteResult = {
@@ -57,6 +58,24 @@ async function resolveFallbackCorsOrigin(request: Request): Promise<string | nul
   return isOriginAllowed(origin, allowed) ? origin : null;
 }
 
+async function boundedBody(request: Request, max: number) {
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (true) {
+    const {done, value} = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      throw new ApiError("invalid_request", "Cuerpo demasiado grande.");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
+
 function parseJsonBody(rawBody: string): Record<string, unknown> {
   if (!rawBody.trim()) {
     return {};
@@ -81,6 +100,7 @@ function parseJsonBody(rawBody: string): Record<string, unknown> {
 
 export function createApiRoute<Params = Record<string, string>>(config: ApiRouteConfig<Params>) {
   return async function route(request: Request, context: NextRouteContext<Params>): Promise<NextResponse> {
+    const analytics = config.scope === "analytics:write";
     const startedAt = Date.now();
     const requestId = crypto.randomUUID();
     const path = canonicalRequestPath(request.url);
@@ -88,14 +108,16 @@ export function createApiRoute<Params = Record<string, string>>(config: ApiRoute
     let auth: ApiAuthContext | null = null;
 
     const finish = (response: NextResponse, errorCode?: string) => {
+      // Bound unauthenticated audit writes as well, without persisting IPs or query strings.
+      if (analytics && !auth && !consumeRateLimit("analytics:rejections", 120).allowed) return response;
       void writeApiRequestLog({
         apiClientId: auth?.client.id ?? null,
         method,
-        path,
+        path: analytics ? path.split("?")[0] : path,
         status: response.status,
         errorCode,
-        origin: auth?.origin ?? normalizeOrigin(request.headers.get("origin")),
-        ip: readClientIp(request),
+        origin: analytics ? null : auth?.origin ?? normalizeOrigin(request.headers.get("origin")),
+        ip: analytics ? null : readClientIp(request),
         durationMs: Date.now() - startedAt,
       });
 
@@ -103,7 +125,12 @@ export function createApiRoute<Params = Record<string, string>>(config: ApiRoute
     };
 
     try {
-      const rawBody = METHODS_WITH_BODY.has(method) ? await request.text() : "";
+      if (analytics && (request.headers.has("origin") || request.headers.has("sec-fetch-site") || path.includes("?"))) {
+        throw new ApiError("origin_not_allowed", "Solo se permiten solicitudes directas entre servidores sin parámetros.");
+      }
+      const rawBody = METHODS_WITH_BODY.has(method)
+        ? analytics ? await boundedBody(request, 16384) : await request.text()
+        : "";
 
       auth = await authenticateApiRequest({
         request,
@@ -124,10 +151,16 @@ export function createApiRoute<Params = Record<string, string>>(config: ApiRoute
         throw new ApiError("rate_limited", "Superaste el límite de solicitudes por minuto.");
       }
 
+      if (analytics) {
+        await consumeSiteLimit(auth.client, request.headers.get("x-smartpro-site"));
+      }
       const idempotencyKey =
         config.requireIdempotency && method === "POST"
           ? normalizeIdempotencyKey(request.headers.get(IDEMPOTENCY_HEADER))
           : null;
+      if (analytics && idempotencyKey && idempotencyKey !== sha256Hex(rawBody)) {
+        throw new ApiError("invalid_request", "Idempotency-Key debe ser el SHA-256 hexadecimal del cuerpo.");
+      }
       const requestHash = idempotencyKey ? buildRequestHash(method, path, rawBody) : "";
 
       if (idempotencyKey) {
@@ -180,10 +213,10 @@ export function createApiRoute<Params = Record<string, string>>(config: ApiRoute
       const apiError = toApiError(error);
 
       if (apiError.code === "internal_error") {
-        console.error("[smartpro:api:v1]", { path, method, error });
+        console.error("[smartpro:api:v1]", analytics ? { requestId, method } : { path, method, error });
       }
 
-      const fallbackOrigin =
+      const fallbackOrigin = analytics ? null :
         auth?.origin && isOriginAllowed(auth.origin, auth.client.allowedOrigins)
           ? auth.origin
           : await resolveFallbackCorsOrigin(request);

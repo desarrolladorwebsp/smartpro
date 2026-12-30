@@ -83,7 +83,7 @@ npm run api:smoke -- http://localhost:3000
 | `--return-urls` | Únicas URLs a las que se puede devolver al comprador después de pagar. |
 | `--services` | Servicios del catálogo que ve esta aplicación. Vacío = todo el catálogo. |
 | `--webhook` | Dónde avisa SmartPro cuando cambia el estado de un pago. |
-| `--scopes` | Permisos. Por defecto se otorgan todos. |
+| `--scopes` | Permisos. Por defecto se otorgan los comerciales. analytics:write requiere una credencial exclusiva. |
 | `--rate` | Solicitudes por minuto (120 por defecto). |
 
 ---
@@ -604,3 +604,50 @@ export const OPTIONS = createApiPreflight(["GET"]);
 ### Imagen por plan
 
 Cada plan del catálogo expone `coverImage`: URL absoluta de su imagen oficial, o una cadena vacía si no tiene imagen. Está disponible en catálogo, servicios y detalle/listado de planes, respetando el alcance de la credencial. SmartStudio puede usar esta URL directamente como `src` de la imagen.
+
+## Analítica de sitios externos
+
+En APIs → Analítica de sitios web, un administrador elige el cliente, dominio y objetivo.
+El kit ZIP contiene AGENTS.md, OpenAPI, scripts de navegador y servidor Node 22, variables
+vacías y una prueba de conexión. El secreto se muestra una sola vez. No uses credenciales
+comerciales ni incluyas el secreto en un frontend. La credencial exclusiva analytics:write
+determina el sitio, sin permisos de lectura, cobros o CRM. Usa HTTPS y la firma de la sección 2.
+Envía X-SmartPro-Site con el dominio registrado, sin protocolo ni ruta.
+No se admiten Origin, Sec-Fetch-Site ni parámetros en la URL. El límite predeterminado es de
+120 solicitudes por minuto por credencial entre las cuatro rutas.
+
+| Método | Ruta | Datos |
+| --- | --- | --- |
+| GET | /api/v1/analytics/verify | Firma de cuerpo vacío. Devuelve dominio y fecha del último evento. |
+| POST | /api/v1/analytics/events | Una interacción. |
+| POST | /api/v1/analytics/batch | Objeto con events, de una a veinte interacciones. Todo o nada. |
+| POST | /api/v1/analytics/conversions | Solo servidor tras confirmar lead, booking o purchase. |
+
+Los campos opcionales device y channel contienen solo categorías del contrato.
+Cada POST requiere Idempotency-Key igual al SHA-256 hexadecimal del cuerpo JSON UTF-8
+exacto (máximo 16 KiB). Un reintento idéntico devuelve el recibo original. Un UUID ya recibido
+en otro lote no suma otra vez. La respuesta data indica accepted y duplicates. Usa tres UUID v4
+aleatorios en minúsculas, distintos del identificador de la operación comercial.
+
+```json
+{"id":"81ee05ad-3171-49c7-b790-c9aa885d600b","visitorId":"47d84ea1-8200-48eb-95a5-7d96eb002dfa","sessionId":"696d4b7a-475a-4d3d-8acf-8225d1aeec9a","name":"page_view","path":"/"}
+```
+
+Consulta los nombres y categorías de página permitidos en /api/v1/openapi. Solo visible_time
+(segundos), scroll_depth (porcentaje) y purchase (CLP enteros) llevan value. Sin texto libre,
+datos de contacto, URLs reales ni información de salud. Activa el navegador con consentimiento.
+El servidor de cada sitio debe comprobar el permiso, aplicar su propio límite, validar el contexto
+y restringir el envío del navegador a interacciones. Nunca confirmar conversiones desde un clic.
+
+Para cotizadores, `quote_click`, `search`, `filter_applied`, `document_view` y `request_open`
+describen acciones sin guardar el término buscado, filtro, producto o documento.
+`form_step_1` y `form_step_2` registran pasos terminados. En el piloto, `form_attempt`
+indica un intento. Solo tras guardar la solicitud, el servidor envía `form_submitted`
+a interacciones y `lead` a conversiones con identificadores distintos y estables
+por formulario y sesión. Para contar consultas usa solo `lead`.
+
+Aplica la migración 20261230160000_external_analytics después de las tablas originales de API
+y analítica. Regenera Prisma. La fecha de recepción determina el día en Chile. La tarea diaria
+/api/cron/analitica-retencion exige CRON_SECRET, conserva totales sin identificadores, purga
+detalles según el plazo de cada sitio (12 meses por defecto) y recibos tras 7 días.
+La deduplicación de eventos dura lo que dure el detalle. Rotar invalida la clave anterior.

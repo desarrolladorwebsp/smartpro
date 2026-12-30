@@ -32,6 +32,7 @@ async function ApiConnectionPageContent({ params }: ApiConnectionPageProps) {
   const { slug } = await params;
   const client = (await listApiClients()).find((item) => item.slug === slug);
 
+  if (client?.scopes.includes("analytics:write")) redirect("/dashboard/apis/analitica");
   if (!client) {
     notFound();
   }

@@ -297,3 +297,11 @@ export function presentPortfolioProject(project: PortfolioProjectRecord): ApiPor
     updatedAt: project.updatedAt,
   };
 }
+
+export function presentAnalyticsReceipt(accepted:number,duplicates:number) {
+  return {accepted,duplicates};
+}
+
+export function presentAnalyticsVerification(domain:string, lastEventAt:Date|null) {
+  return {domain,connected:true,lastEventAt:lastEventAt?.toISOString()??null};
+}

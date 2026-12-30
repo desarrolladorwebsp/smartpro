@@ -33,7 +33,7 @@ function assertUsable(client: ApiClientRecord) {
 }
 
 function assertScope(client: ApiClientRecord, scope: ApiScope) {
-  if (!client.scopes.includes(scope)) {
+  if (!client.scopes.includes(scope) || (client.scopes.includes("analytics:write") && client.scopes.length !== 1)) {
     throw new ApiError("insufficient_scope", `La credencial no tiene el permiso "${scope}".`, { requiredScope: scope });
   }
 }

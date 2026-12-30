@@ -1,3 +1,4 @@
+import { analyticsPaths } from "./analytics-schema";
 import { API_SCOPE_DESCRIPTIONS, API_SCOPES } from "./types";
 
 const MONEY_SCHEMA = {
@@ -82,6 +83,7 @@ export function buildOpenApiDocument(serverUrl: string) {
     servers: [{ url: serverUrl, description: "SmartPro" }],
     security: [{ SecretKey: [] }],
     tags: [
+      { name: "Analítica", description: "Solo envío desde el servidor de cada sitio." },
       { name: "Catálogo", description: "Servicios, categorías y planes." },
       { name: "Pagos", description: "Sesiones de pago con Webpay y Mercado Pago." },
       { name: "Ventas", description: "Ventas registradas desde las subpáginas." },
@@ -90,6 +92,7 @@ export function buildOpenApiDocument(serverUrl: string) {
       { name: "Diagnóstico", description: "Verificación de credenciales." },
     ],
     paths: {
+      ...analyticsPaths(COMMON_ERRORS),
       "/api/v1/ping": {
         get: {
           tags: ["Diagnóstico"],

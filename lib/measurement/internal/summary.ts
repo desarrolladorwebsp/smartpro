@@ -45,7 +45,7 @@ export function reportCsv(domain: string, since: Date, now: Date, r: AnalyticsRe
     ["Visitantes por navegador", r.visitors], ["Sesiones", r.sessions], ["Vistas", r.totalViews],
     ["Tiempo visible en segundos", r.visibleSeconds], ["Abandono de sesión (%)", r.abandonment],
     ["Finalización de formulario (%)", r.formRate], ["Consultas confirmadas", r.leads],
-    ["Compras confirmadas", r.purchases], ["Ingresos CLP", r.revenue], ["Conversión (%)", r.conversionRate],
+    ["Reservas confirmadas", r.bookings], ["Compras confirmadas", r.purchases], ["Ingresos CLP", r.revenue], ["Conversión (%)", r.conversionRate],
     [], ["Formulario", "Sesiones"], ...formSteps(r), ...formOutcomes(r),
     [], ["Último campo antes del abandono", "Sesiones"], ...r.exits.map(x => [x.label, x.count]),
     [], ["Comercio", "Sesiones"], ...commerceSteps(r),

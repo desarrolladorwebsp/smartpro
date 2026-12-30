@@ -29,7 +29,7 @@ async function ApisPageContent() {
   try {
     const clients = await listApiClients();
     items = await Promise.all(
-      clients.map(async (client) => ({
+      clients.filter(client => !client.scopes.includes("analytics:write")).map(async (client) => ({
         client,
         report: await inspectApiConnection(client),
       })),
