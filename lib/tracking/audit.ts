@@ -40,7 +40,7 @@ export async function taskSnapshots(tx:Db,ids:string[]) {
   return rows.map(t=>({
     clientKey:t.project.clientKey,projectId:t.projectId,areaId:t.areaId,taskId:t.id,title:t.title,
     fields:{"Tarea":t.title,"Estado":states[t.status],"Responsables":t.assignments.map(a=>[a.user.firstName,a.user.lastName].filter(Boolean).join(" ")).sort().join(", "),
-      "Proyecto":t.project.name,"Área":t.area.name,"Vencimiento":t.dueDate,"Estimación":duration(t.estimatedMinutes),
+      "Proyecto":t.project.name,"Área":t.area.name,"Vencimiento":t.dueDate,"Hora":t.dueTime,"Estimación":duration(t.estimatedMinutes),
       "Horas registradas":duration(t.loggedMinutes),"Entrega":t.deliveryUrl},
   }));
 }

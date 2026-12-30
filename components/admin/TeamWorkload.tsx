@@ -103,7 +103,7 @@ export function TeamWorkload({data,area,project,clientKey,onArea,savePlan}:Props
           const toggle=()=>expand(open?"":r.id);
           const tasks=data.tasks.map(t=>({t,n:sum(r.days.map(d=>d.tasks[t.id]??0))})).filter(x=>x.n);
           return <Fragment key={r.id}><tr className="cursor-pointer hover:bg-violet-50" onClick={toggle}>
-            <td className="text-left"><button type="button" aria-expanded={open} className="cursor-pointer text-left"><PersonIdentity name={r.name} size="medium"/></button></td>
+            <td className="text-left"><button type="button" aria-expanded={open} className="cursor-pointer text-left"><PersonIdentity userId={r.id} name={r.name} size="medium"/></button></td>
             <td>{duration(own)}</td><td>{duration(other)}</td><td>{duration(max)}</td>
             <td><div className="flex items-center gap-2"><div className="relative flex h-3.5 flex-1 overflow-hidden rounded-md bg-slate-200">
               <span className="bg-violet-600" style={{width:100*own/scale+"%"}}/><span className="bg-purple-300" style={{width:100*other/scale+"%"}}/>
@@ -129,7 +129,7 @@ export function TeamWorkload({data,area,project,clientKey,onArea,savePlan}:Props
       <div className="overflow-x-auto"><table className={table+" [&_td]:px-1! [&_td]:py-1!"} aria-label="Planificación por día" style={{minWidth:270+indices.length*88}}>
         <thead className={head}><tr><th className="sticky left-0 w-44 bg-[#f6f4fb]">Responsable</th>
           {indices.map(j=><th key={j} title={chileanPublicHoliday(dates[j])}>{week[weekday(dates[j])]} {Number(dates[j].slice(-2))}</th>)}<th>Total</th></tr></thead>
-        <tbody>{summary.map(({r,total})=><tr key={r.id}><td className="sticky left-0 bg-white text-left"><PersonIdentity name={r.name} size="medium"/></td>
+        <tbody>{summary.map(({r,total})=><tr key={r.id}><td className="sticky left-0 bg-white text-left"><PersonIdentity userId={r.id} name={r.name} size="medium"/></td>
           {indices.map(j=>{
             const day=dates[j],n=load(r.days[j]),limit=capacity(day);
             return <td key={j}><button type="button" title={(chileanPublicHoliday(day)??dateText(day))+" · "+duration(n)+" de "+duration(limit)}

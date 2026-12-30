@@ -1,5 +1,6 @@
 "use client";
 
+import { ProfileButton } from "./StaffProfiles";
 import { useEffect, useId, useRef, useState } from "react";
 import Image from "next/image";
 import Link, { useLinkStatus } from "next/link";
@@ -82,23 +83,11 @@ function isNavItemActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function getEmailInitials(email: string) {
-  const local = email.split("@")[0]?.trim() || "AD";
-  const parts = local.split(/[._-]+/).filter(Boolean);
-
-  if (parts.length >= 2) {
-    return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
-  }
-
-  return local.slice(0, 2).toUpperCase();
-}
-
 type DashboardSidebarProps = {
-  adminEmail: string;
   role?: "ADMIN" | "EXECUTIVE";
 };
 
-export function DashboardSidebar({ adminEmail, role = "ADMIN" }: DashboardSidebarProps) {
+export function DashboardSidebar({ role = "ADMIN" }: DashboardSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const prepareHeader = useDashboardHeaderNavigation();
@@ -180,7 +169,6 @@ export function DashboardSidebar({ adminEmail, role = "ADMIN" }: DashboardSideba
         </button>
         <aside id={desktopSidebarId} hidden={!isDesktopOpen} className="h-full">
           <SidebarPanel
-            adminEmail={adminEmail}
             role={role}
             pathname={pathname}
             onLogout={handleLogout}
@@ -228,7 +216,6 @@ export function DashboardSidebar({ adminEmail, role = "ADMIN" }: DashboardSideba
               </div>
 
               <SidebarPanel
-                adminEmail={adminEmail}
                 role={role}
                 pathname={pathname}
                 onLogout={handleLogout}
@@ -244,7 +231,6 @@ export function DashboardSidebar({ adminEmail, role = "ADMIN" }: DashboardSideba
 }
 
 function SidebarPanel({
-  adminEmail,
   role,
   pathname,
   onLogout,
@@ -252,7 +238,6 @@ function SidebarPanel({
   onNavigate,
   desktop = false,
 }: {
-  adminEmail: string;
   role: "ADMIN" | "EXECUTIVE";
   pathname: string;
   onLogout: () => void;
@@ -260,9 +245,7 @@ function SidebarPanel({
   onNavigate: HeaderNavigation;
   desktop?: boolean;
 }) {
-  const initials = getEmailInitials(adminEmail);
   const visibleNavItems = NAV_ITEMS.filter((item) => !item.adminOnly || role === "ADMIN");
-  const roleLabel = role === "ADMIN" ? "Administrador" : "Ejecutivo";
 
   return (
     <div className={sidebarPanelStyle}>
@@ -288,15 +271,7 @@ function SidebarPanel({
       </nav>
 
       <div className={sidebarFooterStyle}>
-        <div className={sidebarAccountStyle}>
-          <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-magenta text-xs font-bold text-white">
-            {initials}
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-white">{adminEmail}</p>
-            <p className="text-[11px] text-white/50">{roleLabel}</p>
-          </div>
-        </div>
+        <ProfileButton closeMenu={onCloseMenu} />
 
         <button
           type="button"

@@ -1,5 +1,6 @@
 "use client";
 
+import { StaffAvatar } from "./StaffProfiles";
 import { ClientTabs } from "./TrackingPanel";
 import Link from "next/link";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -186,7 +187,7 @@ export function ClientDetailView({ initialClient, executives, initialQuotes, not
           <section className="rounded-[26px] border border-border bg-white p-4 shadow-[0_12px_30px_rgba(16,16,36,0.04)] sm:p-5">
             <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-primary">Responsable</p>
             <h3 className="mt-1 text-lg font-bold tracking-[-0.05em] text-foreground">Ejecutivo asignado</h3>
-            <p className="mt-3 text-base font-semibold text-foreground">{getAssignedExecutiveName(client.assignedExecutive)}</p>
+            <p className="mt-3 text-base font-semibold text-foreground"><StaffAvatar id={client.assignedExecutive?.id} name={getAssignedExecutiveName(client.assignedExecutive)} onlyPhoto className="mr-2 size-8 align-middle"/>{getAssignedExecutiveName(client.assignedExecutive)}</p>
             {client.assignedExecutive ? (
               <p className="mt-1 truncate text-sm text-muted">{client.assignedExecutive.email}</p>
             ) : (

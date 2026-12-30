@@ -1,11 +1,15 @@
 "use client";
 
+import { StaffAvatar, useStaffProfiles } from "./StaffProfiles";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type CSSProperties } from "react";
+import type { DashboardTask, TaskOverview } from "@/lib/tracking/dashboard";
+import { InternalTaskDialog, useInternalUpdates } from "./InternalTaskDialog";
+import { states } from "@/lib/tracking/plan";
 import { usePublications, type CalendarPublications } from "./Publications";
 import { networks } from "@/lib/tracking/publications";
 import { placePublicationMarkers, publicationSlots } from "@/lib/work-activities/publication-timeline";
-import { Bell, Megaphone, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal, Trash2, Video, Wallet, X } from "lucide-react";
+import { ListChecks, Bell, Megaphone, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal, Trash2, Video, Wallet, X } from "lucide-react";
 
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import { ActivityConflictIcon, ActivityDetails, ActivityHoliday, ActivityLegend, ActivityLegendHelp, ActivityMonth, ActivityStatusIcon, CalendarCardClient, activityCardAppearance, activityConflictLabel, zoomCardClientName, type ActivityConflictLabel } from "@/components/admin/ActivityCalendarEntries";
@@ -38,6 +42,7 @@ const eventFilters = [
   { value: "activity", label: "Actividades" },
   { value: "meeting", label: "Reuniones" },
   { value: "social", label: "Publicaciones" },
+  { value: "internal", label: "Tareas internas" },
 ] as const;
 const fullDate = new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const dayLabel = new Intl.DateTimeFormat("es-CL", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
@@ -205,7 +210,7 @@ function Timeline({ posts, markers, columns, view, selected, ready, startHour, e
         <div className="sticky left-0 top-0 z-30 flex items-end border-b border-r border-border bg-slate-50 p-2 text-xs font-semibold text-muted">Hora</div>
         {layouts.map(({ column, holiday }) => <div key={column.key} className={`sticky top-0 z-20 min-w-0 space-y-1 border-b border-r border-border px-2.5 py-2.5 ${holiday ? "bg-slate-100" : "bg-slate-50"}`}>
             {view === "Semana" ? <button type="button" className="font-semibold capitalize hover:text-primary" onClick={() => onDay(column.day)}>{column.label}</button>
-              : <p className="truncate font-semibold">{column.label}</p>}
+              : <p className="truncate font-semibold"><StaffAvatar onlyPhoto id={column.executive} name={column.label} className="mr-1 size-6 align-middle"/>{column.label}</p>}
             {view === "Semana" && holiday && <ActivityHoliday name={holiday} />}
             {view === "Semana" && markers.get(column.day)}
             {column.executive && <p className="text-xs text-muted">{column.occupied === undefined ? "Disponibilidad pendiente" :
@@ -376,7 +381,7 @@ function Timeline({ posts, markers, columns, view, selected, ready, startHour, e
                   </span>
                   <span className="w-full tabular-nums">{time}</span>
                   {showClient && <CalendarCardClient client={client} servicesId={servicesId} compact />}
-                  {view === "Semana" && assignees && (!showClient || height >= 92) && <span className="w-full truncate">{assignees}</span>}
+                  {view === "Semana" && assignees && (!showClient || height >= 92) && <span className="w-full truncate">{event.assigneeIds.slice(0,3).map(id => <StaffAvatar key={id} id={id} name={names.get(id) ?? ""} onlyPhoto className="mr-0.5 size-3.5 align-middle"/>)}{assignees}</span>}
                 </button>
                 {hasGrip && resizeGrip(event, column, { bottom: timelineCardInset, color: colors.color })}
               </div>;
@@ -423,9 +428,10 @@ function Timeline({ posts, markers, columns, view, selected, ready, startHour, e
 
 type CalendarEditor = { platform?: MeetingPlatform; mode: "zoom" | "reminder"; date: string; time?: string; event?: CalendarReminder | CalendarZoomMeeting };
 
-export function ActivityCalendar({ today, initialDate, initialClient, initialMeeting, openNewMeeting, executives, clients: initialClients,
+export function ActivityCalendar({ tasks, taskOptions, today, initialDate, initialClient, initialMeeting, openNewMeeting, executives, clients: initialClients,
   agencies, initialTypes, initialEvents, zoomConfigured, meetConfigured, meetings, reminders, collectionDues, showCollectionExecutive,
   executiveId, initiallyOnlyMyMeetings }: {
+  tasks: DashboardTask[]; taskOptions: TaskOverview["options"];
   today: string; initialDate: string; initialClient: string; initialMeeting?: CalendarZoomMeeting; openNewMeeting: boolean;
   executives: ActivityChoice[]; clients: CalendarClient[]; agencies: ActivityChoice[];
   initialTypes: ActivityTypeChoice[]; initialEvents: ActivityEvent[];
@@ -439,6 +445,9 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
   const [selected, setSelected] = useState(initialDate);
   const [eventFilter, setEventFilter] = useState<(typeof eventFilters)[number]["value"]>("all");
   const [network, setNetwork] = useState("");
+  const notifyTasks = useInternalUpdates();
+  const [taskDay, setTaskDay] = useState("");
+  const [taskDialog, setTaskDialog] = useState<{ slot: CalendarSlot } | { task: DashboardTask } | null>(null);
   const [creationSlot, setCreationSlot] = useState<CalendarSlot | null>(null);
   const [calendarEditor, setCalendarEditor] = useState<CalendarEditor | null>(() => initialMeeting || openNewMeeting
     ? { mode: "zoom", date: initialDate, event: initialMeeting } : null);
@@ -497,7 +506,17 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
       if (filter.length && !filter.includes(owner)) setFilter([]);
     },
     initialDay: useSearchParams().get("publicaciones") === "1" ? initialDate : undefined });
+  const tasksByDay = new Map<string, DashboardTask[]>();
+  if (!showTrash && !clientFilter && !agencyFilter.length && (eventFilter === "all" || eventFilter === "internal")) {
+    for (const task of tasks) {
+      if (task.due < from || task.due >= to || (filter.length && !task.owners.some(o => filter.includes(o.id)))) continue;
+      const rows = tasksByDay.get(task.due) ?? [];
+      rows.push(task);
+      tasksByDay.set(task.due, rows);
+    }
+  }
   const postDays = new Set<string>();
+  const { birthdays } = useStaffProfiles();
   const markers = new Map<string, React.ReactElement>();
   const calendarPosts = !showTrash && (eventFilter === "all" || eventFilter === "social") ? posts : undefined;
   if (!showTrash) {
@@ -507,6 +526,31 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
         setCollectionDay(day);
         setOperations("collections");
       }} />);
+      if (eventFilter === "all" && !onlyMyMeetings && !clientFilter && !agencyFilter.length) {
+        const people = birthdays.filter(b => b.day === day.slice(5) && (!filter.length || filter.includes(b.id)))
+          .map(b => names.get(b.id)).filter(Boolean);
+        if (people.length) {
+          const label = "Cumpleaños de " + people.join(", ");
+          markers.set(day, <div className="min-w-0 space-y-1">{markers.get(day)}
+            <div title={label} className="rounded-lg bg-pink-50 px-1.5 py-1 text-xs font-semibold text-pink-800 wrap-anywhere">
+              <span aria-hidden="true">🎂 </span><span className="sr-only">Cumpleaños de </span>{people.join(", ")}
+            </div>
+          </div>);
+        }
+      }
+      const dueTasks = tasksByDay.get(day);
+      if (dueTasks?.length) {
+        const first = dueTasks[0];
+        const label = dueTasks.length === 1 ? "1 tarea interna" : dueTasks.length + " tareas internas";
+        const summary = dueTasks.map(t => [t.dueTime, t.title].filter(Boolean).join(" ")).join(" · ");
+        markers.set(day, <div className="min-w-0 space-y-1">{markers.get(day)}
+          <button type="button" className="flex w-full min-w-0 cursor-pointer items-center gap-1 rounded-lg bg-teal-50 px-1.5 py-1 text-left text-xs font-semibold text-teal-900 hover:bg-teal-100"
+            onClick={() => dueTasks.length === 1 ? setTaskDialog({ task: first }) : setTaskDay(day)}
+            aria-label={label + " del " + day + ". " + summary} title={summary}>
+            <ListChecks size={14} className="shrink-0"/><span className="truncate">{dueTasks.length === 1 ? summary : label}</span>
+          </button>
+        </div>);
+      }
       const marker = view === "Mes" && calendarPosts?.marker(day);
       if (marker) {
         postDays.add(day);
@@ -801,7 +845,11 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
                     <legend className="text-sm font-semibold">Tipo de evento</legend>
                     <div className="grid grid-cols-2 rounded-xl border border-border bg-slate-50 p-1">
                       {eventFilters.map(({ value, label }) => <button key={value} type="button" aria-pressed={eventFilter === value}
-                        onClick={() => { setEventFilter(value); if (value !== "social") setNetwork(""); }}
+                        onClick={() => {
+                          setEventFilter(value);
+                          if (value !== "social") setNetwork("");
+                          if (value === "internal") { setClientFilter(""); setAgencyFilter([]); }
+                        }}
                         className="min-h-9 rounded-lg px-1 text-xs font-semibold text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary aria-pressed:bg-white aria-pressed:text-primary aria-pressed:shadow-sm">
                         {label}
                       </button>)}
@@ -821,7 +869,7 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
                   <div className="mt-1 max-h-40 space-y-1 overflow-y-auto">
                     {executives.map(({ id, name }) => <label className="flex min-h-8 items-center gap-2 text-sm" key={id}>
                       <input type="checkbox" className="accent-primary" checked={filter.includes(id)}
-                        onChange={(e) => { const checked = e.target.checked; setFilter((current) => checked ? [...current, id] : current.filter((item) => item !== id)); }} />{name}
+                        onChange={(e) => { const checked = e.target.checked; setFilter((current) => checked ? [...current, id] : current.filter((item) => item !== id)); }} /><StaffAvatar id={id} name={name} onlyPhoto className="size-6"/>{name}
                     </label>)}
                   </div>
                   <fieldset className="mt-2 border-t border-border pt-2">
@@ -915,6 +963,27 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
     </section>
     {posts.drawer}
     {posts.modal}
+    {taskDay && <DashboardFormModal eyebrow="Tareas internas" title={fullDate.format(parseCalendarDate(taskDay)!)} onClose={() => setTaskDay("")}>
+      <div className="divide-y divide-border overflow-y-auto p-3">
+        {tasksByDay.get(taskDay)?.map(task => <button key={task.id} type="button"
+          className="block w-full cursor-pointer rounded-xl p-3 text-left text-sm hover:bg-teal-50"
+          onClick={() => { setTaskDay(""); setTaskDialog({ task }); }}>
+          <strong className="wrap-anywhere">{task.dueTime && task.dueTime + " · "}{task.title}</strong>
+          <span className="block text-xs text-muted">{states[task.status]} · {task.owners.map(o => o.name).join(", ")}</span>
+        </button>)}
+      </div>
+    </DashboardFormModal>}
+    {taskDialog && <InternalTaskDialog today={today} options={taskOptions}
+      initial={"slot" in taskDialog ? { kind: "create" } : { kind: "state", task: taskDialog.task }}
+      slot={"slot" in taskDialog ? taskDialog.slot : undefined}
+      onClose={() => setTaskDialog(null)} onSaved={(message, due) => {
+        if (due) {
+          setSelected(due); setClientFilter(""); setAgencyFilter([]); setFilter([]);
+          if (eventFilter !== "internal") setEventFilter("all");
+          setNetwork("");
+        }
+        setTaskDialog(null); setNotice(message); notifyTasks();
+      }}/>}
     {creationSlot && <DashboardFormModal eyebrow="Calendario" title="Agregar al calendario" onClose={() => setCreationSlot(null)}>
       <div className="grid grid-cols-1 gap-2 p-4 sm:grid-cols-2">
         <button type="button" className={button} onClick={() => {
@@ -938,7 +1007,11 @@ export function ActivityCalendar({ today, initialDate, initialClient, initialMee
           setCreationSlot(null);
           setCalendarEditor({ mode: "reminder", date: creationSlot.date, time: creationSlot.time });
         }}><Bell size={16} aria-hidden="true" /> Recordatorio</button>
-        <button type="button" className={button+" sm:col-span-2"} onClick={() => {
+        <button type="button" className={button} onClick={() => {
+          setTaskDialog({ slot: creationSlot });
+          setCreationSlot(null);
+        }}><ListChecks size={16} aria-hidden="true" /> Tarea interna</button>
+        <button type="button" className={button} onClick={() => {
           setCreationSlot(null);
           posts.create(creationSlot);
         }}><Megaphone size={16} aria-hidden="true" /> Publicación en redes</button>

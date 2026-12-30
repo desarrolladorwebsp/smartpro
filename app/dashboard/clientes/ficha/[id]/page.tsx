@@ -45,8 +45,9 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
     }) : null,
   ]);
   const contactById = new Map(contacts.map((contact) => [contact.id, personName(contact)]));
-  const executives = [...new Set(contacts.filter((contact) => contact.assignedExecutive).map((contact) =>
-    getAssignedExecutiveName(contact.assignedExecutive)))];
+  const assignees = new Map(contacts.flatMap(({ assignedExecutive: person }) =>
+    person ? [[person.id, getAssignedExecutiveName(person)] as const] : []));
+  const executives = [...assignees.values()];
   const clientKey = commercialClientId("", id);
   const executive = owner ? [owner.firstName, owner.lastName].filter(Boolean).join(" ") || owner.email : executives.join(", ");
   const stage = crmArchiveLabel(business.crmArchiveState) ?? CRM_STAGES.find(({ id }) => id === business.crmStage)?.label;
@@ -57,7 +58,9 @@ export default async function BusinessDetailPage({ params }: { params: Promise<{
     ["RUT", business.rut],
     ["Sitio web", href ? <a key="site" href={href} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">{site} <ExternalLink className="inline" size={14}/></a> : site],
     ["Dirección", business.address],
-    [owner ? "Ejecutivo asignado" : "Ejecutivos de contacto", executive && <PersonIdentity key="owner" size="large" name={executive}/>],
+    [owner ? "Ejecutivo asignado" : "Ejecutivos de contacto", owner ? <PersonIdentity key="owner" userId={business.responsibleId} size="large" name={executive}/>
+      : executives.length > 0 && <div key="owners" className="space-y-1">{[...assignees].map(([userId,name]) => <PersonIdentity key={userId} userId={userId}
+        size="large" name={name}/>)}</div>],
     ["Origen", business.origin && CLIENT_ACQUISITION_ORIGINS[business.origin]],
     ["Cliente desde", <ClientCreationDate key="created" createdAt={business.createdAt}/>],
   ] as const;

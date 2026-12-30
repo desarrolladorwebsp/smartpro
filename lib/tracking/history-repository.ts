@@ -59,7 +59,7 @@ export async function readHistory(db:Db,clientKey:string,actor:Actor):Promise<Hi
   const newer=new Set(events.map(e=>e.previousId));
   const actions:ActionRow[]=events.map(e=>({
     id:e.id,source:e.source,sourceId:e.sourceId,projectId:e.projectId,taskId:e.taskId,areaId:e.areaId,
-    title:e.title,summary:e.summary,author:e.author,at:e.createdAt.toISOString(),details:e.details as ActionDetails,
+    title:e.title,summary:e.summary,actorId:e.actorId,author:e.author,at:e.createdAt.toISOString(),details:e.details as ActionDetails,
     previousId:e.previousId,originId:e.originId,files:e.files,
     editable:e.source==="Manual"&&!newer.has(e.id)&&(admin||actor.id===e.actorId),
   }));

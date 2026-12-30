@@ -1,0 +1,1 @@
+ALTER TABLE `TrackingTask` ADD COLUMN IF NOT EXISTS `dueTime` CHAR(5) NULL;

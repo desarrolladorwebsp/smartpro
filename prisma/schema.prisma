@@ -25,7 +25,18 @@ enum InvitationStatus {
   CANCELLED
 }
 
+model StaffProfile {
+  userId        String  @id
+  user          User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  birthday      String? @db.Char(5) // MM-DD, never store the year
+  shareBirthday Boolean @default(false)
+  photo         Bytes?  @db.MediumBlob
+  photoVersion  String? @db.Char(36)
+  version       Int     @default(0)
+}
+
 model User {
+  staffProfile StaffProfile?
   socialPublications SocialPublication[]
   authoredBriefings Briefing[]
   materials WorkMaterial[]
@@ -1396,6 +1407,7 @@ model TrackingTask {
   area TrackingArea @relation(fields: [areaId], references: [id])
   assigneeId String?
   assignee User? @relation(fields: [assigneeId], references: [id], onDelete: SetNull)
+  dueTime String? @db.Char(5)
   dueDate DateTime @db.Date
   estimatedMinutes Int
   loggedMinutes Int @default(0)

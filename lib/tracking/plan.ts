@@ -1,6 +1,9 @@
 import type { TrackingState } from "@prisma/client";
 import type { TrackingData } from "../clients/tracking";
 
+// Reserved workspace key, outside the person: and business: client namespaces.
+export const INTERNAL_SCOPE = "internal:team";
+export const INTERNAL_PROJECT = "internal-tasks";
 export const states = {
   PENDING: "Pendiente", ACTIVE: "En curso", REVIEW: "En revisión",
   WAITING: "Esperando al cliente", DONE: "Completada", CANCELLED: "Cancelada",
@@ -8,15 +11,15 @@ export const states = {
 export type State = keyof typeof states;
 export type Person = { id: string; name: string };
 export type DraftTask = {
-  title: string; areaId: string; due: string; hours: string; owners: string[];
+  title: string; areaId: string; due: string; dueTime?: string; hours: string; owners: string[];
 };
 export type Task = {
-  id: string; projectId: string; title: string; areaId: string; due: string;
+  id: string; projectId: string; title: string; areaId: string; due: string; dueTime?: string | null;
   status: State; owners: Person[]; version: number; deliveryUrl: string;
   estimatedMinutes: number; loggedMinutes: number; delivered: string;
   entryCount: number;
 };
-export type TaskEntry = { id: string; date: string; minutes: number; description: string; author: string };
+export type TaskEntry = { id: string; date: string; minutes: number; description: string; actorId?: string; author: string };
 export type PlanData = TrackingData & { clientKey: string; tasks: Task[]; trash: (Task & { deletedAt: string })[]; people: Person[]; today: string };
 export type Mutation =
   | { kind: "project"; name: string }

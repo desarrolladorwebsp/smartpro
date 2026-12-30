@@ -1,3 +1,5 @@
+import { readInternalTasks } from "@/lib/tracking/dashboard";
+import { internalOptions } from "@/lib/tracking/repository";
 import { ActivityCalendar } from "@/components/admin/ActivityCalendar";
 import { requireAdminSession } from "@/lib/auth";
 import { readCalendarNotificationTargets } from "@/lib/calendar-notification-targets";
@@ -21,7 +23,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   if (!db) throw new Error("Base de datos no disponible.");
   const today = calendarToday();
   const ownerEmail = session.email.toLowerCase();
-  const [staff, agencies, records, businesses, types, reminders, dues, meetings] = await Promise.all([
+  const [tasks, taskOptions, staff, agencies, records, businesses, types, reminders, dues, meetings] = await Promise.all([
+    readInternalTasks(db, session),
+    internalOptions(db, session),
     listAssignableExecutives(),
     listWorkActivityAgencies(),
     listClients(),
@@ -55,7 +59,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const events = await listWorkActivityEvents(parseCalendarDate(from)!, parseCalendarDate(to)!, session);
 
   return <ActivityCalendar key={JSON.stringify([initialDate, initialClient, initialMeeting?.id, nuevaReunion, reuniones, publicaciones])}
-    today={today} initialDate={initialDate} initialClient={initialClient} initialMeeting={initialMeeting}
+    tasks={tasks} taskOptions={taskOptions} today={today} initialDate={initialDate} initialClient={initialClient} initialMeeting={initialMeeting}
     openNewMeeting={nuevaReunion === "1"} executives={executives} agencies={agencies} clients={clients}
     initialTypes={types} initialEvents={calendarEventsWithConflicts(events, true)}
     zoomConfigured={Boolean(zoomCalendarConfig())} meetConfigured={Boolean(googleMeetCalendarConfig())} meetings={calendarMeetings} collectionDues={dues}

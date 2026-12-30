@@ -3,7 +3,7 @@ import type { Prisma, PrismaClient } from "@prisma/client";
 import { z } from "zod";
 import { summarizeProjects } from "../clients/tracking";
 import { parseCommercialClientId } from "../clients/commercial-clients";
-import { asMinutes, chileDate, isOpen, monthDue, type PlanData } from "./plan";
+import { INTERNAL_PROJECT, INTERNAL_SCOPE, asMinutes, chileDate, isOpen, monthDue, type PlanData } from "./plan";
 
 type Actor = { id: string; role: "ADMIN" | "EXECUTIVE" };
 export const staff = { role: { in: ["ADMIN", "EXECUTIVE"] }, deletedAt: null, status: "ACTIVE" } satisfies Prisma.UserWhereInput;
@@ -12,14 +12,45 @@ function display(user: { id: string; firstName: string; lastName: string | null 
   return { id: user.id, name: [user.firstName, user.lastName].filter(Boolean).join(" ") };
 }
 
-export async function readTaskEntries(db: PrismaClient, clientKey: string, actor: Actor, taskId: string) {
+async function available(db: Prisma.TransactionClient, clientKey: string) {
+  if (clientKey === INTERNAL_SCOPE) return true;
   const client = parseCommercialClientId(clientKey);
-  if (!client) return null;
+  if (!client) return false;
   const where = { id: client.id, deletedAt: null };
-  const account = client.kind === "business"
-    ? await db.business.findFirst({ where, select: { id: true } })
-    : await db.client.findFirst({ where: { ...where, businessId: null }, select: { id: true } });
-  if (!account) return null;
+  return client.kind === "business"
+    ? !!await db.business.count({ where })
+    : !!await db.client.count({ where: { ...where, businessId: null } });
+}
+
+export async function internalOptions(db: PrismaClient, actor: Actor) {
+  const admin = actor.role === "ADMIN";
+  const [areas, users] = await Promise.all([
+    db.trackingArea.findMany({ orderBy: { position: "asc" }, select: { id: true, name: true } }),
+    db.user.findMany({ where: { ...staff, ...(!admin && { id: actor.id }) }, select: person, orderBy: { firstName: "asc" } }),
+  ]);
+  return { admin, actorId: actor.id, areas, people: users.map(display) };
+}
+
+export async function internalHistory(db: PrismaClient, actor: Actor, taskId: string) {
+  const task = await db.trackingTask.findFirst({
+    where: { id: taskId, projectId: INTERNAL_PROJECT, project: { clientKey: INTERNAL_SCOPE },
+      ...(actor.role !== "ADMIN" && { deletedAt: null, assignments: { some: { userId: actor.id } } }) },
+    select: { id: true },
+  });
+  if (!task) return null;
+  const events = await db.clientAction.findMany({
+    where: { taskId, clientKey: INTERNAL_SCOPE, projectId: INTERNAL_PROJECT },
+    select: { id: true, actorId: true, author: true, summary: true, createdAt: true, details: true },
+    orderBy: { createdAt: "desc" },
+  });
+  return events.map(({ details, ...event }) => {
+    const info = details as import("./history").ActionDetails;
+    return { ...event, body: info.body, changes: info.changes ?? [] };
+  });
+}
+
+export async function readTaskEntries(db: PrismaClient, clientKey: string, actor: Actor, taskId: string) {
+  if (!await available(db, clientKey)) return null;
   const task = await db.trackingTask.findFirst({
     where: { id: taskId, ...(actor.role !== "ADMIN" && { deletedAt: null }), project: { clientKey },
       ...(actor.role !== "ADMIN" && { assignments: { some: { userId: actor.id } } }) },
@@ -30,7 +61,7 @@ export async function readTaskEntries(db: PrismaClient, clientKey: string, actor
   });
   return task?.entries.map(e => ({
     id: e.id, date: e.workedOn.toISOString().slice(0, 10), minutes: e.minutes,
-    description: e.description, author: display(e.user).name,
+    description: e.description, actorId: e.user.id, author: display(e.user).name,
   })) ?? null;
 }
 
@@ -71,7 +102,7 @@ const id = z.string().min(1).max(191);
 const date = z.iso.date().refine(d => d >= "1000-01-01" && d <= "9996-12-31");
 const hours = z.string().trim().regex(/^\d{1,5}([.,]\d{1,2})?$/).transform(asMinutes).pipe(z.number().int().positive());
 export const taskRow = z.object({
-  title: z.string().trim().min(1).max(180), areaId: id, due: date, hours,
+  title: z.string().trim().min(1).max(180), areaId: id, due: date, dueTime: z.union([z.iso.time({ precision: -1 }), z.literal("")]).optional(), hours,
   owners: z.array(id).min(1).max(100).transform(ids => [...new Set(ids)]),
 });
 const target = { id, version: z.number().int().nonnegative() };
@@ -95,13 +126,16 @@ export async function writePlan(db: PrismaClient, clientKey: string, actor: Acto
   if (!parsed.success) throw new PlanError("Revisa los datos, las horas y el enlace de entrega.");
   const cmd = parsed.data;
   const admin = actor.role === "ADMIN";
-  if (!admin && cmd.kind !== "state" && cmd.kind !== "log" && cmd.kind !== "note") throw new PlanError("Esta acción requiere permisos de administración.");
-  const account = parseCommercialClientId(clientKey);
-  if (!account) throw new PlanError("Cliente inválido.");
+  const internal = clientKey === INTERNAL_SCOPE;
+  const selfCreate = internal && cmd.kind === "create" &&
+    cmd.rows.every(row => row.owners.length === 1 && row.owners[0] === actor.id);
+  if (!admin && !selfCreate && cmd.kind !== "state" && cmd.kind !== "log" && cmd.kind !== "note")
+    throw new PlanError("Esta acción requiere permisos de administración.");
+  if (internal && (cmd.kind === "project" || (cmd.kind === "create" && cmd.originId) ||
+      ((cmd.kind === "edit" || cmd.kind === "create") && cmd.projectId !== INTERNAL_PROJECT)))
+    throw new PlanError("Proyecto interno inválido.");
   return db.$transaction(async tx => {
-    const where = { id: account.id, deletedAt: null };
-    const exists = account.kind === "business" ? await tx.business.count({ where }) : await tx.client.count({ where: { ...where, businessId: null } });
-    if (!exists) throw new PlanError("Cliente no disponible.");
+    if (!await available(tx, clientKey)) throw new PlanError("Cliente no disponible.");
     if (cmd.kind === "project") {
       if (await tx.trackingProject.count({ where: { clientKey, name: cmd.name } })) throw new PlanError("Ya hay un proyecto con ese nombre.");
       const project = await tx.trackingProject.create({ data: { clientKey, name: cmd.name } });
@@ -114,12 +148,18 @@ export async function writePlan(db: PrismaClient, clientKey: string, actor: Acto
       if (rows.length * months > 200) throw new PlanError("Divide el plan en grupos de hasta 200 tareas.");
       const ids = [...new Set(rows.flatMap(r => r.owners))];
       const areas = [...new Set(rows.map(r => r.areaId))];
+      if (internal && cmd.kind === "create") {
+        await tx.trackingProject.upsert({
+          where: { id: INTERNAL_PROJECT }, update: {},
+          create: { id: INTERNAL_PROJECT, clientKey: INTERNAL_SCOPE, name: "Tareas internas" },
+        });
+      }
       if (!await tx.trackingProject.count({ where: { id: cmd.projectId, clientKey } })) throw new PlanError("Elige un proyecto del cliente.");
       if (await tx.user.count({ where: { ...staff, id: { in: ids } } }) !== ids.length) throw new PlanError("Revisa los responsables activos.");
       if (await tx.trackingArea.count({ where: { id: { in: areas } } }) !== areas.length) throw new PlanError("Revisa las áreas.");
       const fields = (r: z.output<typeof taskRow>, offset: number) => ({
         title: r.title, areaId: r.areaId, estimatedMinutes: r.hours, projectId: cmd.projectId,
-        dueDate: new Date(monthDue(r.due, offset)), assigneeId: r.owners[0],
+        dueDate: new Date(monthDue(r.due, offset)), dueTime: internal ? r.dueTime || null : null, assigneeId: r.owners[0],
       });
       if (cmd.kind === "create") {
         const tasks = rows.flatMap(r => Array.from({ length: months }, (_, offset) => ({

@@ -1,3 +1,4 @@
+import { StaffAvatar } from "./StaffProfiles";
 import { ChevronDown, Plus, Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { states } from "@/lib/tracking/plan";
@@ -56,8 +57,9 @@ const avatarColors = [
 ];
 const avatarSizes = { small: "size-6 text-[10px]", medium: "size-8 text-xs", large: "size-9 text-xs" };
 
-export function PersonIdentity({ name, size = "small", subtitle, children, className = "" }: {
+export function PersonIdentity({ userId, name, size = "small", subtitle, children, className = "" }: {
   name: string;
+  userId?: string | null;
   size?: keyof typeof avatarSizes;
   subtitle?: ReactNode;
   children?: ReactNode;
@@ -66,9 +68,9 @@ export function PersonIdentity({ name, size = "small", subtitle, children, class
   const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join("").toUpperCase();
   const color = Array.from(initials).reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % avatarColors.length;
   return <span className={"flex min-w-0 items-center gap-2 wrap-anywhere " + className}>
-    <span aria-hidden className={"grid shrink-0 place-items-center rounded-full font-bold " + avatarSizes[size] + " " + avatarColors[color]}>
+    {userId ? <StaffAvatar id={userId} name={name} className={avatarSizes[size]}/> : <span aria-hidden className={"grid shrink-0 place-items-center rounded-full font-bold " + avatarSizes[size] + " " + avatarColors[color]}>
       {initials || "?"}
-    </span>
+    </span>}
     <span className="min-w-0">
       <span className={size === "small" ? "font-medium" : "font-semibold"}>{children ?? name}</span>
       {subtitle && <span className="block text-[13px] font-normal text-muted">{subtitle}</span>}

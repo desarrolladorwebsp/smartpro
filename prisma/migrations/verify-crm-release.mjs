@@ -27,6 +27,7 @@ const connection = await mariadb.createConnection(production ? {
 } : { socketPath: rehearsalSocket, user: "root", database });
 
 const steps = [
+  ["20261230131500_staff_profile", "StaffProfile", "userId"],
   ["20261028170000_multi_agency_quotes", "Quote", "agencySnapshot"],
   ["20261116150000_client_crm_stage", "Client", "crmStage"],
   ["20261116160000_client_recurrent_status", "Client", "status", "RECURRENTE"],
@@ -324,6 +325,7 @@ async function ensureClientTrackingSchema() {
     "20261229010000_website_analytics",
     "20261229013000_analytics_funnel",
     "20261229210000_tracking_task_trash",
+    "20261229220000_internal_task_time",
   ];
   for (const folder of folders) {
     const [applied] = await connection.query("SELECT 1 FROM CrmDataMigration WHERE name = ?", [folder]);

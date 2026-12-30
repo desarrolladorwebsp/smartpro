@@ -1,5 +1,6 @@
 "use client";
 
+import { StaffAvatar, useStaffProfiles } from "./StaffProfiles";
 import { useState } from "react";
 import { DashboardPageHeader } from "@/components/admin/DashboardPageHeader";
 import { ExecutiveInviteModal } from "@/components/admin/ExecutiveInviteModal";
@@ -17,19 +18,6 @@ function formatDate(value: string): string {
   }).format(date);
 }
 
-function getInitials(firstName: string, lastName: string): string {
-  const combined = `${firstName} ${lastName}`.trim();
-
-  return (
-    combined
-      .split(" ")
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase() ?? "")
-      .join("") || "E"
-  );
-}
-
 const roleStyles: Record<ExecutiveRecord["role"], string> = {
   ADMIN: "bg-primary/10 text-primary",
   EXECUTIVE: "bg-slate-200 text-slate-700",
@@ -40,6 +28,13 @@ type ExecutivesDashboardProps = {
 };
 
 export function ExecutivesDashboard({ initialExecutives = [] }: ExecutivesDashboardProps) {
+  const { viewer, open } = useStaffProfiles();
+  function editButton(person: ExecutiveRecord) {
+    if (person.id !== viewer.id && (person.role !== "EXECUTIVE" || person.status !== "ACTIVE")) return null;
+    return <button type="button" disabled={busyId === person.id}
+      className="cursor-pointer rounded-lg border border-violet-200 bg-violet-50 px-3 py-2 text-xs font-semibold text-primary hover:bg-violet-100"
+      aria-label={"Editar perfil de " + person.firstName + " " + person.lastName} onClick={() => open(person.id)}>Editar</button>;
+  }
   const [executives, setExecutives] = useState<ExecutiveRecord[]>(initialExecutives);
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -134,9 +129,7 @@ export function ExecutivesDashboard({ initialExecutives = [] }: ExecutivesDashbo
                     <tr key={executive.id} className="border-t border-border align-top">
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-3">
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-magenta text-xs font-bold text-white">
-                            {getInitials(executive.firstName, executive.lastName)}
-                          </div>
+                          <StaffAvatar id={executive.id} name={executive.firstName + " " + executive.lastName} className="size-9"/>
                           <div className="min-w-0">
                             <p className="truncate font-semibold text-foreground">
                               {executive.firstName} {executive.lastName}
@@ -159,6 +152,7 @@ export function ExecutivesDashboard({ initialExecutives = [] }: ExecutivesDashbo
                       <td className="px-5 py-4 text-muted-foreground">{formatDate(executive.createdAt)}</td>
                       <td className="px-5 py-4">
                         <div className="flex flex-wrap gap-2">
+                          {editButton(executive)}
                           <button type="button" disabled={busyId === executive.id} onClick={() => void updateUser(executive, "status")} className="rounded-lg border border-border px-3 py-1.5 text-xs font-semibold text-foreground disabled:opacity-50">
                             {executive.status === "ACTIVE" ? "Suspender" : "Reactivar"}
                           </button>
@@ -181,9 +175,7 @@ export function ExecutivesDashboard({ initialExecutives = [] }: ExecutivesDashbo
               executives.map((executive) => (
                 <div key={executive.id} className="rounded-[20px] border border-border bg-soft-background p-4">
                   <div className="flex items-center gap-3">
-                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary to-magenta text-xs font-bold text-white">
-                      {getInitials(executive.firstName, executive.lastName)}
-                    </div>
+                    <StaffAvatar id={executive.id} name={executive.firstName + " " + executive.lastName} className="size-9"/>
                     <div className="min-w-0">
                       <p className="truncate font-semibold text-foreground">
                         {executive.firstName} {executive.lastName}
@@ -197,7 +189,8 @@ export function ExecutivesDashboard({ initialExecutives = [] }: ExecutivesDashbo
                     </span>
                     <span>{executive.status === "ACTIVE" ? "Activo" : executive.status === "INACTIVE" ? "Suspendido" : "Pendiente"} · {formatDate(executive.createdAt)}</span>
                   </div>
-                  <div className="mt-3 flex gap-2">
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {editButton(executive)}
                     <button type="button" disabled={busyId === executive.id} onClick={() => void updateUser(executive, "status")} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground disabled:opacity-50">
                       {executive.status === "ACTIVE" ? "Suspender" : "Reactivar"}
                     </button>

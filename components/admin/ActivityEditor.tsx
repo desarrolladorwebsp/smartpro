@@ -1,5 +1,6 @@
 "use client";
 
+import { StaffAvatar } from "./StaffProfiles";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle, Plus, Trash2, X } from "lucide-react";
 
@@ -41,8 +42,8 @@ export async function updateActivitySchedule(event: ActivityEvent, start: string
   return result.event;
 }
 
-function ActivityChoices({ label, choices, selected, onChange, hint, disabled }: {
-  label: string; choices: ActivityChoice[]; selected: string[];
+function ActivityChoices({ staff, label, choices, selected, onChange, hint, disabled }: {
+  staff?: boolean; label: string; choices: ActivityChoice[]; selected: string[];
   onChange: (selected: string[]) => void; hint?: string; disabled: boolean;
 }) {
   const hintId = useId();
@@ -54,6 +55,7 @@ function ActivityChoices({ label, choices, selected, onChange, hint, disabled }:
         <input type="checkbox" checked={selected.includes(id)} className="shrink-0 accent-primary" onChange={(event) => {
           onChange(event.target.checked ? [...selected, id] : selected.filter((item) => item !== id));
         }} />
+        {staff && <StaffAvatar onlyPhoto id={id} name={name} className="size-6"/>}
         <span className="min-w-0 break-words">{name}{active === false && <span className="text-xs text-muted"> · Inactiva</span>}</span>
       </label>)}
     </div>}
@@ -277,7 +279,7 @@ export function ActivityEditor({ event, initialStart, initialAssignees, executiv
           <div className="grid items-start gap-3 sm:grid-cols-2">
             <ActivityChoices label="Agencias" choices={availableAgencies} selected={agencyIds} onChange={setAgencyIds} disabled={busy}
               hint={!availableAgencies.length ? "No hay agencias disponibles." : requiresAgency && !agencyIds.length ? "Selecciona al menos una agencia." : undefined} />
-            <ActivityChoices label="Ejecutivos asignados" choices={executives} selected={assigneeIds} onChange={setAssigneeIds} disabled={busy}
+            <ActivityChoices staff label="Ejecutivos asignados" choices={executives} selected={assigneeIds} onChange={setAssigneeIds} disabled={busy}
               hint={!executives.length ? "No hay ejecutivos disponibles." : !assigneeIds.length ? "Selecciona al menos un ejecutivo." : undefined} />
           </div>
           <label className="block text-sm font-semibold">Cliente <span className="font-normal text-muted">(opcional)</span>

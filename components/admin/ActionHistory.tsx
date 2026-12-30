@@ -159,7 +159,7 @@ export function ActionHistory({clientKey,project,onProject,data,savePlan}:Props)
         <div className="flex items-center justify-between"><strong className="flex items-center gap-2 text-primary"><Icon size={18}/>{item.details.channel||item.source}</strong>
           <span className="rounded-lg bg-slate-100 px-2 py-1 text-xs font-semibold">{item.source==="Manual"?item.previousId?"Corrección":"Manual":item.id.includes("/")?"Antecedente":"Automático"}</span></div>
         <h3 className={detailTitle}>{item.title}</h3>
-        <PersonIdentity name={item.author} size="large"
+        <PersonIdentity userId={item.actorId} name={item.author} size="large"
           subtitle={human(active.when.slice(0,10)) + " · " + active.when.slice(11,16)}/>
         {item.details.body&&!item.details.changes?.some(c=>c.field==="Contenido")&&<p className="whitespace-pre-wrap">{item.details.body}</p>}
         {!!item.details.changes?.length&&<div className="space-y-3 border-t border-border pt-4">{item.details.changes.map(c=>

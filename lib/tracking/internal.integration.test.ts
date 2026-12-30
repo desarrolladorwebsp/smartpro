@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import test from "node:test";
+import { prisma } from "../db";
+import { readDashboardTasks, readDashboardTrash, readInternalTasks } from "./dashboard";
+import { INTERNAL_PROJECT, INTERNAL_SCOPE, chileDate } from "./plan";
+import { writePlan, readPlan, internalHistory, readTaskEntries } from "./repository";
+import { groupTasks } from "./task-groups";
+
+test("Internas sin cliente, permisos, lista consolidada, vencimiento, historial y recuperación", {
+  skip: process.env.TEST_LOCAL_PLAN !== "1" || !/^mysql:\/\/[^@]+@127\.0\.0\.1:\d+\/\w+_test$/.test(process.env.DATABASE_URL ?? "") || Boolean(process.env.DB_HOST),
+}, async () => {
+  if (!prisma) throw new Error("Sin base local");
+  const db = prisma;
+  const id = randomUUID();
+  const admin = { role: "ADMIN" as const, id };
+  const member = { role: "EXECUTIVE" as const, id: id + "m" };
+  const peer = { role: "EXECUTIVE" as const, id: id + "p" };
+  const users = [admin, member, peer];
+  const clientKey = "person:" + id;
+  const due = chileDate(new Date());
+  const areaId = (await db.trackingArea.findFirstOrThrow()).id;
+  const projectId = INTERNAL_PROJECT;
+  const row = { title: id, owners: [member.id], due, dueTime: "13:00", areaId, hours: "2" };
+  const create = { kind: "create", months: 1, rows: [row], projectId };
+  const save = (actor: typeof admin | typeof peer, cmd: unknown) => writePlan(db, INTERNAL_SCOPE, actor, cmd);
+  const read = (actor: typeof admin | typeof peer) => readDashboardTasks(db, actor);
+  try {
+    await db.user.createMany({ data: users.map(u=>({ ...u, firstName: "QA", email: u.id + "@example.invalid" })) });
+    await db.client.create({ data: { id, companyName: "", contactFirstName: "QA", contactLastName: "Local" } });
+    const external = await writePlan(db,clientKey,admin,{kind:"project",name:"De cliente"});
+    const base = (await read(admin)).counts;
+    await assert.rejects(save(member, { ...create, rows: [row, { ...row, owners: [peer.id] }] }));
+    await assert.rejects(save(member, { ...create, rows: [{ ...row, owners: [member.id, peer.id] }] }));
+    await assert.rejects(save(member, { ...create, rows: [{ ...row, dueTime: "25:60" }] }));
+    await assert.rejects(save(admin, { ...create, projectId: external.projectId }));
+    await assert.rejects(writePlan(db,clientKey,admin,create));
+    await save(member, create);
+    const [task] = await readInternalTasks(db,member);
+    assert.equal(task.internal,true);
+    assert.equal(task.dueTime,"13:00");
+    assert.equal(task.href,"");
+    assert.equal((await read(member)).options.people.length,1);
+    assert.deepEqual(await readInternalTasks(db,peer),[]);
+    assert.equal((await readPlan(db,clientKey,admin)).tasks.length,0);
+    assert.equal(await internalHistory(db,peer,task.id),null);
+    const target = {id:task.id,version:0};
+    const log = {kind:"log", ...target, description:"QA", hours:"0,5", date:due};
+    await assert.rejects(save(peer,log));
+    await assert.rejects(writePlan(db,clientKey,admin,log));
+    await save(member,log);
+    assert.equal(await readTaskEntries(db,INTERNAL_SCOPE,peer,task.id),null);
+    await save(member,{kind:"note",id:task.id,version:1,description:"Nota de prueba"});
+    await save(admin,{kind:"edit",id:task.id,version:2,projectId,row:{...row,owners:[peer.id, member.id]}});
+    assert.equal((await read(admin)).counts.open,base.open+1);
+    const mine = (await read(peer)).groups[0].tasks;
+    assert.equal(mine.length,1);
+    assert.equal(groupTasks(mine,due).counts.today,1);
+    const earlier = { ...mine[0], id: "earlier", dueTime: "09:00" };
+    const tomorrow = { ...mine[0], id: "tomorrow", due: "2099-01-01", dueTime: "08:00" };
+    const filtered = groupTasks([tomorrow, mine[0], earlier], due);
+    assert.deepEqual(filtered.groups[0].tasks.map(t => t.id), [earlier.id, task.id, tomorrow.id]);
+    assert.equal(mine[0].loggedMinutes,30);
+    assert.equal((await read(member)).counts.open,1);
+    await assert.rejects(save(member,{...target,version:3,kind:"trash"}));
+    await save(admin,{...target,version:3,kind:"trash"});
+    assert.deepEqual(await readInternalTasks(db,member),[]);
+    assert.equal(await internalHistory(db,member,task.id),null);
+    assert.equal((await readDashboardTrash(db,admin)).filter(t=>t.id===task.id).length,1);
+    await save(admin,{...target,version:4,kind:"restore"});
+    assert.equal((await readTaskEntries(db,INTERNAL_SCOPE,member,task.id))?.[0].minutes,30);
+    await save(member,{...target,version:5,kind:"state",status:"DONE",deliveryUrl:"https://example.invalid/qa"});
+    assert.equal((await readInternalTasks(db,peer,true))[0].status,"DONE");
+    assert.deepEqual((await read(admin)).counts,base);
+    const history = await internalHistory(db,member,task.id);
+    assert.equal(history?.length,7);
+    assert.ok(history.some(e=>e.body==="Nota de prueba"));
+    assert.ok(history.some(e=>e.summary.includes("Restauró")));
+  } finally {
+    await db.clientAction.deleteMany({where:{actorId:{in:users.map(u=>u.id)},clientKey:{in:[clientKey,INTERNAL_SCOPE]}}});
+    await db.trackingTask.deleteMany({where:{projectId,title:id}});
+    await db.trackingProject.deleteMany({where:{clientKey}});
+    await db.client.deleteMany({where:{id}});
+    await db.user.deleteMany({where:{id:{in:users.map(u=>u.id)}}});
+    await db.$disconnect();
+  }
+});

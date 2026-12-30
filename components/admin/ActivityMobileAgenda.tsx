@@ -1,3 +1,4 @@
+import { StaffAvatar } from "./StaffProfiles";
 import type { CollectionMarkers } from "./CalendarCollectionRow";
 import type { CalendarPublications } from "./Publications";
 import { publicationSlots } from "@/lib/work-activities/publication-timeline";
@@ -46,7 +47,7 @@ export function ActivityAgendaEntry({ event, type, assignees, client, conflictLa
       <span className="text-sm font-semibold">{event.title}</span>
       <span className="text-xs tabular-nums">{label} · {time}</span>
       {event.meeting && <CalendarCardClient client={client} servicesId={servicesId} />}
-      <span className="text-xs">{people}{!event.meeting && client && ` · ${client.name}`}</span>
+      <span className="text-xs">{event.assigneeIds.slice(0,3).map(id => <StaffAvatar key={id} id={id} name="" onlyPhoto className="mr-1 size-5 align-middle"/>)}{people}{!event.meeting && client && ` · ${client.name}`}</span>
       {conflictLabel && <span className="inline-flex w-fit max-w-full items-start gap-1 rounded bg-rose-100 px-1.5 py-0.5 text-xs font-semibold text-rose-900">
         <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
         {conflictLabel}

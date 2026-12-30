@@ -45,5 +45,5 @@ async function ExecutivesPageContent() {
     );
   }
 
-  return <ExecutivesDashboard initialExecutives={executives} />;
+  return <ExecutivesDashboard key={JSON.stringify(executives.map(e => [e.id, e.firstName, e.lastName]))} initialExecutives={executives} />;
 }

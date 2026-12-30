@@ -125,7 +125,7 @@ export function WorkPlan({ publications, onPublication, data, project, area, sav
                 </td>
                 <td className="col-span-3 max-w-36 [overflow-wrap:anywhere]"><span className={"mr-1.5 inline-block size-2 rounded-full " + areaDots[t.areaId]} />{areas.get(t.areaId)}</td>
                 <td className="col-span-3 max-w-44 [overflow-wrap:anywhere]">
-                  {t.owners.map(u => <PersonIdentity key={u.id} name={u.name} className="py-0.5"/>)}
+                  {t.owners.map(u => <PersonIdentity key={u.id} userId={u.id} name={u.name} className="py-0.5"/>)}
                   {!t.owners.length && "Sin asignar"}
                 </td>
                 <td data-label="Vence" className={"col-span-3 whitespace-nowrap " + (overdue ? "font-bold text-red-600" : "")}>

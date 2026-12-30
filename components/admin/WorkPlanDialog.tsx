@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { ChevronDown, Copy, Plus, Trash2, X } from "lucide-react";
 import {
   asMinutes, duration, monthDue, states, type DraftTask, type Mutation,
@@ -12,8 +12,10 @@ import { PersonIdentity } from "./TrackingUI";
 export type Editor = { kind: "project" | "create" } | { kind: "edit" | "state" | "log" | "note" | "trash" | "restore"; task: Task; complete?: boolean };
 type Props = {
   context?: string;
+  internal?: { date?: string; time?: string; owner?: string; selfOnly: boolean };
+  children?: ReactNode;
   originId?:string; editor: Editor; data: Pick<PlanData, "projects" | "areas" | "people" | "today" | "clientKey">; project: string; area: string; savePlan: SavePlan;
-  onClose: () => void; onSaved: (message: string, projectId?: string) => void;
+  onClose: () => void; onSaved: (message: string, projectId?: string, due?: string) => void;
 };
 const titles = { trash: "Mover a la papelera", restore: "Restaurar tarea", project: "Crear proyecto", create: "Nueva tarea", edit: "Editar tarea", state: "Estado y entrega", log: "Registrar horas", note: "Agregar anotación" };
 const input = "mt-1 block h-10 w-full min-w-0 rounded-xl border border-border bg-white px-3 text-sm font-normal";
@@ -53,7 +55,7 @@ function LogHistory({ entries }: { entries: TaskEntry[] }) {
     <ul className="mt-2 divide-y divide-border border-t border-border">
       {entries.map(entry => <li key={entry.id} className="py-3">
         <div className="flex items-center justify-between gap-2">
-          <PersonIdentity name={entry.author} size="medium"
+          <PersonIdentity userId={entry.actorId} name={entry.author} size="medium"
             subtitle={<time dateTime={entry.date}>{entry.date.split("-").reverse().join("/")}</time>}/>
           <strong className="shrink-0 tabular-nums">{duration(entry.minutes)}</strong>
         </div>
@@ -91,7 +93,7 @@ function TaskHistory({ task, clientKey, compact }: { task: Task; clientKey: stri
   </section>;
 }
 
-export function PlanDialog({ context, originId, editor, data, area, project, savePlan, onClose, onSaved }: Props) {
+export function PlanDialog({ context, internal, children, originId, editor, data, area, project, savePlan, onClose, onSaved }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const task = "task" in editor ? editor.task : null;
   const [projectId, setProjectId] = useState(task?.projectId || project || data.projects[0]?.id || "");
@@ -102,9 +104,9 @@ export function PlanDialog({ context, originId, editor, data, area, project, sav
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
-  const blank = (): DraftTask => ({ title: "", areaId: area || data.areas[0].id, due: data.today, hours: "", owners: [] });
+  const blank = (): DraftTask => ({ title: "", areaId: area || data.areas[0].id, due: internal?.date ?? data.today, dueTime: internal?.time, hours: "", owners: internal?.owner ? [internal.owner] : [] });
   const [rows, setRows] = useState<DraftTask[]>(() => [task ? {
-    title: task.title, areaId: task.areaId, due: task.due, hours: String(Number((task.estimatedMinutes / 60).toFixed(2))).replace(".", ","),
+    title: task.title, areaId: task.areaId, due: task.due, dueTime: task.dueTime ?? "", hours: String(Number((task.estimatedMinutes / 60).toFixed(2))).replace(".", ","),
     owners: task.owners.map(o => o.id).filter(id => data.people.some(u => u.id === id)),
   } : blank()]);
   const planning = editor.kind === "edit" || editor.kind === "create";
@@ -149,12 +151,12 @@ export function PlanDialog({ context, originId, editor, data, area, project, sav
       const messages = {
         trash: "Tarea movida a la papelera. Puedes restaurarla desde Papelera.",
         restore: "Tarea restaurada con el estado «" + states[status] + "».",
-        note: "Anotación guardada en el historial del cliente.",
-        create: total === 1 ? "Tarea creada." : total + " tareas creadas.", log: "Horas registradas.",
-        state: status === "DONE" ? "Entrega registrada en Completadas." : "Estado actualizado.",
+        note: internal ? "Anotación guardada en la tarea interna." : "Anotación guardada en el historial del cliente.",
+        create: total === 1 ? (internal ? "Tarea interna creada." : "Tarea creada.") : total + " tareas creadas.", log: "Horas registradas.",
+        state: status === "DONE" ? (internal ? "Tarea completada. Puedes verla en Internas cerradas." : "Entrega registrada en Completadas.") : "Estado actualizado.",
         edit: "Tarea actualizada.", project: "Proyecto creado. Ya puedes agregar tareas.",
       };
-      onSaved(messages[cmd.kind], result.projectId);
+      onSaved(messages[cmd.kind], result.projectId, planning ? rows[0].due : undefined);
     } catch {
       setError("No se pudo confirmar el cambio. Recarga la ficha antes de volver a intentar.");
     } finally { busy.current = false; setSaving(false); }
@@ -166,7 +168,7 @@ export function PlanDialog({ context, originId, editor, data, area, project, sav
       <form onSubmit={submit} className="flex max-h-[90dvh] flex-col">
         <div className="flex items-center justify-between gap-2 border-b border-border px-5 py-4">
           <div className="min-w-0">
-            <h3 className="text-xl font-bold tracking-tight" id="plan-title">{titles[editor.kind]}</h3>
+            <h3 className="text-xl font-bold tracking-tight" id="plan-title">{internal && planning ? editor.kind === "edit" ? "Editar tarea interna" : "Nueva tarea interna" : titles[editor.kind]}</h3>
             {context && <p className="text-sm text-muted wrap-anywhere">{context}</p>}
           </div>
           <button type="button" className={link} aria-label="Cerrar" disabled={saving} onClick={onClose}><X size={19} /></button>
@@ -174,9 +176,9 @@ export function PlanDialog({ context, originId, editor, data, area, project, sav
         <div className="min-h-0 space-y-4 overflow-y-auto p-5">
           {editor.kind === "project" && <label className={label}>Nombre del proyecto<input required className={input} name="name" maxLength={160} /></label>}
           {planning && <>
-            <label className={label}>Proyecto<select required disabled={!!originId && !!project} className={input} value={projectId} onChange={event => setProjectId(event.target.value)}>
+            {!internal && <label className={label}>Proyecto<select required disabled={!!originId && !!project} className={input} value={projectId} onChange={event => setProjectId(event.target.value)}>
               {data.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select></label>
+            </select></label>}
             {rows.map((row, i) => (
               <fieldset key={i} className="space-y-3 rounded-2xl border border-border bg-slate-50/70 p-3">
                 <div className="flex items-center justify-between">
@@ -187,18 +189,19 @@ export function PlanDialog({ context, originId, editor, data, area, project, sav
                   </div>}
                 </div>
                 <label className={label}>Tarea o entregable<input required maxLength={180} className={input} value={row.title} onChange={e => update(i, { title: e.target.value })} /></label>
-                <div className="grid gap-3 sm:grid-cols-3">
+                <div className={internal ? "grid gap-3 sm:grid-cols-2" : "grid gap-3 sm:grid-cols-3"}>
                   <label className={label}>Área<select className={input} value={row.areaId} onChange={e => update(i, { areaId: e.target.value })}>
                     {data.areas.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
                   </select></label>
                   <label className={label}>Vencimiento<input type="date" required className={input} value={row.due} onChange={e => update(i, { due: e.target.value })} /></label>
+                  {internal && <label className={label}>Hora de vencimiento (opcional)<input type="time" className={input} value={row.dueTime ?? ""} onChange={e => update(i, { dueTime: e.target.value })}/></label>}
                   <label className={label}>Horas estimadas<Hours value={row.hours} change={value => update(i, { hours: value })} /></label>
                 </div>
                 <fieldset>
                   <legend className={label}>Responsables</legend>
                   <div className="mt-1.5 flex max-h-32 flex-wrap gap-1.5 overflow-auto">
                     {data.people.map(user => <label key={user.id} className="flex cursor-pointer items-center gap-1.5 rounded-full border border-border bg-white px-3 py-1.5 text-xs has-checked:border-violet-400 has-checked:bg-violet-50 has-checked:text-primary">
-                      <input type="checkbox" className="accent-primary" checked={row.owners.includes(user.id)}
+                      <input type="checkbox" disabled={internal?.selfOnly} className="accent-primary" checked={row.owners.includes(user.id)}
                         onChange={e => update(i, { owners: e.target.checked ? [...row.owners, user.id] : row.owners.filter(id => id !== user.id) })} />{user.name}
                     </label>)}
                   </div>
@@ -225,14 +228,14 @@ export function PlanDialog({ context, originId, editor, data, area, project, sav
                 <p className="text-sm">{states[task.status]} · {duration(task.loggedMinutes)} registradas</p>
               </div>
               <p className="text-sm">{editor.kind === "trash"
-                ? "La tarea se quitará del plan y del resumen de todos sus responsables. Se conservarán las horas, el historial y la entrega. Las publicaciones vinculadas seguirán programadas."
+                ? internal ? "Se retirará de Resumen y Calendario para todos sus responsables. Se conservarán el historial, las horas y la entrega." : "La tarea se quitará del plan y del resumen de todos sus responsables. Se conservarán las horas, el historial y la entrega. Las publicaciones vinculadas seguirán programadas."
                 : "La tarea volverá al plan con el mismo estado, responsables, vencimiento, historial y horas registradas."}</p>
               {!!task.entryCount && <TaskHistory key={task.id} task={task} clientKey={data.clientKey} compact/>}
             </> : editor.kind === "note" ? <>
               <strong className="block wrap-anywhere">{task.title}</strong>
               <label className={label}>Nota interna<textarea required maxLength={2000} name="description"
                 className={input + " h-28! py-2"} placeholder="Escribe la anotación…"/></label>
-              <p className="text-sm text-muted">Se guardará en el historial del cliente, vinculada a esta tarea. No suma horas ni cambia el estado.</p>
+              <p className="text-sm text-muted">{internal ? "La nota quedará en el historial de esta tarea." : "Se guardará en el historial del cliente, vinculada a esta tarea."} No suma horas ni cambia el estado.</p>
             </> : editor.kind === "log" ? <>
               <LoggedTime task={task}/>
               <div className="grid gap-3 min-[420px]:grid-cols-2">
@@ -256,6 +259,7 @@ export function PlanDialog({ context, originId, editor, data, area, project, sav
               <label className={label}>Enlace de entrega (opcional)<input type="url" name="url" maxLength={2048} className={input} defaultValue={task.deliveryUrl} placeholder="https://" /></label>
               {status === "DONE" && <p className="text-sm text-muted">{task.delivered ? "Entrega registrada el " + task.delivered : "Al guardar se registrará la fecha de entrega."}</p>}
             </>}
+            {children}
             {editor.kind === "state" && !!task.entryCount && <TaskHistory key={task.id} task={task} clientKey={data.clientKey} />}
           </>}
         </div>
